@@ -1,0 +1,786 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ) — MORNING ROUTE & SHIFT COUNT  (Dispatch tool)
+     Paste this whole file into a SECOND Squarespace Code Block (HTML mode),
+     placed directly BELOW the existing Operations Center code block on the same page.
+     It does not touch or edit the existing block. It only:
+       - reads the existing block's station toggle (data-station on #brdz-dash) — read-only,
+       - inserts a "Morning Route & Shift Count" tile into the existing Dispatch grid,
+         immediately before the "More tools / Coming soon" tile (same row, matching size),
+       - shows the report at #/dispatch/vto (renamed from Morning Route & Shift Count on Dec 14 2026; #/dispatch/morning-count still works).
+     Shared tile hook for later tools (DVIC, EDV maps, Late RTS):
+       prefer [data-mc-tools="1"] (the live Dispatch .bd-grid). Fall back to
+       #mc-root [data-mc="launch"] .mc-grid (also tagged data-mc-tools="fallback").
+       This block relocates any tiles appended to the fallback grid into the live
+       Dispatch grid, before "More tools", so older selectors still work.
+     Data: Google Sheet "BRDZ Morning Count Data" (tabs DII5, DII4), read as CSV.
+     Counts only. No driver names or IDs are stored or shown.
+     ============================================================ -->
+<div id="mc-root" class="mc-root" data-mc-view="off">
+  <style>
+    /* When the Morning Count report is open, hide the existing block's page bodies (CSS only;
+       the existing header + DII4/DII5 toggle stay) and let the existing block shrink to its header. */
+    body:has(#mc-root[data-mc-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#mc-root[data-mc-view="report"]) #brdz-dash,
+    body:has(#mc-root[data-mc-view="launch"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#mc-root[data-mc-view="report"]) .page-section:has(#brdz-dash),
+    body:has(#mc-root[data-mc-view="launch"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+
+    .mc-root {
+      --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink); background: var(--bg); width: 100%; margin: 0; padding: 0;
+      line-height: 1.4; text-align: left; font-size: 15px;
+    }
+    .mc-root[data-mc-view="off"] { display: none !important; }
+    .mc-root[data-mc-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .mc-root *, .mc-root *::before, .mc-root *::after { box-sizing: border-box; margin: 0; }
+    .mc-root [hidden] { display: none !important; }
+
+    /* Dispatch page tile */
+    .mc-root .mc-launch { padding: 0 32px 28px; }
+    .mc-root .mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .mc-root .mc-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+    .mc-root a.mc-tile:hover, .mc-root a.mc-tile:focus-visible { transform: translateY(-3px); border-color: var(--red); box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    .mc-root .mc-icon { width: 64px; height: 64px; border-radius: 14px; background: var(--red); color: #fff; display: flex; align-items: center; justify-content: center; }
+    .mc-root .mc-icon svg { width: 34px; height: 34px; }
+    .mc-root .mc-name { font-size: 20px; font-weight: 700; }
+    .mc-root .mc-desc { font-size: 14px; color: var(--muted); margin-top: 4px; }
+
+    /* Report */
+    .mc-root .mc-body { padding: 28px 32px; }
+    .mc-root .mc-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .mc-root .mc-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .mc-root .mc-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .mc-root h2.mc-h { font-size: 22px; font-weight: 800; margin-bottom: 4px; color: var(--ink); }
+    .mc-root .mc-lede { color: var(--muted); margin-bottom: 14px; max-width: 760px; }
+    .mc-root .mc-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .mc-root .mc-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .mc-root .mc-btn[disabled] { opacity: .6; cursor: wait; }
+    .mc-root .mc-status { font-size: 13px; color: var(--muted); margin: 6px 0 16px; min-height: 18px; }
+    .mc-root .mc-status.bad { color: var(--bad); font-weight: 700; }
+
+    .mc-root .mc-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .mc-root .mc-own button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .mc-root .mc-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+
+    .mc-root .mc-empty { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 22px; font-size: 18px; font-weight: 700; color: var(--ink); }
+    .mc-root .mc-empty small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+    .mc-root .mc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .mc-root .mc-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .mc-root .mc-card .k { font-size: 13px; color: var(--muted); }
+    .mc-root .mc-card .v { font-size: 38px; font-weight: 800; margin-top: 4px; line-height: 1.1; }
+    .mc-root .mc-card .s { font-size: 13px; color: var(--muted); margin-top: 4px; min-height: 18px; }
+    .mc-root .mc-card.hot { border-color: var(--red); }
+    .mc-root .mc-card.hot .v { color: var(--red); }
+    .mc-root .mc-card.none .v { color: #9CA3AF; }
+    .mc-root .mc-card.txt .v { font-size: 15px; font-weight: 600; line-height: 1.4; margin-top: 8px; color: var(--ink); overflow-wrap: anywhere; }
+    .mc-root .mc-card.txt { grid-column: span 2; display: flex; flex-direction: column; }
+    .mc-root .mc-card.txt .s { margin-top: auto; padding-top: 4px; }
+    @media (max-width: 420px) { .mc-root .mc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mc-root .mc-card.txt { grid-column: 1 / -1; } }
+
+    .mc-root .mc-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 20px; }
+    .mc-root .mc-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; color: var(--ink); }
+    .mc-root .mc-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .mc-root .mc-tablewrap { overflow-x: auto; }
+    .mc-root table.mc-table { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+    .mc-root .mc-table th, .mc-root .mc-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+    .mc-root .mc-table th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .mc-root .mc-table td:first-child, .mc-root .mc-table th:first-child,
+    .mc-root .mc-table td.l, .mc-root .mc-table th.l { text-align: left; }
+    .mc-root .mc-table tr.latest td { background: #FFF7F7; }
+    .mc-root .mc-table td.notes { white-space: normal; min-width: 140px; color: var(--muted); }
+    .mc-root .mc-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+    .mc-root .mc-pill.r { background: var(--good-bg); color: var(--good); }
+    .mc-root .mc-pill.x { background: var(--warn-bg); color: #92400E; }
+    .mc-root .mc-foot { font-size: 12.5px; color: var(--muted); }
+
+    @media (max-width: 600px) {
+      .mc-root .mc-launch { padding: 0 16px 20px; }
+      .mc-root .mc-body { padding: 16px; }
+      .mc-root .mc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .mc-root .mc-tile { padding: 14px; border-radius: 12px; }
+      .mc-root .mc-icon { width: 44px; height: 44px; border-radius: 10px; }
+      .mc-root .mc-icon svg { width: 24px; height: 24px; }
+      .mc-root .mc-name { font-size: 16px; }
+      .mc-root .mc-desc { font-size: 12px; }
+      .mc-root .mc-card .v { font-size: 30px; }
+    }
+    #mc-root .mc-vto { margin-top: 18px; }
+    #mc-root .mc-h3 { font-size: 15px; margin: 16px 0 8px; }
+    #mc-root .mc-vgrid { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+    #mc-root .mc-in { display: flex; flex-direction: column; font-size: 12px; gap: 4px; min-width: 140px; }
+    #mc-root .mc-in input { font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid #c9ced6; border-radius: 6px; width: 110px; }
+    #mc-root .mc-calc { flex: 1 1 260px; border: 1px solid #e3e6ea; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.5; }
+    #mc-root .mc-calc b.big { font-size: 22px; color: #b3121f; }
+    #mc-root .mc-warn { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #fff4e5; color: #7a4100; font-size: 13px; }
+    #mc-root .mc-ann { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px; border: 1px solid #c9ced6; border-radius: 6px; }
+    #mc-root .mc-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+    #mc-root .mc-note { font-size: 12px; color: #5b6470; }
+    #mc-root .mc-rt { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+    #mc-root .mc-rt th, #mc-root .mc-rt td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #eceef1; vertical-align: top; }
+    #mc-root .mc-rt tr.give td { background: #eef8f0; }
+    #mc-root .mc-rt .why { color: #5b6470; font-size: 12px; }
+    #mc-root .mc-tw { overflow-x: auto; }
+    #mc-root .mc-ovr { min-width: 150px; }
+    #mc-root .mc-ovr label { cursor: pointer; }
+    #mc-root .mc-ovr.over input { border-color: #b3121f; background: #fff5f5; font-weight: 700; }
+    #mc-root .mc-ovrtag { font-size: 12px; font-weight: 700; color: #b3121f; }
+    #mc-root .mc-reset { align-self: flex-start; font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #c9ced6; border-radius: 6px; background: #fff; cursor: pointer; }
+    #mc-root .mc-ovl { font-weight: 700; color: #b3121f; }
+  </style>
+
+  <!-- Tile shown on the Dispatch page -->
+  <div class="mc-launch" data-mc="launch" hidden>
+    <div class="mc-grid" data-mc="grid" data-mc-tools="fallback">
+      <a class="bd-tile mc-tile" data-mc="tile" href="#/dispatch/vto">
+        <div class="bd-icon mc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M16 4h2a2 2 0 0 1 2 2v4"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 11l1.5 1.5 3-3"/><path d="M8 15h4"/><path d="M12 20v-5h5l2.5 2.5V20h-1"/><circle cx="14.5" cy="20" r="1"/><circle cx="18.5" cy="20" r="1"/></svg></div>
+        <div><div class="bd-name mc-name">VTO</div><div class="bd-desc mc-desc">Route count, VTO spots and #VTO requests</div></div>
+      </a>
+    </div>
+  </div>
+
+  <!-- Report -->
+  <div class="mc-body" data-mc="report" hidden>
+    <div class="mc-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › VTO</div>
+    <div class="mc-titlerow">
+      <h2 class="mc-h">VTO · <span data-mc="st">DII4</span></h2>
+      <button type="button" class="mc-btn primary" data-mc="refresh" title="Read the latest numbers">&#8635; Refresh</button>
+    </div>
+    <p class="mc-lede">Counts recorded this morning, in <span data-mc="tz">station time</span>. Routes come from Cortex; driver, BUD, Lead DA, Training, Van Maintenance and Dispatcher counts come from the scheduling roster. VTO spots and the #VTO announcement are below.</p>
+    <div class="mc-own" data-mc="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="false">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="true">DII4</button>
+    </div>
+    <div class="mc-status" data-mc="status" role="status"></div>
+
+    <div class="mc-empty" data-mc="empty" hidden>No count recorded yet for today.<small>Today's numbers appear here after the first update. Press Refresh to check again.</small></div>
+
+    <div data-mc="data" hidden>
+      <div class="mc-cards" data-mc="cards"></div>
+      <div class="mc-panel">
+        <h3>Updates today</h3>
+        <div class="hint">Every update recorded so far, newest first. Times are <span data-mc="tz2">station time</span>.</div>
+        <div class="mc-tablewrap">
+          <table class="mc-table">
+            <thead><tr><th>Time</th><th class="l">Update</th><th>Routes</th><th>Drivers</th><th>BUD</th><th>Lead DA</th><th>Training</th><th>Van Maint.</th><th>Reductions</th><th class="l">Notes</th></tr></thead>
+            <tbody data-mc="rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <section class="mc-vto" data-mc="vto">
+        <h3 class="mc-h3">VTO spots</h3>
+        <div class="mc-vgrid">
+          <label class="mc-in">Planned sweepers<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="sweep" value="0"></label>
+          <label class="mc-in">BUD spots wanted<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="budwant" value="2"></label>
+          <div class="mc-in mc-ovr"><label for="mc-vtospots">VTO spots to award</label><input id="mc-vtospots" type="number" min="0" max="99" step="1" inputmode="numeric" data-mc="vtospots">
+            <span class="mc-ovrtag" data-mc="ovrtag" hidden></span><button type="button" class="mc-reset" data-mc="vreset" hidden>Use calculated</button></div>
+          <div class="mc-calc" data-mc="calc"></div>
+        </div>
+        <div class="mc-warn" data-mc="vwarn" hidden></div>
+        <h3 class="mc-h3">Announcement for #VTO</h3>
+        <textarea class="mc-ann" data-mc="ann" rows="8" aria-label="Announcement text"></textarea>
+        <div class="mc-row"><button type="button" class="mc-btn" data-mc="copy">Copy announcement</button><span class="mc-note" data-mc="copied"></span></div>
+        <p class="mc-note">Post it in #VTO yourself. Drivers reply VTO or BUD. When you close it, press Process.</p>
+        <div class="mc-row"><button type="button" class="mc-btn primary" data-mc="process">Process #VTO replies</button><span class="mc-note" data-mc="pstatus" role="status"></span></div>
+        <div data-mc="results" hidden></div>
+      </section>
+      <div class="mc-foot" data-mc="foot"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('mc-root');
+    if (!root || root.getAttribute('data-mc-ready')) return;
+    root.setAttribute('data-mc-ready', '1');
+
+    /* ---------- settings ---------- */
+    var SHEET_ID = '1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs';   // "BRDZ Morning Count Data" (tabs DII5, DII4)
+    var STATIONS = {
+      DII5: { tz: 'America/New_York', zone: 'ET', reductions: '8:40, 8:50 and 9:00 ET' },
+      DII4: { tz: 'America/Chicago',  zone: 'CT', reductions: '8:40, 8:50 and 9:05 CT' }
+    };
+    var AUTO_MS = 120000;       // re-read every 2 minutes while the report is open and the tab is visible
+    var FETCH_TIMEOUT_MS = 15000;
+
+    function q(sel) { return root.querySelector('[data-mc="' + sel + '"]'); }
+    var el = {
+      launch: q('launch'), grid: q('grid'), tile: q('tile'),
+      report: q('report'), st: q('st'), tz: q('tz'), tz2: q('tz2'), own: q('own'),
+      refresh: q('refresh'), status: q('status'), empty: q('empty'), data: q('data'),
+      cards: q('cards'), rows: q('rows'), foot: q('foot')
+    };
+
+    /* ---------- station: follow the existing block's toggle (read-only) ---------- */
+    var station = 'DII4';
+    var dash = null;           // existing #brdz-dash, if present
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() {
+      var s = dash && dash.getAttribute('data-station');
+      if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} }
+      return valid(s) ? s : station;
+    }
+    function syncStation() {
+      var s = readStation();
+      if (s !== station) { station = s; onStationChanged(); }
+    }
+    var ownButtons = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownButtons.length; i++) ownButtons[i].setAttribute('aria-pressed', ownButtons[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownButtons.length; i++) ownButtons[i].addEventListener('click', function (e) {
+      station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged();
+    });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        syncStation();
+        watchGrid();
+        placeLaunch();
+      } else if (++tries < 20) { setTimeout(findDash, 250); }
+      else { el.own.hidden = false; paintOwn(); watchGrid(); placeLaunch(); }  // no existing block: own tile grid + toggle
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- Dispatch tile: insert into the existing grid, before "More tools" ----------
+       Never edits or removes the existing "More tools / Coming soon" tile. If the existing
+       block re-renders the department (station toggle, hash change), a MutationObserver
+       puts our tile back and hides Dispatch's "No tools here yet." line again. If the grid isn't found, the tile stays in our own .mc-grid. */
+    var adopted = [];
+    var placing = false;
+    var lastGridFor = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function collectCompanions() {
+      if (!el.grid) return;
+      Array.prototype.forEach.call(el.grid.children, function (n) {
+        if (n !== el.tile && adopted.indexOf(n) < 0) adopted.push(n);
+      });
+    }
+    function stillWanted(n, grid) {
+      if (!n) return false;
+      if (n.isConnected) return true;
+      // Detached from a grid that still exists (someone removed the tile): drop it.
+      // Detached because renderDept replaced the grid (new grid element): keep and re-insert.
+      var prev = lastGridFor ? lastGridFor.get(n) : n._mcLastGrid;
+      return prev !== grid;
+    }
+    function findDispatchGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Dispatch') < 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    function placeNodes(grid, soon) {
+      // Morning Count, then any adopted companion tiles (DVIC, EDV, …), then "More tools".
+      // Insert last-to-first so a later observer pass is a no-op once the order is right.
+      adopted = adopted.filter(function (n) { return stillWanted(n, grid); });
+      var nodes = [el.tile].concat(adopted.filter(function (n) { return n !== el.tile; }));
+      var next = soon || null, i, node;
+      for (i = nodes.length - 1; i >= 0; i--) {
+        node = nodes[i];
+        if (!node) continue;
+        if (node.parentNode !== grid || node.nextSibling !== next) {
+          if (next) grid.insertBefore(node, next); else grid.appendChild(node);
+        }
+        if (lastGridFor) lastGridFor.set(node, grid); else node._mcLastGrid = grid;
+        next = node;
+      }
+    }
+    function hideDispatchEmptyLede(grid) {
+      // The existing block always writes "No tools here yet." on Dispatch (it has no tools of its own).
+      // Hide that line only, and only on the Dispatch page, once our tile is in the grid.
+      var dept = grid && grid.closest('[data-view="dept"]');
+      var lede = dept && dept.querySelector('p.bd-lede');
+      if (!lede) return;
+      if ((lede.textContent || '').replace(/\s+/g, ' ').trim() === 'No tools here yet.') lede.hidden = true;
+    }
+    function parkTile() {
+      if (el.tile && el.grid && el.tile.parentNode !== el.grid) el.grid.appendChild(el.tile);
+      adopted.forEach(function (n) { if (n && el.grid && n.parentNode !== el.grid) el.grid.appendChild(n); });
+    }
+    function placeLaunch() {
+      if (placing) return;
+      placing = true;
+      try {
+        if (view !== 'launch') {
+          parkTile();
+          el.launch.hidden = true;
+          return;
+        }
+        collectCompanions();
+        var grid = findDispatchGrid();
+        if (grid && el.tile) {
+          grid.setAttribute('data-mc-tools', '1');   // hook: later tools append here
+          placeNodes(grid, grid.querySelector('.bd-tile.bd-soon'));
+          hideDispatchEmptyLede(grid);
+          el.launch.hidden = true;
+          root.setAttribute('data-mc-view', 'off');  // no empty padded strip under the existing grid
+        } else {
+          parkTile();
+          el.launch.hidden = false;
+          root.setAttribute('data-mc-view', 'launch');
+        }
+      } finally { placing = false; }
+    }
+    function watchGrid() {
+      var obs = new MutationObserver(function () { if (view === 'launch') placeLaunch(); });
+      if (dash) obs.observe(dash, { childList: true, subtree: true });
+      if (el.grid) obs.observe(el.grid, { childList: true });
+    }
+
+    /* ---------- time helpers ---------- */
+    function todayIn(tz) {
+      try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+      catch (e) { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    }
+    function nowIn(tz) {
+      try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date()); }
+      catch (e) { return new Date().toLocaleTimeString(); }
+    }
+    function longDate(iso, tz) {
+      var p = iso.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12));
+      return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(d);
+    }
+    function normDate(s) {
+      s = String(s || '').trim();
+      var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+      return '';
+    }
+    function parseTime(s) {            // "8:30", "08:30", "8:30 AM", "13:05" -> minutes since midnight, or null
+      var m = String(s || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      var h = +m[1], mi = +m[2], ap = m[3] && m[3].toLowerCase();
+      if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+      return h * 60 + mi;
+    }
+    function fmtTime(mins, raw) {
+      if (mins === null) return String(raw || '');
+      var h = Math.floor(mins / 60), m = mins % 60, ap = h >= 12 ? 'PM' : 'AM';
+      return ((h % 12) || 12) + ':' + ('0' + m).slice(-2) + ' ' + ap;
+    }
+
+    /* ---------- CSV ---------- */
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) {
+          if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c;
+        } else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function num(s) {
+      s = String(s == null ? '' : s).replace(/,/g, '').trim();
+      return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+    }
+    function toRecords(rows, wantDate) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      function col(n) { return head.indexOf(n); }
+      var ix = { date: col('date'), time: col('update_time_local'), type: col('update_type'), routes: col('routes'), drivers: col('drivers'), bud: col('bud'), lead_da: col('lead_da'), training: col('training'), van_maintenance: col('van_maintenance'), dispatcher: col('dispatcher'), reductions: col('reductions'), notes: col('notes') };
+      if (ix.date < 0) return [];
+      var out = [];
+      for (var r = 1; r < rows.length; r++) {
+        var x = rows[r];
+        if (normDate(x[ix.date]) !== wantDate) continue;
+        var tm = ix.time >= 0 ? parseTime(x[ix.time]) : null;
+        var rec = { mins: tm, time: fmtTime(tm, ix.time >= 0 ? x[ix.time] : ''), type: ix.type >= 0 ? String(x[ix.type]).trim().toLowerCase() : '', notes: ix.notes >= 0 ? String(x[ix.notes]).trim() : '', order: r };
+        ['routes', 'drivers', 'bud', 'lead_da', 'training', 'van_maintenance', 'dispatcher'].forEach(function (k) { rec[k] = ix[k] >= 0 ? num(x[ix[k]]) : null; });
+        var rd = ix.reductions >= 0 ? String(x[ix.reductions] == null ? '' : x[ix.reductions]).trim() : ''; rec.reductions = rd === '' ? null : rd;
+        out.push(rec);
+      }
+      out.sort(function (a, b) { return ((a.mins === null ? -1 : a.mins) - (b.mins === null ? -1 : b.mins)) || (a.order - b.order); });
+      return out;
+    }
+
+    /* ---------- VTO core (pipeline/src/vto-core.js, inlined) ---------- */
+    var VTOCore = (function () { var module, self = {};
+/* VTO core (Dec 14 2026, Clifford pt164u + pt273u). Pure functions, no I/O. Used by the page (inlined by build.js) and by the box pipeline.
+   Rules (Clifford):
+   - VTO spots = drivers + BUD shifts already scheduled - (routes + planned sweepers) - BUD spots wanted. BUD spots wanted default 2, editable.
+     BUD spots to offer = BUD wanted - BUD shifts already scheduled.
+   - Priority tiers (VTO and BUD alike), highest first: 1 Eligible, 2 Recent VTO (a VTO shift on the Cortex schedule in the 7 days before today),
+     3 Under 30 lifetime routes (weekly Tenured Workforce DAs report), 4 Nursery (most recent route was a nursery route). A driver who matches
+     several rules goes to the lowest tier. Inside a tier the fastest reply wins. */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.VTOCore = api;
+})(self, function () {
+  'use strict';
+  var DEFAULT_BUD = 2, UNDER_ROUTES = 30, RECENT_DAYS = 7;
+  /* Nursery drivers: 'last' = lowest tier (Clifford's design, Dec 11); 'exclude' = never recommended (#VTO rules say nursery drivers do not qualify). Pending Clifford. */
+  var CONFIG = { NURSERY_MODE: 'last' };
+  var TIERS = { 1: 'Eligible', 2: 'Recent VTO', 3: 'Under 30 routes', 4: 'Nursery' };
+
+  function nz(n) { n = Number(n); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+  function calc(o) {
+    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers);
+    var want = o.budWant === '' || o.budWant == null ? DEFAULT_BUD : nz(o.budWant);
+    var need = routes + sweep, raw = drivers + sched - need - want;
+    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
+  }
+
+  function announcement(o) {
+    var day = o.dayLabel || 'today', vto = nz(o.vto), bud = nz(o.bud), parts = [];
+    if (!vto && !bud) return 'Good morning team! There are no VTO or BUD spots ' + day + ' at ' + o.station + '. Every scheduled driver is needed. Thank you!\n- BRDZ Dispatch';
+    if (vto) parts.push(vto + ' VTO spot' + (vto === 1 ? '' : 's'));
+    if (bud) parts.push(bud + ' BUD spot' + (bud === 1 ? '' : 's'));
+    return '@everyone We have ' + parts.join(' and ') + ' available ' + day + ' at ' + o.station + '.\n\n' +
+      'Reply ' + (vto && bud ? 'VTO or BUD' : vto ? 'VTO' : 'BUD') + '. Spots go in the order replies come in. Drivers still in nursery routes, drivers under 30 routes, and drivers who had VTO in the last 7 days get lower priority.\n\n' +
+      'VTO is never guaranteed until a dispatcher confirms it. If you need to call out, call out. Do not wait on VTO.\n- BRDZ Dispatch';
+  }
+
+  /* ---- Discord replies ---- */
+  function snowflakeMs(id) { try { return Number((BigInt(String(id)) >> 22n) + 1420070400000n); } catch (e) { return NaN; } }
+  function snowflakeAt(ms) { return String((BigInt(Math.floor(ms)) - 1420070400000n) << 22n); }
+  /* What a reply asks for. #VTO rules: "type only VTO" (or BUD). Short messages only, so chat never counts as a request. */
+  function askOf(text) {
+    var raw = String(text || '').trim(); if (!raw || raw.length > 40) return null;
+    var t = ' ' + raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+    var v = /\s(v\s?t\s?o)\s/.test(t), b = /\s(b\s?u\s?d|buds)\s/.test(t);
+    return v && b ? 'BOTH' : v ? 'VTO' : b ? 'BUD' : null;
+  }
+  /* Dispatcher posts seen in #VTO: "Good morning @everyone, got 6 downgrades to BUD this morning", "Today we have **3 VTO 4 BUD** SPOTS available",
+     "We Have 2 BUD Downgrades Available", "**NO VTO TODAY!**". */
+  function isAnnouncement(m) { var t = String(m.text || ''); return t.length >= 18 && !askOf(t) && /(vto|bud|downgrade)/i.test(t) && /(spot|available|downgrade|no vto|today|this morning)/i.test(t); }
+  function isClosed(m) { var t = String(m.text || '').trim(); return t.length <= 120 && /(^|[^a-z])closed([^a-z]|$)/i.test(t) && !askOf(t); }
+  /* msgs: [{ id, ms?, author, authorId?, username?, nick?, text, edited? }] for one station-local day, any order.
+     Replies = short VTO / BUD messages after the newest announcement (all of today when none is found). One entry per person with every
+     ask in the order typed (e.g. VTO then BUD = wants VTO, BUD as a fallback) and the time of each. An edited reply is flagged
+     (#VTO rules: editing BUD to VTO or back disqualifies). Replies after the dispatcher's "closed" are flagged late. */
+  function parseReplies(msgs) {
+    var list = (msgs || []).map(function (m) { var ms = isFinite(m.ms) ? m.ms : snowflakeMs(m.id); return { id: String(m.id || ''), ms: ms, author: String(m.author || '').trim(), authorId: String(m.authorId || ''), username: String(m.username || ''), nick: String(m.nick || ''), text: String(m.text || ''), edited: !!m.edited }; })
+      .filter(function (m) { return isFinite(m.ms) && m.author; }).sort(function (a, b) { return a.ms - b.ms || (a.id < b.id ? -1 : 1); });
+    var key = function (m) { return m.authorId || m.author.toLowerCase(); };
+    var ann = null; list.forEach(function (m) { if (isAnnouncement(m)) ann = m; });
+    var staff = {}; if (ann) staff[key(ann)] = 1;
+    var closed = null; list.forEach(function (m) { if (ann && m.ms > ann.ms && !closed && isClosed(m)) closed = m; });
+    if (closed) staff[key(closed)] = 1;
+    var by = {}, order = [], ignored = 0;
+    list.forEach(function (m) {
+      if (ann && m.ms <= ann.ms) return;
+      var k = key(m); if (staff[k]) return;
+      var ask = askOf(m.text); if (!ask) { ignored++; return; }
+      var p = by[k]; if (!p) { p = by[k] = { author: m.author, authorId: m.authorId, username: m.username, nick: m.nick, asks: [], askMs: {}, ms: m.ms, id: m.id, edited: false, late: false, notes: [] }; order.push(k); }
+      (ask === 'BOTH' ? ['VTO', 'BUD'] : [ask]).forEach(function (x) { if (p.asks.indexOf(x) < 0) { p.asks.push(x); p.askMs[x] = m.ms; } });
+      if (m.edited) p.edited = true;
+      if (closed && m.ms > closed.ms) p.late = true;
+    });
+    var replies = order.map(function (k) { var p = by[k];
+      if (p.asks.length > 1) p.notes.push('asked ' + p.asks.join(' then '));
+      if (p.edited) p.notes.push('edited a reply (#VTO rules: disqualified)');
+      if (p.late) p.notes.push('replied after "closed"');
+      return p; });
+    return { announcement: ann ? { id: ann.id, ms: ann.ms, author: ann.author, text: ann.text.slice(0, 200) } : null, closed: closed ? { ms: closed.ms, author: closed.author } : null, replies: replies, ignored: ignored };
+  }
+
+  /* ---- signals ---- */
+  function addDays(iso, n) { var p = iso.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return d.toISOString().slice(0, 10); }
+  /* days: { 'YYYY-MM-DD': { shifts: ['VTO', ...] } } from the Cortex roster. VTO on any of the 7 days before today. */
+  function recentVto(days, today) {
+    var hits = [];
+    for (var i = 1; i <= RECENT_DAYS; i++) { var d = addDays(today, -i), x = days && days[d]; if (x && (x.shifts || []).some(function (s) { return /^\s*vto\s*$/i.test(s); })) hits.push(d); }
+    return hits.sort();
+  }
+  /* snaps: [{ date, mode, routes:[{ code, svc, nurseryLevel, transporterIds }] }] (Late RTS Snapshots). The driver's most recent route on or before today
+     (newest date, live over pre), counting only routes where they are the route's driver. */
+  function lastRoute(snaps, tid, today) {
+    var best = null, rank = function (s) { return s.date + (s.mode === 'live' ? '2' : '1'); };
+    (snaps || []).forEach(function (s) {
+      if (!s || s.date > today) return;
+      (s.routes || []).forEach(function (r) {
+        if ((r.transporterIds || [])[0] !== tid) return;                      // the route's own driver only (helpers / rescuers are listed after)
+        if (!best || rank(s) > best.rank) best = { rank: rank(s), date: s.date, code: r.code, svc: r.svc || '', nursery: /nursery/i.test(r.svc || '') || Number(r.nurseryLevel) > 0 };
+      });
+    });
+    return best ? { date: best.date, code: best.code, svc: best.svc, nursery: best.nursery } : null;
+  }
+
+  /* person: { lifetime: number|null, recent: [dates], last: lastRoute()|null }. Lowest matching tier wins. */
+  function tierOf(p) {
+    if (p.last && p.last.nursery) return 4;
+    if (p.lifetime != null && p.lifetime < UNDER_ROUTES) return 3;
+    if (p.recent && p.recent.length) return 2;
+    return 1;
+  }
+  function shortDate(iso) { var p = iso.split('-'); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1] - 1] + ' ' + (+p[2]); }
+  function reasons(p) {
+    var out = [];
+    if (p.last && p.last.nursery) out.push('Nursery: last route ' + p.last.code + ' ' + shortDate(p.last.date) + ' (' + p.last.svc + ')');
+    if (p.lifetime != null && p.lifetime < UNDER_ROUTES) out.push(p.lifetime + ' lifetime routes');
+    if (p.recent && p.recent.length) out.push('VTO on ' + p.recent.map(shortDate).join(', '));
+    if (p.lifetime == null) out.push('not in the tenure report');
+    if (!p.last) out.push('no route found in the Late RTS history');
+    return out;
+  }
+  /* people: [{ name, asks:['VTO','BUD'], askMs:{VTO,BUD}, edited, late, lifetime, recent, last }]; spots: { vto, bud }.
+     VTO first: VTO askers by tier, then reply time; the top N get VTO. Then BUD: BUD askers who did not get VTO, by tier, then BUD reply time.
+     Edited replies and replies after "closed" never get a recommendation (listed last, with the reason). */
+  function rank(people, spots) {
+    var out = { VTO: [], BUD: [] }, gotVto = {};
+    ['VTO', 'BUD'].forEach(function (k) {
+      var n = k === 'VTO' ? nz(spots.vto) : nz(spots.bud), given = 0;
+      var rows = people.filter(function (p) { return (p.asks || []).indexOf(k) >= 0; }).map(function (p, i) {
+        var q = Object.assign({}, p, { ask: k, ms: p.askMs[k], tier: tierOf(p) }); q.tierName = TIERS[q.tier]; q.why = reasons(p); q.key = p.key || p.name || String(i);
+        q.out = p.edited ? 'Edited reply' : p.late ? 'After closed' : q.tier === 4 && CONFIG.NURSERY_MODE === 'exclude' ? 'Nursery (excluded)' : k === 'BUD' && gotVto[q.key] ? 'Got VTO' : ''; return q; });
+      rows.sort(function (a, b) { return (a.out ? 1 : 0) - (b.out ? 1 : 0) || a.tier - b.tier || a.ms - b.ms; });
+      rows.forEach(function (q, i) {
+        q.rank = i + 1;
+        if (q.out) q.rec = q.out === 'Got VTO' ? 'Has VTO' : 'Not eligible';
+        else if (given < n) { q.rec = k === 'VTO' ? 'Give VTO' : 'Give BUD'; given++; if (k === 'VTO') gotVto[q.key] = 1; }
+        else q.rec = 'Waitlist';
+      });
+      out[k] = rows;
+    });
+    return out;
+  }
+  return { CONFIG: CONFIG, DEFAULT_BUD: DEFAULT_BUD, UNDER_ROUTES: UNDER_ROUTES, RECENT_DAYS: RECENT_DAYS, TIERS: TIERS, calc: calc, announcement: announcement, snowflakeMs: snowflakeMs, snowflakeAt: snowflakeAt, askOf: askOf, isAnnouncement: isAnnouncement, isClosed: isClosed,
+    parseReplies: parseReplies, addDays: addDays, recentVto: recentVto, lastRoute: lastRoute, tierOf: tierOf, reasons: reasons, rank: rank, shortDate: shortDate };
+});
+
+    return self.VTOCore; })();
+
+    /* ---------- render ---------- */
+    var FIELDS = [
+      { k: 'routes', label: 'Routes', hot: true },
+      { k: 'drivers', label: 'Drivers' },
+      { k: 'bud', label: 'BUD' },
+      { k: 'lead_da', label: 'Lead DA' },
+      { k: 'training', label: 'Training' },
+      { k: 'van_maintenance', label: 'Van Maintenance' },
+      { k: 'dispatcher', label: 'Dispatcher', opt: true },
+      { k: 'reductions', label: 'Reductions' }
+    ];
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+
+    function render(recs, st, day) {
+      var cfg = STATIONS[st];
+      if (!recs.length) { el.data.hidden = true; el.empty.hidden = false; return; }
+      el.empty.hidden = true; el.data.hidden = false;
+
+      clear(el.cards);
+      FIELDS.forEach(function (f) {
+        var latest = null;
+        for (var i = recs.length - 1; i >= 0; i--) if (recs[i][f.k] !== null && recs[i][f.k] !== undefined) { latest = recs[i]; break; }
+        if (f.opt && !latest) return;   // Dispatcher: shown once the sheet records it
+        var val = latest ? String(latest[f.k]) : '—';
+        var card = mk('div', 'mc-card' + (f.hot ? ' hot' : '') + (latest ? '' : ' none') + (val.length > 6 ? ' txt' : ''));
+        card.appendChild(mk('div', 'k', f.label));
+        card.appendChild(mk('div', 'v', val));
+        card.appendChild(mk('div', 's', latest ? 'as of ' + latest.time + ' ' + cfg.zone : 'not recorded yet'));
+        el.cards.appendChild(card);
+      });
+
+      clear(el.rows);
+      var newest = recs.length - 1;
+      for (var j = recs.length - 1; j >= 0; j--) {
+        var r = recs[j], tr = mk('tr', j === newest ? 'latest' : '');
+        tr.appendChild(mk('td', '', r.time));
+        var tdType = mk('td', 'l'); tdType.appendChild(mk('span', 'mc-pill ' + (r.type === 'reductions' ? 'x' : 'r'), r.type === 'reductions' ? 'Reductions' : 'Routes + roster'));
+        tr.appendChild(tdType);
+        ['routes', 'drivers', 'bud', 'lead_da', 'training', 'van_maintenance', 'reductions'].forEach(function (k) { tr.appendChild(mk('td', '', r[k] === null ? '' : String(r[k]))); });
+        tr.appendChild(mk('td', 'l notes', r.notes));
+        el.rows.appendChild(tr);
+      }
+      vtoUpdate(recs, st, day);
+      el.foot.textContent = longDate(day) + ' · ' + st + ' · routes and roster are re-read every 5 minutes from 8:30 to 8:45 ' + cfg.zone + '; reductions at ' + cfg.reductions + '.';
+    }
+
+    /* ---------- VTO (Dec 14 2026) ---------- */
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var LRTS_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // BRDZ Late RTS Data: RequestStatus + VTO (results), link-shared Viewer
+    var VP = { sweep: q('sweep'), budwant: q('budwant'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
+    var vLast = null, annEdited = false, vPoll = null, vOvr = null;   // vOvr: dispatcher's manual VTO spots for this station + day, or null
+    function parseOvr(v) { if (v === null || v === undefined || String(v).trim() === '' || !/^\d+$/.test(String(v).trim())) return null; return Math.min(99, parseInt(v, 10)); }
+    function effVto() { return vOvr !== null ? vOvr : vLast && vLast.calc ? vLast.calc.vto : 0; }
+    function lsKey(st, day, k) { return 'brdz-vto:' + st + ':' + day + ':' + k; }
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function latestOf(recs, k) { for (var i = recs.length - 1; i >= 0; i--) if (recs[i][k] !== null && recs[i][k] !== undefined) return recs[i]; return null; }
+    function vtoUpdate(recs, st, day) {
+      var cfg = STATIONS[st];
+      if (!vLast || vLast.st !== st || vLast.day !== day) {
+        VP.sweep.value = lsGet(lsKey(st, day, 'sweep')) || '0';
+        var bw = lsGet(lsKey(st, day, 'budwant')); VP.budwant.value = bw === null ? String(VTOCore.DEFAULT_BUD) : bw;
+        vOvr = parseOvr(lsGet(lsKey(st, day, 'vtoovr')));   // override is kept per station + day only
+        annEdited = false; VP.results.hidden = true; VP.pstatus.textContent = '';
+      }
+      vLast = { recs: recs, st: st, day: day }; vtoCalc();
+      var r = latestOf(recs, 'routes'), warn = [];
+      if (!r) warn.push('No route count yet today, so there is nothing to count VTO from.');
+      else if (r.mins !== null && r.mins < 8 * 60 + 45) warn.push('The latest route count is from ' + r.time + ' ' + cfg.zone + ', before the 8:45 count. Spots may change.');
+      VP.warn.hidden = !warn.length; VP.warn.textContent = warn.join(' ');
+    }
+    function vtoCalc() {
+      if (!vLast) return;
+      var recs = vLast.recs, st = vLast.st, rr = latestOf(recs, 'routes'), dr = latestOf(recs, 'drivers'), br = latestOf(recs, 'bud');
+      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value });
+      vLast.calc = c; var eff = effVto(), over = vOvr !== null; clear(VP.calc);
+      var l1 = mk('div'); l1.appendChild(mk('b', 'big', String(c.vto))); l1.appendChild(document.createTextNode(' VTO spots · ')); l1.appendChild(mk('b', 'big', String(c.budOffer))); l1.appendChild(document.createTextNode(' BUD spots to offer'));
+      VP.calc.appendChild(l1);
+      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
+      VP.calc.appendChild(mk('div', '', 'BUD to offer = ' + c.budWant + ' wanted − ' + c.schedBud + ' already scheduled.'));
+      if (over) VP.calc.appendChild(mk('div', 'mc-ovl', 'Awarding ' + eff + ' VTO spots (manual override; calculated ' + c.vto + ').'));
+      if (document.activeElement !== VP.vtospots || VP.vtospots.value === '') VP.vtospots.value = String(eff);
+      VP.vtospots.parentNode.classList.toggle('over', over);
+      VP.ovrtag.hidden = !over; VP.ovrtag.textContent = over ? 'Override (calculated ' + c.vto + ')' : '';
+      VP.vreset.hidden = !over;
+      if (!annEdited) VP.ann.value = VTOCore.announcement({ station: st, vto: eff, bud: c.budOffer, dayLabel: 'today' });
+    }
+    function onVIn(k, n) { n.addEventListener('input', function () { if (vLast) lsSet(lsKey(vLast.st, vLast.day, k), n.value); vtoCalc(); }); }
+    onVIn('sweep', VP.sweep); onVIn('budwant', VP.budwant);
+    VP.vtospots.addEventListener('input', function () {
+      if (!vLast) return;
+      var n = parseOvr(VP.vtospots.value);
+      if (n === null) { if (VP.vtospots.value.trim() !== '') return; vOvr = null; }          // cleared = back to calculated
+      else vOvr = vLast.calc && n === vLast.calc.vto ? null : n;                              // typing the calculated number = no override
+      var k = lsKey(vLast.st, vLast.day, 'vtoovr');
+      if (vOvr === null) { try { localStorage.removeItem(k); } catch (e) {} } else lsSet(k, String(vOvr));
+      vtoCalc();
+    });
+    VP.vtospots.addEventListener('blur', function () { if (vLast) { VP.vtospots.value = String(effVto()); } });
+    VP.vreset.addEventListener('click', function () {
+      if (!vLast) return; vOvr = null; try { localStorage.removeItem(lsKey(vLast.st, vLast.day, 'vtoovr')); } catch (e) {}
+      vtoCalc();
+    });
+    VP.ann.addEventListener('input', function () { annEdited = true; });
+    VP.copy.addEventListener('click', function () {
+      var t = VP.ann.value, done = function (ok) { VP.copied.textContent = ok ? 'Copied.' : 'Select the text and copy it.'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { done(true); }, function () { VP.ann.select(); done(false); });
+      else { VP.ann.select(); try { done(document.execCommand('copy')); } catch (e) { done(false); } }
+    });
+    function gviz(id, tab) {
+      return fetch('https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab) + '&_=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (t) { if (/^\s*<(!doctype|html)/i.test(t)) throw new Error('not csv'); return parseCsv(t); });
+    }
+    function objs(rows) { if (!rows.length) return []; var h = rows[0].map(function (x) { return String(x).trim().toLowerCase(); }); return rows.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i] === undefined ? '' : String(r[i]); }); return o; }); }
+    VP.process.addEventListener('click', function () {
+      if (!vLast || !vLast.calc) return;
+      var st = vLast.st, c = vLast.calc, now = Date.now(), id = 'T' + now.toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+      var f = { request_id: id, type: 'vto', station: st, route_code: 'vto=' + effVto() + ';bud=' + c.budOffer, status: '', rescuer: '', mode: 'process', requested_by: 'vto-page', client_epoch: now };
+      var body = new URLSearchParams(); Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], String(f[k])); });
+      VP.process.disabled = true; VP.pstatus.textContent = 'Sending…'; VP.results.hidden = true;
+      fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(function () { VP.pstatus.textContent = 'Requested at ' + nowIn(STATIONS[st].tz) + '. Lucy reads #VTO and Cortex within about 5 minutes; this updates by itself.'; pollResult(id, st, now); })
+        .catch(function () { VP.pstatus.textContent = 'Could not send the request. Try again.'; })
+        .then(function () { VP.process.disabled = false; });
+    });
+    function pollResult(id, st, t0) {
+      if (vPoll) clearTimeout(vPoll);
+      var tick = function () {
+        if (Date.now() - t0 > 30 * 60000) { VP.pstatus.textContent = 'No answer after 30 minutes. Press Process again.'; return; }
+        Promise.all([gviz(LRTS_ID, 'RequestStatus'), gviz(LRTS_ID, 'VTO')]).then(function (x) {
+          var s = objs(x[0]).filter(function (r) { return r.request_id === id; }).pop(), v = objs(x[1]).filter(function (r) { return r.request_id === id; }).pop();
+          if (v && v.status === 'done') { var res = null; try { var n = +v.parts || 1, js = ''; for (var i = 1; i <= n; i++) js += v['json' + i] || ''; res = JSON.parse(js); } catch (e) {}
+            if (res) { VP.pstatus.textContent = 'Processed ' + nowIn(STATIONS[st].tz) + ' ' + STATIONS[st].zone + '.'; renderResults(res); return; } }
+          if (s && /failed|expired|merged/.test(s.status)) { VP.pstatus.textContent = 'Request ' + s.status + ': ' + s.detail; return; }
+          if (s && s.status === 'running') VP.pstatus.textContent = 'Working: ' + s.detail + '…';
+          vPoll = setTimeout(tick, 20000);
+        }).catch(function () { vPoll = setTimeout(tick, 20000); });
+      };
+      vPoll = setTimeout(tick, 15000);
+    }
+    function table(title, rows, cols) {
+      var w = mk('div'); w.appendChild(mk('h3', 'mc-h3', title));
+      if (!rows.length) { w.appendChild(mk('p', 'mc-note', 'No requests.')); return w; }
+      var tw = mk('div', 'mc-tw'), t = mk('table', 'mc-rt'), th = mk('tr'); cols.forEach(function (c) { th.appendChild(mk('th', '', c[0])); }); t.appendChild(mk('thead')).appendChild(th);
+      var tb = mk('tbody'); rows.forEach(function (r) { var tr = mk('tr', /^Give/.test(r.rec || '') ? 'give' : ''); cols.forEach(function (c) { tr.appendChild(mk('td', c[2] || '', c[1](r))); }); tb.appendChild(tr); });
+      t.appendChild(tb); tw.appendChild(t); w.appendChild(tw); return w;
+    }
+    function renderResults(res) {
+      clear(VP.results); VP.results.hidden = false;
+      var a = res.announcement;
+      VP.results.appendChild(mk('p', 'mc-note', (a ? 'Announcement by ' + a.author + ' at ' + a.time : 'No announcement found today; every VTO / BUD reply today was used') + (res.closed ? ' · closed at ' + res.closed.time : '') + ' · spots: ' + res.spots.vto + ' VTO, ' + res.spots.bud + ' BUD.'));
+      var cols = [['#', function (r) { return String(r.rank); }], ['Recommendation', function (r) { return r.rec; }], ['Driver (Cortex)', function (r) { return r.name; }], ['Discord', function (r) { return r.discord; }], ['Replied', function (r) { return r.time; }],
+        ['Priority', function (r) { return r.tierName; }], ['Why', function (r) { return (r.why || []).concat(r.notes || []).join('; '); }, 'why']];
+      VP.results.appendChild(table('VTO requests', res.vto || [], cols));
+      VP.results.appendChild(table('BUD requests', res.bud || [], cols));
+      if ((res.unmatched || []).length) VP.results.appendChild(table('Not matched to a scheduled driver', res.unmatched, [['Discord', function (r) { return r.discord; }], ['Asked', function (r) { return (r.asks || []).join(' then '); }], ['Replied', function (r) { return r.time; }], ['Reason', function (r) { return r.reason; }, 'why']]));
+      var s = res.sources || {};
+      VP.results.appendChild(mk('p', 'mc-note', 'Priority, top first: Eligible, Recent VTO (last 7 days), Under 30 routes, Nursery. Fastest reply wins inside a tier. Tenure: ' + (s.tenureWeek || s.tenureImportedAt ? 'report ' + (s.tenureWeek || s.tenureImportedAt.slice(0, 10)) : 'no report yet (unknown)') + '. Recommendations only: confirm with a ❤️ in #VTO as usual.'));
+    }
+
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'mc-status' + (bad ? ' bad' : ''); }
+
+    /* ---------- load ---------- */
+    var seq = 0, busy = false;
+    function load() {
+      var st = station, cfg = STATIONS[st], day = todayIn(cfg.tz), my = ++seq;
+      var url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(st) + '&_=' + Date.now();
+      busy = true; el.refresh.disabled = true; el.refresh.textContent = 'Refreshing…';
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (my !== seq) return;
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv');
+          render(toRecords(parseCsv(text), day), st, day);
+          setStatus('Checked ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' · ' + longDate(day));
+        })
+        .catch(function () {
+          if (my !== seq) return;
+          el.data.hidden = true; el.empty.hidden = true;
+          setStatus('Could not read the Morning Count sheet. Press Refresh to try again.', true);
+        })
+        .then(function () {
+          clearTimeout(timer);
+          if (my === seq) { busy = false; el.refresh.disabled = false; el.refresh.innerHTML = '&#8635; Refresh'; }
+        });
+    }
+    el.refresh.addEventListener('click', function () { load(); });
+
+    function onStationChanged() {
+      var cfg = STATIONS[station];
+      el.st.textContent = station; el.tz.textContent = cfg.zone + ' (' + cfg.tz.replace('_', ' ') + ')'; el.tz2.textContent = cfg.zone;
+      paintOwn();
+      if (view === 'report') { el.data.hidden = true; el.empty.hidden = true; setStatus(''); load(); }
+    }
+
+    /* ---------- routing (hash) ---------- */
+    var view = 'off';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/');
+      var v = 'off';
+      if (h[0] === 'dispatch' && (h[1] === 'vto' || h[1] === 'morning-count')) v = 'report';   // old link kept
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      var changed = v !== view;
+      view = v;
+      el.report.hidden = v !== 'report';
+      if (v === 'report') {
+        root.setAttribute('data-mc-view', 'report');
+        el.launch.hidden = true;
+        parkTile();
+        if (changed) { station = readStation(); onStationChanged(); }
+      } else {
+        if (v === 'off') root.setAttribute('data-mc-view', 'off');
+        placeLaunch();
+      }
+    }
+    window.addEventListener('hashchange', route);
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy) load(); }, AUTO_MS);
+
+    /* ---------- start ---------- */
+    findDash();
+    onStationChanged();
+    route();
+  })();
+  </script>
+</div>

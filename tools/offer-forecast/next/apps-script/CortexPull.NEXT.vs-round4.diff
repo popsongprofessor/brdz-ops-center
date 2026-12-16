@@ -1,0 +1,29 @@
+--- /workspace/brdz-van-tool/pre-lookback-backup-2026-12-14/offer-next/apps-script/CortexPull.NEXT.gs.txt	2026-12-14 14:39:06.390257740 -0500
++++ /workspace/brdz-offer-cortex/next/apps-script/CortexPull.NEXT.gs.txt	2026-12-14 14:47:12.554342605 -0500
+@@ -23,7 +23,7 @@
+ 
+ function cpState_() {
+   var s = {}; try { s = JSON.parse(PropertiesService.getScriptProperties().getProperty(CP_STATE_PROP) || '{}'); } catch (e) {}
+-  var base = { commitmentsNote: '', fleetNote: '', historyNote: '', state: 'idle', requestId: '', trigger: '', requestedAt: '', startedAt: '', finishedAt: '', asOf: '', summary: '', error: '', problems: [], lastWeek: {}, flexWeeks: {} };
++  var base = { commitmentsNote: '', fleetNote: '', pastNote: '', historyNote: '', state: 'idle', requestId: '', trigger: '', requestedAt: '', startedAt: '', finishedAt: '', asOf: '', summary: '', error: '', problems: [], lastWeek: {}, flexWeeks: {} };
+   s = Object.assign(base, s);
+   var t = s.startedAt || s.requestedAt;
+   if ((s.state === 'requested' || s.state === 'running') && t && (Date.now() - new Date(t).getTime()) > CP_STALE_MIN * 60000) {
+@@ -40,7 +40,7 @@
+   } catch (e) { /* logging must never break a pull */ }
+ }
+ function cpWithLock_(fn) { var lock = LockService.getScriptLock(); lock.waitLock(15000); try { return fn(); } finally { lock.releaseLock(); } }
+-function cpPublic_(s) { return { state: s.state, requestId: s.requestId, trigger: s.trigger, requestedAt: s.requestedAt, startedAt: s.startedAt, finishedAt: s.finishedAt, asOf: s.asOf, summary: s.summary, error: s.error, problems: s.problems, lastWeek: s.lastWeek || {}, flexWeeks: s.flexWeeks || {}, commitmentsNote: s.commitmentsNote || '', fleetNote: s.fleetNote || '', historyNote: s.historyNote || '' }; }
++function cpPublic_(s) { return { state: s.state, requestId: s.requestId, trigger: s.trigger, requestedAt: s.requestedAt, startedAt: s.startedAt, finishedAt: s.finishedAt, asOf: s.asOf, summary: s.summary, error: s.error, problems: s.problems, lastWeek: s.lastWeek || {}, flexWeeks: s.flexWeeks || {}, commitmentsNote: s.commitmentsNote || '', fleetNote: s.fleetNote || '', pastNote: s.pastNote || '', historyNote: s.historyNote || '' }; }
+ 
+ function cortexPullGet_(e) { return rsJson_(Object.assign({ ok: true, serverTime: new Date().toISOString() }, cpPublic_(cpState_()))); }
+ 
+@@ -95,6 +95,8 @@
+       try { s.commitmentsNote = cpWriteCommitments_(body.weeks || [], s.asOf); } catch (e) { s.commitmentsNote = 'Route Commitments not updated: ' + String(e.message || e).slice(0, 120); cpLog_('commitments-failed', e); }
+       // Round 4: the Amazon Fleet dashboard read (vans + counts) sent by the box: writes the Van List and Fleet Counts tabs (VanTool.gs). A failed read only leaves a note.
+       try { s.fleetNote = typeof vtFleetCapture_ === 'function' ? vtFleetCapture_(body.fleet || null, (body.problems || []).filter(function (x) { return /^Fleet dashboard read failed/.test(String(x)); }).map(function (x) { return String(x).replace(/^Fleet dashboard read failed: /, ''); })[0] || '') : ''; } catch (e3) { s.fleetNote = 'Fleet dashboard not recorded: ' + String(e3.message || e3).slice(0, 120); }
++      // Round 5: the two finished weeks (Okami, Flex-up, Scheduled, Completed per day + Amazon's EFR) sent by the box: writes the Week Actuals tab (VanTool.gs). A failed read only leaves a note.
++      try { s.pastNote = typeof vtPastCapture_ === 'function' ? vtPastCapture_(body.past || null) : ''; } catch (e4) { s.pastNote = 'Week Actuals not recorded: ' + String(e4.message || e4).slice(0, 120); }
+       // Van Planning fleet history: record any week that has now ended (VanTool.gs, same project). Locked rows are never changed. Never breaks the pull.
+       try { if (typeof vtHistoryCapture_ === 'function') s.historyNote = vtHistoryCapture_(); } catch (e2) { s.historyNote = 'Van History not updated: ' + String(e2.message || e2).slice(0, 120); }
+     }

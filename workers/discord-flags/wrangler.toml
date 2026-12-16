@@ -1,0 +1,28 @@
+name = "brdz-discord-flags"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+account_id = "d8b26a1530f73025f73e91e9ca0baa29"
+
+[vars]
+TIMEZONE = "America/Detroit"
+# Google Apps Script web app URL (ends in /exec). Not a secret, but it is unique to the sheet.
+# Filled in during SETUP.md step 4 (or set it as a secret instead: `npx wrangler secret put SHEET_WEBAPP_URL`).
+SHEET_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbzjoLNOBGM5tiRp1xvzSoYh4blPQwnDGWFsE68QMEoVQ_RdlQUuPnamwOA0trKDLoxwxQ/exec"
+# Flag Vehicle Issue (Fleet): the web app URL (ends in /exec) of the Apps Script project that hosts VehicleFlags.gs.
+# Not a secret, but unique to that project. Empty = "Flag Vehicle Issue" tells the flagger it could not reach Fleet.
+FLEET_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec"
+# Comma-separated Discord user IDs allowed to flag messages. Empty = anyone who installs the app.
+ALLOWED_USER_IDS = ""
+# "1" = also write "[Solvable by reporter: ... ]" at the end of the note (works with the old backend).
+# Set to "0" once the HR backend has the Solvable / Solved / Why not columns (see backend-patch-solvable.md).
+APPEND_SOLVABLE_TO_NOTE = "0"
+
+# Secrets are NOT stored here. Add them with `npx wrangler secret put NAME`:
+#   DISCORD_PUBLIC_KEY   (Developer Portal -> General Information -> Public Key)
+#   SHEET_SHARED_KEY     (the same long random value stored in the Apps Script's Script Properties)
+#   FLEET_SHARED_KEY     (Flag Vehicle Issue: the same long random value as the Vehicle Flags Apps Script property VEHICLE_FLAGS_KEY)
+
+# Holds each flagged message for up to 1 hour between choosing "Flag for HR" / "Flag Vehicle Issue" and pressing Submit.
+[[kv_namespaces]]
+binding = "FLAGS"
+id = "db20a86bb68a40299700596f0f1c3cb2"

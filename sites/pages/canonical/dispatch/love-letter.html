@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Big Red Operations Center</title>
+  <style>
+  :root {
+    --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+    --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+  }
+  html, body { margin: 0; background: #F7F7F8; color: #1A1A1A; max-width: 100%; overflow-x: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.4; }
+  #brdz-dash > .bd-header { display: none !important; }
+  #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+  #brdz-host-dash { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div id="brdz-dash" data-station="DII4" hidden></div>
+
+<script>
+(function () {
+  var q = (location.search.match(/[?&]station=(DII4|DII5)/i) || [])[1];
+  var scopeQ = (location.search.match(/[?&]scope=(DII4|DII5|BOTH)/i) || [])[1];
+  var saved = '';
+  try { saved = localStorage.getItem('brdzStation') || ''; } catch (e) {}
+  var station = (q || saved || 'DII4').toUpperCase();
+  if (station !== 'DII4' && station !== 'DII5') station = 'DII4';
+  var scope = (scopeQ || station).toUpperCase();
+  if (scope !== 'DII4' && scope !== 'DII5' && scope !== 'BOTH') scope = station;
+  try { localStorage.setItem('brdzStation', station); } catch (e) {}
+  document.documentElement.setAttribute('data-scope', scope);
+  var dash = document.getElementById('brdz-dash');
+  if (dash) dash.setAttribute('data-station', station);
+  function report() {
+    var body = document.body, html = document.documentElement;
+    var content = Math.max(body ? body.scrollHeight : 0, body ? body.offsetHeight : 0, html.offsetHeight || 0);
+    var stretched = html.clientHeight === html.scrollHeight && html.scrollHeight > content + 1;
+    var h = stretched ? content : Math.max(content, html.scrollHeight);
+    if (h > 0) parent.postMessage({ type: 'brdz-height', height: h }, location.origin);
+  }
+  function overlayOpen() {
+    var nodes = document.querySelectorAll('.vf-lightbox, .dv-modal, [role="dialog"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.hasAttribute('hidden')) continue;
+      var cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      return true;
+    }
+    return false;
+  }
+  function tune(nextStation, nextScope) {
+    if (nextStation === 'DII4' || nextStation === 'DII5') station = nextStation;
+    if (nextScope === 'DII4' || nextScope === 'DII5' || nextScope === 'BOTH') scope = nextScope;
+    try { localStorage.setItem('brdzStation', station); } catch (err) {}
+    document.documentElement.setAttribute('data-scope', scope);
+    var root = document.getElementById('brdz-dash');
+    if (root && root.getAttribute('data-station') !== station) root.setAttribute('data-station', station);
+    var offerBtn = document.querySelector('#brdz-dash .bd-station[data-station="' + station + '"]');
+    if (offerBtn && offerBtn.getAttribute('aria-pressed') !== 'true') offerBtn.click();
+    var pick = scope === 'BOTH' ? 'BOTH' : station;
+    var paceBtn = document.querySelector('[data-pc="sel"] button[data-sel="' + pick + '"]');
+    if (paceBtn && paceBtn.getAttribute('aria-pressed') !== 'true') paceBtn.click();
+    var vanBtn = document.querySelector('.js-view button[data-vv="' + pick + '"]');
+    if (vanBtn && vanBtn.getAttribute('aria-pressed') !== 'true') vanBtn.click();
+    var dp = document.querySelector('.js-both');
+    if (dp && dp.checked !== (scope === 'BOTH')) { dp.checked = scope === 'BOTH'; dp.dispatchEvent(new Event('change', { bubbles: true })); }
+    var sel = document.querySelector('select.js-scope');
+    if (sel) {
+      var bothVal = sel.querySelector('option[value="both"]') ? 'both' : (sel.querySelector('option[value="all"]') ? 'all' : '');
+      var want = scope === 'BOTH' ? bothVal : 'station';
+      if (want && sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type !== 'brdz-station' && e.data.type !== 'brdz-scope') return;
+    var nextStation = e.data.station;
+    var nextScope = e.data.scope || nextStation;
+    tune(nextStation, nextScope);
+  });
+  window.addEventListener('load', function () { tune(station, scope); });
+  window.addEventListener('hashchange', function () {
+    parent.postMessage({ type: 'brdz-nav', hash: location.hash }, location.origin);
+    setTimeout(report, 40);
+  });
+  var overlayWas = false;
+  function tick() {
+    var open = overlayOpen();
+    if (open !== overlayWas) {
+      overlayWas = open;
+      parent.postMessage({ type: 'brdz-overlay', open: open }, location.origin);
+    }
+    report();
+  }
+  if (window.ResizeObserver) new ResizeObserver(report).observe(document.documentElement);
+  window.addEventListener('load', function () { tick(); setTimeout(tick, 600); setTimeout(tick, 1800); });
+  setInterval(tick, 800);
+})();
+</script>
+<!-- ============================================================
+     Big Red Logistics (BRDZ): Love Letter Builder  (Dispatch tool)  ·  no PIN
+     One self-contained block (scoped .ll- CSS, one IIFE, no globals). It does not edit any other block. It only:
+       - reads the header's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a tile on the Dispatch page (#/dispatch) and shows the tool at #/dispatch/love-letter.
+     Data (read-only, gviz CSV of link-shared sheets, same method as Morning Count / DVIC / Late RTS). No keys, no secrets, no phones:
+       - "BRDZ Morning Count Data" (tab DII5 / DII4): routes, LD, BUDs, TX (C0) and ORE (first day training) once those columns exist
+       - "BRDZ Late RTS Data": Snapshots (last van, open routes, poor pace, pickups/hub completed, sweeps and rescues),
+         Reminders (pickup and HUB stops), LetterStats (Netradyne, Packages RTS, POST DVIC %; tab may not exist yet -> "no data yet")
+     Re-reads on open, on Refresh, and every 5 minutes while visible. Drafts stay in this browser (localStorage, per station and day).
+     Nothing is posted anywhere: the dispatcher copies the letter and pastes it into Discord #love-letters by hand.
+     Generated file: edit /workspace/love-letter-design/site/src/ and run node build.js.
+     ============================================================ -->
+<div id="ll-root" class="ll-root" data-ll-view="off">
+  <style>
+    body:has(#ll-root[data-ll-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#ll-root[data-ll-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#ll-root[data-ll-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#ll-root[data-ll-view="report"]) #mc-root, body:has(#ll-root[data-ll-view="report"]) #dv-root,
+    body:has(#ll-root[data-ll-view="report"]) #lr-root, body:has(#ll-root[data-ll-view="report"]) #edv-root,
+    body:has(#ll-root[data-ll-view="report"]) #va-root { display: none !important; }
+
+    .ll-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .ll-root[data-ll-view="off"] { display: none !important; }
+    .ll-root[data-ll-view="launch"] { background: transparent; }
+    .ll-root[data-ll-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .ll-root *, .ll-root *::before, .ll-root *::after { box-sizing: border-box; }
+    .ll-root h2, .ll-root h3, .ll-root p { margin: 0; }
+    .ll-root [hidden] { display: none !important; }
+
+    a.ll-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; text-align: left; box-sizing: border-box; }
+    a.ll-tile:hover, a.ll-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.ll-tile .ll-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.ll-tile .ll-icon svg { width: 34px; height: 34px; }
+    a.ll-tile .ll-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.ll-tile .ll-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .ll-root .ll-launch { padding: 0 32px 28px; }
+    .ll-root .ll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .ll-root .ll-body { padding: 28px 32px; }
+    .ll-root .ll-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .ll-root .ll-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .ll-root .ll-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .ll-root h2.ll-h { font-size: 22px; font-weight: 800; }
+    .ll-root .ll-lede { color: var(--muted); margin: 4px 0 14px; max-width: 900px; }
+    .ll-root .ll-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .ll-root .ll-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .ll-root .ll-btn.done { background: var(--good); border-color: var(--good); color: #fff; }
+    .ll-root .ll-btn.armed { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+    .ll-root .ll-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .ll-root .ll-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .ll-root .ll-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ll-root .ll-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
+    .ll-root .ll-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 8px 0; }
+    .ll-root .ll-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .ll-root .ll-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .ll-root .ll-date { display: inline-flex; align-items: center; gap: 8px; margin: 0 8px 8px 0; font-weight: 700; font-size: 14px; }
+    .ll-root .ll-date input { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: #fff; }
+    .ll-root .ll-status { font-size: 13px; color: var(--muted); margin: 2px 0 10px; min-height: 18px; }
+    .ll-root .ll-status.bad { color: var(--bad); font-weight: 700; }
+    .ll-root .ll-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin-bottom: 14px; align-items: center; }
+    .ll-root .ll-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .ll-root .ll-sticky { position: sticky; top: 12px; }
+    .ll-root .ll-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    .ll-root .ll-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .ll-root .ll-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .ll-root .ll-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 14px; }
+    .ll-root .ll-fields.wide { grid-template-columns: 1fr; }
+    .ll-root .ll-f label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+    .ll-root .ll-f input[type=text], .ll-root .ll-f textarea { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: #fff; color: var(--ink); }
+    .ll-root .ll-f textarea { line-height: 1.45; resize: vertical; }
+    .ll-root .ll-f input[readonly] { background: var(--info-bg); color: var(--info); font-weight: 700; }
+    .ll-root .ll-f.req.empty input, .ll-root .ll-f.req.empty textarea { border-color: var(--bad); background: #FFF7F7; }
+    .ll-root .ll-f.tog { display: flex; align-items: flex-start; gap: 8px; }
+    .ll-root .ll-f.tog label { display: inline; font-weight: 600; margin: 0; }
+    .ll-root .ll-f.tog input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--red); }
+    .ll-root .ll-src { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-top: 4px; background: #F3F4F6; color: #374151; }
+    .ll-root .ll-src.live { background: var(--good-bg); color: var(--good); }
+    .ll-root .ll-src.await { background: var(--warn-bg); color: var(--warn); }
+    .ll-root .ll-src.first { background: var(--info-bg); color: var(--info); }
+    .ll-root .ll-src.ov { background: var(--bad-bg); color: var(--bad); }
+    .ll-root .ll-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .ll-root .ll-sub button, .ll-root .ll-link { border: 0; background: none; color: var(--red); font: inherit; font-weight: 800; cursor: pointer; padding: 0; margin-left: 4px; }
+    .ll-root .ll-calc { border: 1px dashed #C9CDD3; border-radius: 12px; padding: 12px; margin-top: 12px; background: #FAFAFA; }
+    .ll-root .ll-calc .ll-fields { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .ll-root .ll-calc-out { font-size: 14px; margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ll-root .ll-cand { list-style: none; padding: 0; margin: 6px 0 8px; font-size: 14px; }
+    .ll-root .ll-cand li { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; }
+    .ll-root .ll-cand li:last-child { border-bottom: 0; }
+    .ll-root .ll-cand input { margin-top: 3px; accent-color: var(--red); }
+    .ll-root .ll-cand .m { color: var(--warn); font-size: 12.5px; }
+    .ll-root .ll-preview { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; font-size: 14px; line-height: 1.45; background: #313338; color: #DBDEE1; font-family: "gg sans", "Noto Sans", -apple-system, "Segoe UI", sans-serif; margin-bottom: 10px; max-height: 520px; overflow: auto; }
+    .ll-root .ll-preview b { color: #fff; }
+    .ll-root .ll-preview .blank { background: rgba(250,166,26,.25); color: #FAA61A; border-radius: 3px; padding: 0 2px; }
+    .ll-root textarea.ll-raw { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #FAFAFA; color: var(--ink); resize: vertical; }
+    .ll-root .ll-copyrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .ll-root .ll-copymsg { font-size: 13px; color: var(--muted); }
+    .ll-root .ll-copymsg.bad { color: var(--bad); font-weight: 700; }
+    .ll-root .ll-copymsg.good { color: var(--good); font-weight: 700; }
+    .ll-root .ll-checks { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+    .ll-root .ll-checks li { padding: 6px 10px; border-radius: 8px; margin-bottom: 6px; background: #F3F4F6; color: #374151; }
+    .ll-root .ll-checks li.ok { background: var(--good-bg); color: var(--good); }
+    .ll-root .ll-checks li.warn { background: var(--warn-bg); color: var(--warn); }
+    .ll-root .ll-checks li.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .ll-root .ll-checks li.info { background: var(--info-bg); color: var(--info); }
+    .ll-root .ll-foot { font-size: 12.5px; color: var(--muted); }
+    @media (max-width: 980px) { .ll-root .ll-cols { grid-template-columns: 1fr; } .ll-root .ll-sticky { position: static; } }
+    @media (max-width: 720px) { .ll-root .ll-body { padding: 18px 14px; } .ll-root .ll-launch { padding: 0 16px 20px; } .ll-root .ll-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; } a.ll-tile { padding: 16px; } a.ll-tile .ll-name { font-size: 16px; } }
+  
+    .ll-root .ll-src.auto { background: #EDE9FE; color: #5B21B6; }
+    .ll-root .ll-src.sugg { background: #E0F2FE; color: #075985; }
+    .ll-root .ll-stale { display: block; font-size: 12px; font-weight: 700; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 2px 6px; margin-top: 4px; }
+    .ll-root .ll-ages { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); margin: -4px 0 10px; }
+    .ll-root .ll-pending { background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 0 0 12px; color: #78350F; }
+    .ll-root .ll-pending b { display: block; margin-bottom: 2px; }
+    .ll-root .ll-pending ul { margin: 0; padding-left: 18px; }
+    .ll-root .ll-ages span b { color: var(--ink); font-weight: 700; }
+    .ll-root .ll-ages .nodata { color: var(--warn); }
+    .ll-root .ll-inc-list { list-style: none; margin: 0 0 8px; padding: 0; }
+    .ll-root .ll-inc-list li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: #FAFAFA; }
+    .ll-root .ll-inc-list li .tx { flex: 1; white-space: pre-wrap; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+    .ll-root .ll-inc-list li textarea { flex: 1; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; min-width: 0; }
+    .ll-root .ll-inc-add { display: flex; gap: 8px; align-items: flex-start; }
+    .ll-root .ll-inc-add textarea { flex: 1; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; resize: vertical; min-width: 0; }
+    .ll-root .ll-box { border: 1px dashed #C9CDD3; border-radius: 12px; padding: 12px; margin-top: 12px; background: #FAFAFA; }
+    .ll-root .ll-box pre { white-space: pre-wrap; font: inherit; font-size: 13.5px; margin: 6px 0 0; }
+    .ll-root .ll-box details summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--info); }
+    .ll-root .ll-logic { background: var(--info-bg); color: var(--info); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin: 0 0 12px; }
+    .ll-root .ll-logic[hidden] { display: none !important; }
+    .ll-root .ll-review { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .02em; color: #fff; background: var(--warn); border-radius: 999px; padding: 2px 10px; vertical-align: middle; margin-left: 6px; }
+    @media (max-width: 720px) { .ll-root .ll-actions { width: 100%; } .ll-root .ll-actions .ll-btn { flex: 1 1 auto; } .ll-root .ll-inc-add { flex-direction: column; } .ll-root .ll-inc-add .ll-btn { width: 100%; } }
+  </style>
+
+  <div class="ll-launch" data-ll="launch" hidden>
+    <div class="ll-grid">
+      <a class="bd-tile ll-tile" data-ll="tile" href="#/dispatch/love-letter">
+        <div class="ll-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></svg></div>
+        <div><div class="ll-name">Love Letter Builder</div><div class="ll-desc">First and Last love letters, checked and ready to paste in Discord</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="ll-body" data-ll="report" hidden>
+    <div class="ll-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Love Letter Builder</div>
+    <div class="ll-titlerow">
+      <h2 class="ll-h">Love Letter Builder · <span data-ll="st">DII5</span></h2>
+      <div class="ll-actions">
+        <button type="button" class="ll-btn" data-ll="reset" title="Clear both letters for this station and date (this browser only)">Reset today's draft</button>
+        <button type="button" class="ll-btn" data-ll="refresh" title="Re-read Morning Count, Driver Reminders, Late RTS and LetterStats">&#8635; Refresh live data</button>
+        <button type="button" class="ll-btn primary" data-ll="runlogic" hidden title="Re-read every source, then fill each Last-letter field dispatch has not touched">Run Last Love Letter logic</button>
+      </div>
+    </div>
+    <p class="ll-lede">Most numbers fill in by themselves from today's Operations Center data and refresh every 5 minutes while this page is open. Every box stays editable: type over any number and it becomes the dispatcher's, and live data never changes it again (use the <b>Use</b> link to go back to the live value). Your draft is saved in this browser as you type. When it looks right, press <b>Copy for Discord</b> and paste it into #love-letters. Nothing is posted for you.</p>
+    <div class="ll-controls">
+      <div class="ll-seg" data-ll="stseg" role="group" aria-label="Station">
+        <button type="button" data-st="DII5" aria-pressed="true">DII5</button>
+        <button type="button" data-st="DII4" aria-pressed="false">DII4</button>
+      </div>
+      <div class="ll-seg" data-ll="kindseg" role="group" aria-label="Letter">
+        <button type="button" data-kind="First" aria-pressed="true">First Love Letter</button>
+        <button type="button" data-kind="Last" aria-pressed="false">Last Love Letter</button>
+      </div>
+      <label class="ll-date">Ops day <input type="date" data-ll="date"> <span data-ll="tz" class="ll-foot"></span></label>
+    </div>
+    <div class="ll-status" data-ll="status" role="status"></div>
+    <div class="ll-ages" data-ll="ages"></div>
+    <div class="ll-pending" data-ll="pending" hidden></div>
+    <div class="ll-logic" data-ll="logicres" role="status" hidden></div>
+    <div class="ll-legend">
+      <span><span class="ll-src live">Live</span> auto-filled from Operations Center data</span>
+      <span><span class="ll-src auto">Autofilled</span> lines added by Autofill / Run logic</span>
+      <span><span class="ll-src await">Awaiting dispatcher</span> no data yet: type it</span>
+      <span><span class="ll-src">Dispatcher</span> typed or changed by dispatch</span>
+      <span><span class="ll-src first">From First letter</span> same number as the First letter</span>
+    </div>
+    <div class="ll-cols">
+      <div data-ll="form"></div>
+      <div class="ll-sticky">
+        <div class="ll-panel">
+          <h3>Discord preview</h3>
+          <p class="hint">How it will look in #love-letters. Orange <span class="ll-src await">__</span> marks a blank that still needs a number.</p>
+          <div class="ll-preview" data-ll="preview"></div>
+          <details><summary class="ll-foot">Exactly what gets copied (plain text, title wrapped in **)</summary><textarea class="ll-raw" data-ll="raw" rows="12" readonly></textarea></details>
+          <div class="ll-copyrow">
+            <button type="button" class="ll-btn primary" data-ll="copy">Copy for Discord</button>
+            <span class="ll-copymsg" data-ll="copymsg" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+        <div class="ll-panel">
+          <h3>Consistency checks</h3>
+          <ul class="ll-checks" data-ll="checks"></ul>
+        </div>
+        <p class="ll-foot">The tool never posts. A person pastes the copied text into Discord when they choose to submit. Drafts stay in this browser only (two dispatchers on two computers do not share a draft).</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('ll-root');
+    if (!root || root.getAttribute('data-ll-ready')) return;
+    root.setAttribute('data-ll-ready', '1');
+
+    /* ---------- settings (no secrets: both sheets are link-shared Viewer, read with gviz) ---------- */
+    var MC_SHEET_ID = '1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs';    // "BRDZ Morning Count Data": tabs DII5, DII4
+    var LRTS_SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';  // "BRDZ Late RTS Data": Snapshots, Reminders, LetterStats
+    var FETCH_TIMEOUT_MS = 25000, AUTO_REFRESH_MS = 5 * 60000;
+    var ROUTES = ['love-letter'];                                        // hash routes this build answers (#/dispatch/<route>)
+
+    /*ENGINE-START*/
+var LLEngine = (function () {
+  'use strict';
+  var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET' }, DII4: { tz: 'America/Chicago', zone: 'CT' } };
+  var POOR_PACE_CUTOFF = 60;                       // Clifford, Dec 11 2026: MORE than 60 min behind plan at finish
+  var RESCUE_MIN = 2;                              // Clifford, Dec 14 2026: a rescue = MORE than 2 pulled from someone else's route (unit: PACKAGES since Clifford's Dec 14 11:19 PM answer; falls back to stops per rescuer when Late RTS has no package count)
+  var STALE_MIN = 45;                              // Late RTS snapshot older than this while a route is unfinished -> yellow warning
+  var OPS_DAY_CUTOFF_HOUR = 3;                     // before 3:00 AM station time the tool opens the previous ops day (Last letters go out around midnight)
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var FIRST_DEFAULTS = { routes: '', c0: '', ld: '', sweeps: '', fdt: '', vto: '', buds: '', budNote: '', pickups: '', hub: '',
+    early: '', late: '', ncns: '', lateArr: '', staging: 'Staging on time', lastVan: '', sched: 'Scheduling Updated' };
+  /* Last letter: pickups / hub = totals (default = First letter, stored only when dispatch types one); done / hubDone = completed. */
+  var LAST_DEFAULTS = { endLine: 'Everyone ended work. All routes at 0 min.', ney: '', neyTail: ', called and coached', dvic: '', dvicPost: '', dvicPre: '', rts: '', rtsTail: ' - RTS team alerted',
+    done: '', hubDone: '', edv: '0', signin: '0', phones: '0', roster: '0', incidents: '', pace: '', sweeps: '', rescues: '' };
+  var REQUIRED = {
+    First: [['routes', 'Total routes'], ['c0', 'C0 (cycle 0)'], ['sweeps', 'SWEEPS'], ['vto', 'VTO spots'], ['buds', 'BUDs given'], ['pickups', 'Pickups'], ['hub', 'HUB stops'], ['lastVan', 'Last van to leave']],
+    Last: [['ney', 'Netradyne hits'], ['dvic', 'POST DVIC'], ['rts', 'Packages RTS'], ['done', 'Pickups completed'], ['hubDone', 'HUB completed']]
+  };
+  var CHECKLIST = [['edv', 'All EDVs Charging'], ['signin', 'Sign-in sheet uploaded'], ['phones', 'All phones charging'], ['roster', 'Rostering/Sign out sheet complete']];
+
+  function t(s) { return s === undefined || s === null ? '' : String(s).trim(); }
+  function blank(s) { return t(s) === '' ? '__' : t(s); }
+  function orNA(s) { return t(s) === '' ? 'N/A' : t(s); }
+  function nz(s) { return t(s) !== '' && t(s) !== '0'; }
+  function num(s) { var n = parseInt(t(s), 10); return isNaN(n) ? null : n; }
+  function has(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+
+  /* ---------- dates & times ---------- */
+  function dayIn(ms, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+  function todayFor(st, ms) { return dayIn(ms === undefined ? Date.now() : ms, STATIONS[st].tz); }
+  function hourIn(ms, tz) { var h = +new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)); return h % 24; }
+  /* the ops day the tool opens by default: before 3:00 AM station time it is still yesterday's day (Last letter posted around midnight) */
+  function opsDayFor(st, ms) { ms = ms === undefined ? Date.now() : ms; var tz = STATIONS[st].tz; return hourIn(ms, tz) < OPS_DAY_CUTOFF_HOUR ? dayIn(ms - (hourIn(ms, tz) + 1) * 36e5, tz) : dayIn(ms, tz); }
+  function clockIn(ms, tz) { var d = new Date(ms); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d); }
+  function ordinal(n) { var v = n % 100; if (v >= 11 && v <= 13) return n + 'th'; return n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'); }
+  function ordinalDate(iso) { var p = String(iso || '').split('-'); if (p.length !== 3) return t(iso); return MONTHS[+p[1] - 1] + ' ' + ordinal(+p[2]) + ', ' + (+p[0]); }
+  function isPoorPace(min) { return min !== null && min !== undefined && min > POOR_PACE_CUTOFF; }
+  function fmtMinutes(n) { n = Math.max(0, Math.round(n)); var h = Math.floor(n / 60), m = n % 60; return h > 0 ? h + 'h ' + m + 'm' : m + 'm'; }
+  function paceMinutes(line) {
+    var h = String(line).match(/(\d+)\s*h/i), m = String(line).match(/(\d+)\s*m(?!i)/i);
+    if (!h && !m) return null;
+    return (h ? parseInt(h[1], 10) * 60 : 0) + (m ? parseInt(m[1], 10) : 0);
+  }
+  function splitPace(raw) {
+    var lines = String(raw || '').split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l !== ''; });
+    var timed = [], dropped = [], unreadable = [];
+    lines.forEach(function (l) { var n = paceMinutes(l); if (n === null) unreadable.push(l); else if (n > POOR_PACE_CUTOFF) timed.push({ l: l, n: n }); else dropped.push(l); });
+    timed.sort(function (a, b) { return b.n - a.n; });
+    return { kept: timed.map(function (x) { return x.l; }).concat(unreadable), dropped: dropped, unreadable: unreadable };
+  }
+  function paceLine(name, min) { return t(name) + ' (' + fmtMinutes(min) + ')'; }
+
+  /* ---------- incidents: a list (one entry per Add); old drafts hold one plain-text value ---------- */
+  function incidentList(v) {
+    if (Array.isArray(v)) return v.map(function (x) { return t(x); }).filter(Boolean);
+    var s = t(v);
+    if (s === '') return [];
+    if (s.charAt(0) === '[') { try { var a = JSON.parse(s); if (Array.isArray(a)) return incidentList(a); } catch (e) {} }
+    return s.split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function addIncident(list, text) { list = incidentList(list); var x = t(text); if (x) list.push(x); return list; }
+  function editIncident(list, i, text) { list = incidentList(list); if (i < 0 || i >= list.length) return list; var x = t(text); if (x) list[i] = x; else list.splice(i, 1); return list; }
+  function removeIncident(list, i) { list = incidentList(list); if (i >= 0 && i < list.length) list.splice(i, 1); return list; }
+
+  /* ---------- sweeps ---------- */
+  function sweepBlocks(text) {
+    var lines = String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l !== ''; });
+    var heads = lines.filter(function (l) { return /^SWEEPS?\b/i.test(l); });
+    var n = heads.filter(function (l) { return /\(/.test(l); }).length;
+    if (n === 0 && heads.length > 0) {
+      var sw = {};
+      lines.forEach(function (l) { var m = l.match(/^(.+?)\s*(?:>|->|\u2192)\s*.+$/); if (m && !/^SWEEPS?\b/i.test(l)) sw[m[1].trim()] = true; });
+      n = Object.keys(sw).length;
+    }
+    return n;
+  }
+
+  /* ---------- the letters (one standard format for DII5 and DII4) ---------- */
+  function val(part, defs, f) { return part && has(part, f) ? part[f] : defs[f]; }
+  function getter(part, defs) { return function (f) { var v = val(part, defs, f); return v === undefined || v === null ? '' : String(v); }; }
+  function buildFirst(firstVals, dateIso) {
+    var g = getter(firstVals, FIRST_DEFAULTS);
+    var routes = blank(g('routes')) + ' total routes, including, ' + blank(g('c0')) + ' C0';
+    if (nz(g('ld'))) routes += ' + ' + t(g('ld')) + ' LD';
+    if (nz(g('sweeps'))) routes += ' + ' + t(g('sweeps')) + ' SWEEPS';
+    if (nz(g('fdt'))) routes += ' + ' + t(g('fdt')) + ' FIRST DAY TRAINING';
+    var vtoLine = t(g('vto')) === '0' && (t(g('buds')) === '0' || t(g('buds')) === '')
+      ? 'NO VTO/BUD SPOTS GIVEN'
+      : blank(g('vto')) + ' Spots of VTO, ' + blank(g('buds')) + ' BUDS given' + (t(g('budNote')) ? ' ' + t(g('budNote')) : '');
+    return [
+      '**First Love Letter + ' + ordinalDate(dateIso) + '**',
+      routes,
+      vtoLine,
+      blank(g('pickups')) + ' total pickups, all DAs alerted',
+      blank(g('hub')) + ' HUB stops, all DAs alerted',
+      'Early call-outs: ' + orNA(g('early')),
+      'Late call-outs: ' + orNA(g('late')),
+      'NCNS: ' + orNA(g('ncns')),
+      'Late arrivals: ' + orNA(g('lateArr')),
+      blank(g('staging')),
+      'Last van to leave was at ' + blank(g('lastVan')),
+      blank(g('sched'))
+    ].join('\n');
+  }
+  /* Last letter totals: default = the First letter's value; a total dispatch typed on the Last letter wins (and gets a warning if it differs). */
+  function counts(lastVals, firstVals) {
+    var gf = getter(firstVals, FIRST_DEFAULTS), ft = t(gf('pickups')), fh = t(gf('hub'));
+    var total = has(lastVals, 'pickups') ? t(lastVals.pickups) : ft, hub = has(lastVals, 'hub') ? t(lastVals.hub) : fh;
+    return { firstTotal: ft, firstHub: fh, total: total, hub: hub, totalOwn: has(lastVals, 'pickups'), hubOwn: has(lastVals, 'hub'),
+      totalChanged: has(lastVals, 'pickups') && total !== ft, hubChanged: has(lastVals, 'hub') && hub !== fh };
+  }
+  /* POST DVIC: Fleet dashboard post-trip count against the pre-trip DVIC count ("41/44 POST DVIC completed (93%)"); a typed or fallback % alone prints the old "97% POST DVIC completed". */
+  function dvicLine(g) {
+    var po = t(g('dvicPost')), pr = t(g('dvicPre'));
+    if (po !== '' && pr !== '') { var pct = /^\d+$/.test(po) && /^\d+$/.test(pr) && +pr > 0 ? ' (' + Math.round(100 * po / pr) + '%)' : ''; return po + '/' + pr + ' POST DVIC completed' + pct; }
+    return blank(dvicText(g('dvic'))) + ' POST DVIC completed';
+  }
+  function dvicText(s) { s = t(s); return /^\d+(\.\d+)?$/.test(s) ? s + '%' : s; }
+  function buildLast(lastVals, firstVals, dateIso) {
+    var g = getter(lastVals, LAST_DEFAULTS), c = counts(lastVals, firstVals), out = [];
+    out.push('**Last Love Letter + ' + ordinalDate(dateIso) + '**');
+    out.push('');
+    out.push(blank(g('endLine')));
+    out.push(blank(g('ney')) + ' Netradyne hits' + g('neyTail'));
+    out.push(dvicLine(g));
+    out.push(blank(g('rts')) + ' packages RTS' + g('rtsTail'));
+    out.push(blank(g('done')) + '/' + blank(c.total) + ' pickups successfully completed.');
+    out.push(blank(g('hubDone')) + '/' + blank(c.hub) + ' HUB deliveries completed');
+    CHECKLIST.forEach(function (x) { if (g(x[0]) === '1') out.push(x[1]); });
+    out.push('');
+    out.push('INCIDENTS');
+    var inc = incidentList(lastVals && lastVals.incidents);
+    out.push(inc.length ? inc.join('\n') : 'N/A');
+    out.push('');
+    out.push('POOR PACE');
+    var pace = splitPace(g('pace'));
+    out.push(pace.kept.length === 0 ? 'N/A' : pace.kept.join('\n'));
+    out.push('');
+    out.push(t(g('sweeps')) === '' ? 'SWEEPS\nN/A' : t(g('sweeps')));
+    out.push('');
+    out.push('RESCUES');
+    out.push(orNA(g('rescues')));
+    return out.join('\n');
+  }
+
+  /* ---------- consistency checks (warn, never block, except blanks and impossible numbers) ---------- */
+  function missing(kind, vals) {
+    var defs = kind === 'First' ? FIRST_DEFAULTS : LAST_DEFAULTS, g = getter(vals, defs);
+    return REQUIRED[kind].filter(function (r) { if (kind === 'Last' && r[0] === 'dvic' && t(g('dvicPost')) !== '' && t(g('dvicPre')) !== '') return false; return t(g(r[0])) === ''; }).map(function (r) { return r[1]; });
+  }
+  function checks(kind, firstVals, lastVals, live) {
+    var out = [], add = function (level, text) { out.push({ level: level, text: text }); };
+    live = live || {};
+    var gf = getter(firstVals, FIRST_DEFAULTS);
+    if (kind === 'First') {
+      var mf = missing('First', firstVals);
+      if (mf.length) add('bad', 'Missing before copying: ' + mf.join(', ') + ' (prints as __).');
+      var r = num(gf('routes')), c0 = num(gf('c0'));
+      if (r !== null && c0 !== null && c0 > r) add('bad', 'C0 (' + c0 + ') is more than total routes (' + r + ').');
+      if (live.morningRoutes && t(gf('routes')) !== '' && t(gf('routes')) !== String(live.morningRoutes)) add('warn', 'Total routes (' + t(gf('routes')) + ') differs from the latest Morning Count (' + live.morningRoutes + ').');
+      if (live.oreVsTraining) add('warn', live.oreVsTraining);
+      if (!mf.length) add('ok', 'All required First letter fields are filled.');
+      return out;
+    }
+    var gl = getter(lastVals, LAST_DEFAULTS), c = counts(lastVals, firstVals);
+    var ml = missing('Last', lastVals);
+    if (c.total === '' && c.firstTotal === '' || c.hub === '' && c.firstHub === '') add('bad', 'The First letter has no ' + (c.firstTotal === '' && c.firstHub === '' ? 'pickups or HUB count' : c.firstTotal === '' ? 'pickups count' : 'HUB count') + '. Fill it on the First letter (or type the total here) so the two letters match.');
+    if (c.totalChanged) add('warn', 'Pickups total is ' + blank(c.total) + ' here; the First letter said ' + blank(c.firstTotal) + '. Explain the change under INCIDENTS, or use the First letter value.');
+    if (c.hubChanged) add('warn', 'HUB total is ' + blank(c.hub) + ' here; the First letter said ' + blank(c.firstHub) + '. Explain the change under INCIDENTS, or use the First letter value.');
+    if (!c.totalChanged && !c.hubChanged && c.firstTotal !== '' && c.firstHub !== '') add('ok', 'Pickups total (' + c.total + ') and HUB (' + c.hub + ') match the First letter.');
+    [['done', c.total, 'Pickups completed', 'pickups'], ['hubDone', c.hub, 'HUB completed', 'HUB deliveries']].forEach(function (x) {
+      var d = num(gl(x[0])), tot = num(x[1]);
+      if (d === null || tot === null) return;
+      if (d < tot) add('warn', x[2] + ' is ' + d + ' of ' + tot + '. Say why under INCIDENTS.');
+      else if (d > tot) add('bad', x[2] + ' (' + d + ') is more than the total (' + tot + ').');
+      else add('ok', 'All ' + tot + ' ' + x[3] + ' completed.');
+    });
+    var dpo = num(gl('dvicPost')), dpr = num(gl('dvicPre'));
+    if (dpo !== null && dpr !== null) {
+      if (dpo > dpr) add('warn', 'POST DVIC (' + dpo + ') is more than the pre-trip DVIC count (' + dpr + '). Check both numbers.');
+      else add('ok', 'POST DVIC ' + dpo + ' of ' + dpr + ' pre-trip' + (dpr ? ' (' + Math.round(100 * dpo / dpr) + '%)' : '') + '.');
+    } else if ((dpo !== null) !== (dpr !== null)) add('warn', 'POST DVIC needs both the post-trip count and the pre-trip count; until both are filled the letter prints the % line.');
+    else if (num(gl('dvic')) !== null && live.dvicFallback) add('warn', 'POST DVIC % is the computed DVIR fallback, not the Fleet dashboard figure (the Fleet dashboard read is not set up yet).');
+    var fs = num(gf('sweeps')) || 0, det = live.detect;
+    if (det && det.available) {
+      var n = det.sweepers.length;
+      if (n !== fs) add('warn', 'The First letter said ' + fs + ' SWEEPS; Late RTS detected ' + n + ' sweeper' + (n === 1 ? '' : 's') + ' (' + (live.detectClock || 'latest read') + '). Check the SWEEPS count or explain the change.');
+      else add('ok', 'Sweepers detected (' + n + ') match the First letter\'s SWEEPS.');
+    } else {
+      var blocks = sweepBlocks(gl('sweeps'));
+      if (blocks !== fs) add('warn', 'The First letter said ' + fs + ' SWEEPS but this letter has ' + blocks + ' sweeper block' + (blocks === 1 ? '' : 's') + '. Fix one, or explain the change.');
+      else add('ok', 'Sweeper blocks (' + blocks + ') match the First letter\'s SWEEPS.');
+    }
+    var pace = splitPace(gl('pace'));
+    add('info', pace.kept.length + ' driver' + (pace.kept.length === 1 ? '' : 's') + ' in POOR PACE (over ' + POOR_PACE_CUTOFF + ' min behind, longest first).');
+    if (pace.dropped.length) add('warn', 'Left out of POOR PACE (' + POOR_PACE_CUTOFF + ' min or less): ' + pace.dropped.join('; ') + '.');
+    if (pace.unreadable.length) add('warn', pace.unreadable.length + ' poor-pace line' + (pace.unreadable.length === 1 ? ' has' : 's have') + ' no time like 1h 20m, so ' + (pace.unreadable.length === 1 ? 'it was' : 'they were') + ' kept unsorted at the end: ' + pace.unreadable.join('; ') + '.');
+    if (live.stale) add('warn', live.stale);
+    if (live.openRoutes && live.openRoutes.length && /0 min/.test(gl('endLine'))) add('warn', live.openRoutes.length + ' route' + (live.openRoutes.length === 1 ? ' was' : 's were') + ' still open at the ' + live.snapClock + ' Late RTS read (' + live.openRoutes.join(', ') + '), but the opening line says all routes are at 0 min.');
+    var unchecked = CHECKLIST.filter(function (x) { return gl(x[0]) !== '1'; }).map(function (x) { return x[1]; });
+    if (unchecked.length) add('warn', 'Not confirmed, so left out of the letter: ' + unchecked.join(', ') + '.');
+    if (ml.length) add('bad', 'Missing before copying: ' + ml.join(', ') + ' (prints as __).');
+    return out;
+  }
+  function blocking(list) { return list.filter(function (c) { return c.level === 'bad'; }); }
+
+  /* ---------- live sheet data (gviz CSV) ---------- */
+  function parseCsv(text) {
+    var rows = [], row = [], f = '', inQ = false, i = 0, c;
+    text = String(text || '').replace(/^\uFEFF/, '');
+    for (; i < text.length; i++) {
+      c = text[i];
+      if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+      else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  function objects(rows) {
+    if (!rows.length) return [];
+    var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+    for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) if (head[c]) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+    return out;
+  }
+  function msOf(v) { if (v === undefined || v === null || v === '') return 0; var n = +v; if (!isNaN(n) && n > 1e11) return n; var p = Date.parse(v); return isNaN(p) ? 0 : p; }
+  function unpackSnap(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+  /* newest ok snapshot for station + date; mode 'live' or 'pre' (or null = any) */
+  function pickSnapshot(rows, st, date, mode) {
+    var c = rows.filter(function (x) { return String(x.station).toUpperCase() === st && x.date === date && String(x.status).toLowerCase() === 'ok' && (!mode || x.mode === mode); })
+      .sort(function (a, b) { return msOf(b.pulledat) - msOf(a.pulledat); });
+    for (var i = 0; i < c.length; i++) { var s = unpackSnap(c[i]); if (s && s.routes && s.routes.length) { if (!s.pulledAt) s.pulledAt = msOf(c[i].pulledat); return s; } }
+    return null;
+  }
+  var SUFFIX = /^(jr|sr|ii|iii|iv|v)\.?$/i;
+  function shortName(full) {
+    var p = t(full).split(/\s+/).filter(function (w) { return w && !SUFFIX.test(w); });
+    if (p.length < 2) return p.join(' ');
+    return p[0] + ' ' + p[p.length - 1].charAt(0).toUpperCase();
+  }
+  function driversOf(r) { return t(r.driver).split(/\s+\+\s+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  /* The route's OWN driver by name (Dec 14 2026 fix: on a rescued route the first listed driver can be the rescuer, e.g. CX309 at DII5).
+     1. route.ownName (published by Late RTS from Dec 14), 2. the name at live.rescue.primary's index in transporterIds, 3. the only/first driver. */
+  function ownName(r) {
+    if (t(r.ownName)) return t(r.ownName);
+    var d = driversOf(r), tids = r.transporterIds || [], p = r.live && r.live.rescue && r.live.rescue.primary;
+    if (p && d.length === tids.length) { var i = tids.indexOf(p); if (i >= 0) return d[i]; }
+    return d[0] || '';
+  }
+  function ownKnown(r) { return driversOf(r).length <= 1 || !!t(r.ownName) || !!(r.live && r.live.rescue && r.live.rescue.primary && (r.transporterIds || []).indexOf(r.live.rescue.primary) >= 0); }
+
+  /* Sweepers and rescuers (Clifford, Dec 14 2026). For every route R with live.rescue.separable, every rescuer T != R's own driver adds
+     their stops to pulled[T][R]. T is a SWEEPER if T owns no route today (summary.ownTids, TX + AmFlex included), else a RESCUER when the
+     sum of their stops over all routes is MORE than RESCUE_MIN. Victim = the route's own driver. */
+  function byDetailOf(rs) {
+    if (Array.isArray(rs.byDetail)) return rs.byDetail;
+    if (Array.isArray(rs.by) && rs.by.length && rs.by.every(function (b) { return b && typeof b === 'object'; })) return rs.by;
+    return null;
+  }
+  function detectCrew(snap) {
+    var none = { available: false, sweepers: [], rescues: [], below: [], reason: '' };
+    if (!snap || !snap.routes) { none.reason = 'No Late RTS read for this day yet.'; return none; }
+    if (snap.mode !== 'live') { none.reason = 'Only a pre-loadout Late RTS read so far; sweeps and rescues show once routes are on the road.'; return none; }
+    var routes = snap.routes.filter(function (r) { return r.live && r.live.rescue; });
+    var res = { available: true, sweepers: [], rescues: [], below: [], reason: '', ownTidsKnown: !!(snap.summary && Array.isArray(snap.summary.ownTids)), multi: routes.length };
+    if (!routes.length) return res;
+    var sep = routes.filter(function (r) { return r.live.rescue.separable; });
+    if (!sep.length) { none.reason = 'No rescue data for this day: this Late RTS capture has no per-stop driver ids.'; return none; }
+    if (!sep.every(function (r) { return byDetailOf(r.live.rescue); })) { none.reason = 'Late RTS does not publish per-rescuer stop counts yet (pipeline update pending), so sweepers and rescuers cannot be told apart.'; return none; }
+    var own = {};
+    if (res.ownTidsKnown) snap.summary.ownTids.forEach(function (x) { own[x] = 1; });
+    else snap.routes.forEach(function (r) { var tids = r.transporterIds || []; if (tids.length === 1) own[tids[0]] = 1; else if (r.live && r.live.rescue && r.live.rescue.primary) own[r.live.rescue.primary] = 1; });
+    var pulled = {}, order = [];
+    sep.forEach(function (r) {
+      var p = r.live.rescue.primary, victim = ownName(r);
+      byDetailOf(r.live.rescue).forEach(function (b) {
+        if (!b || !b.tid || b.tid === p) return;
+        var x = pulled[b.tid]; if (!x) { x = pulled[b.tid] = { tid: b.tid, name: t(b.name) || 'another driver', total: 0, routes: [], byStops: false }; order.push(b.tid); }
+        var byPk = typeof b.pkgs === 'number' && b.pkgs >= 0, n = byPk ? b.pkgs : (+b.stops || 0); if (!byPk) x.byStops = true; x.total += n; x.routes.push({ code: r.code, victim: victim, stops: n, unit: byPk ? 'packages' : 'stops', done: +b.done || 0 });
+      });
+    });
+    var byVictim = {}, vOrder = [];
+    order.forEach(function (tid) {
+      var x = pulled[tid];
+      if (!own[tid]) { res.sweepers.push({ name: x.name, total: x.total, victims: x.routes.map(function (r) { return r.victim; }), routes: x.routes }); return; }
+      if (x.total > RESCUE_MIN) x.routes.forEach(function (r) { var k = r.victim; if (!byVictim[k]) { byVictim[k] = { victim: k, rescuers: [], per: {}, stops: 0 }; vOrder.push(k); } if (byVictim[k].rescuers.indexOf(x.name) < 0) { byVictim[k].rescuers.push(x.name); byVictim[k].per[x.name] = 0; } byVictim[k].per[x.name] += r.stops; byVictim[k].stops += r.stops; });
+      else res.below.push({ name: x.name, total: x.total, unit: x.byStops ? 'stops' : 'packages', victims: x.routes.map(function (r) { return r.victim; }) });
+    });
+    var nStops = 0, nAll = 0; order.forEach(function (tid) { nAll++; if (pulled[tid].byStops) nStops++; });
+    res.basis = nAll === 0 ? 'packages' : nStops === 0 ? 'packages' : nStops === nAll ? 'stops' : 'mixed';
+    res.basisNote = res.basis === 'packages' ? '' : res.basis === 'stops' ? 'counted by stops; package counts unavailable' : nStops + ' of ' + nAll + ' helpers counted by stops (package counts unavailable for those routes)';
+    res.rescues = vOrder.map(function (k) { var v = byVictim[k], idx = {}; v.rescuers.forEach(function (n, i) { idx[n] = i; }); v.rescuers.sort(function (a, b) { return (v.per[b] - v.per[a]) || (idx[a] - idx[b]); }); return v; }); /* rescuers: most stops first */
+    if (res.basisNote) res.reason = res.basisNote;
+    if (!res.ownTidsKnown) res.reason = (res.reason ? res.reason + '. ' : '') + 'Late RTS does not list TX / AmFlex drivers yet, so a TX driver who rescued could show as a sweeper.';
+    return res;
+  }
+  function crewName(n, full) { return full ? t(n) : shortName(n); }
+  function sweepLines(det, full) { return (det && det.sweepers || []).map(function (s) { return { key: crewName(s.name, full).toLowerCase(), block: 'SWEEPS (' + crewName(s.name, full) + ')\n' + s.victims.map(function (v) { return '\u2192 ' + crewName(v, full); }).join('\n') }; }); }
+  function rescueLines(det, full) { return (det && det.rescues || []).map(function (r) { return { key: crewName(r.victim, full).toLowerCase(), line: r.rescuers.map(function (x) { return crewName(x, full); }).join(' / ') + ' \u2192 ' + crewName(r.victim, full) }; }); }
+  function paceCands(lrts, full) { return (lrts && lrts.poor || []).map(function (p) { var n = crewName(p.driver, full); return { key: n.toLowerCase(), line: paceLine(n, p.behind) }; }); }
+
+  /* What the Late RTS snapshot can tell the letters. Only CX routes (no add-ons). behindMin on a FINISHED route = Clifford's rule: last completed
+     stop's actual time vs the planned time of the same-position stop the driver still owns (rescued stops left out, Late RTS Dec 13 rebuild). */
+  function liveFromSnapshot(snap) {
+    if (!snap || !snap.routes) return null;
+    var routes = snap.routes.filter(function (r) { return !r.addon; });
+    var tz = (STATIONS[snap.station] || STATIONS.DII5).tz;
+    var done = routes.filter(function (r) { return r.live && r.live.finished; });
+    var open = routes.filter(function (r) { return !(r.live && r.live.finished); });
+    var deps = routes.map(function (r) { return +r.dep || 0; }).filter(Boolean);
+    var poor = done.filter(function (r) { return isPoorPace(r.live.behindMin); }).map(function (r) {
+      var d = driversOf(r); return { code: r.code, drivers: d, driver: ownName(r), behind: r.live.behindMin, multi: d.length > 1, ownSure: ownKnown(r) };
+    }).sort(function (a, b) { return b.behind - a.behind; });
+    var notPoor = done.filter(function (r) { return r.live.behindMin !== null && r.live.behindMin !== undefined && !isPoorPace(r.live.behindMin); }).length;
+    var onRoadBehind = open.filter(function (r) { return r.live && isPoorPace(r.live.behindMin); }).map(function (r) { return { code: r.code, driver: ownName(r), behind: r.live.behindMin }; });
+    var multi = routes.filter(function (r) { return driversOf(r).length > 1; }).map(function (r) { return { code: r.code, drivers: driversOf(r), own: ownName(r), finished: !!(r.live && r.live.finished) }; });
+    var sm = snap.summary || {};
+    return { station: snap.station, date: snap.date, mode: snap.mode, pulledAt: msOf(snap.pulledAt), snapClock: clockIn(msOf(snap.pulledAt), tz) + ' ' + ((STATIONS[snap.station] || {}).zone || ''),
+      routes: routes.length, done: done.length, openRoutes: open.map(function (r) { return r.code; }), lastDep: deps.length ? Math.max.apply(null, deps) : 0,
+      lastDepClock: deps.length ? clockIn(Math.max.apply(null, deps), tz) : '', poor: poor, notPoor: notPoor, onRoadBehind: onRoadBehind, multi: multi,
+      pickups: sm.pickups && typeof sm.pickups === 'object' ? sm.pickups : null, hub: sm.hub && typeof sm.hub === 'object' ? sm.hub : null, detect: detectCrew(snap) };
+  }
+  /* yellow warning text when the newest Late RTS read is older than STALE_MIN minutes and a CX route is still unfinished; '' otherwise */
+  function staleNote(lrts, nowMs) {
+    if (!lrts || lrts.mode !== 'live' || !lrts.pulledAt || !lrts.openRoutes || !lrts.openRoutes.length) return '';
+    var age = Math.round(((nowMs || Date.now()) - lrts.pulledAt) / 60000);
+    return age > STALE_MIN ? 'Late RTS was last read ' + age + ' min ago (' + lrts.snapClock + ') and ' + lrts.openRoutes.length + ' route' + (lrts.openRoutes.length === 1 ? ' is' : 's are') + ' still unfinished, so Late RTS numbers may be out of date.' : '';
+  }
+  function hm(s) { var m = t(s).match(/^(\d{1,2}):(\d{1,2})/); return m ? (+m[1]) * 60 + (+m[2]) : -1; }
+  function fmtHm(s) { var m = t(s).match(/^(\d{1,2}):(\d{1,2})/); return m ? (+m[1]) + ':' + ('0' + (+m[2])).slice(-2) : t(s); }
+  /* Morning Count: latest 'routes' row for the date (counts only). tx / ore columns (appended Dec 2026) come from the latest routes row that has them. */
+  function morningFromRows(rows, date) {
+    var c = rows.filter(function (r) { return r.date === date && String(r.update_type).toLowerCase() === 'routes'; })
+      .sort(function (a, b) { return hm(b.update_time_local) - hm(a.update_time_local); });
+    if (!c.length) return null;
+    var r = c[0], tx = c.filter(function (x) { return t(x.tx) !== ''; })[0], ore = c.filter(function (x) { return t(x.ore) !== ''; })[0];
+    return { time: fmtHm(r.update_time_local), routes: t(r.routes), bud: t(r.bud), lead_da: t(r.lead_da), training: t(r.training),
+      tx: tx ? t(tx.tx) : '', txTime: tx ? fmtHm(tx.update_time_local) : '', ore: ore ? t(ore.ore) : '', oreTime: ore ? fmtHm(ore.update_time_local) : '' };
+  }
+  /* Driver Reminders (tab Reminders, compiled about 10:30 AM): pickups = customer-return STOPS (Q2 default), hub = first-leg / deliver-to-hub stops. */
+  function remindersFromRows(rows, st, date) {
+    var c = rows.filter(function (x) { return String(x.station).toUpperCase() === st && x.date === date && String(x.status || 'ok').toLowerCase() === 'ok'; })
+      .sort(function (a, b) { return msOf(b.compiledat) - msOf(a.compiledat); });
+    for (var i = 0; i < c.length; i++) {
+      var s = unpackSnap(c[i]); if (!s || !Array.isArray(s.entries)) continue;
+      var pk = {}, hb = {}, tasks = 0;
+      s.entries.forEach(function (e) { (e.reasons || []).forEach(function (r) { var k = (e.route || '') + '#' + r.stop; if (r.kind === 'pickup' && !pk[k]) { pk[k] = 1; tasks += +r.count || 1; } if (r.kind === 'hub') hb[k] = 1; }); });
+      return { pickups: String(Object.keys(pk).length), pickupTasks: String(tasks), hub: String(Object.keys(hb).length), compiledAt: msOf(s.compiledAt || c[i].compiledat) };
+    }
+    return null;
+  }
+  /* LetterStats tab (station, date, metric, value, total, asOf_iso, source, note): newest row per metric. Missing tab or rows -> {}. */
+  var METRICS = { netradyne_events: 'ney', rts_packages: 'rts', post_trip_pct: 'dvic', fleet_post_trip: 'dvicPost' };   /* fleet_post_trip: value = Fleet dashboard post-trip DVIC count, total = pre-trip DVIC count (Clifford, Dec 14 2026) */
+  function letterStatsFromRows(rows, st, date) {
+    var out = {};
+    (rows || []).forEach(function (x) {
+      if (String(x.station).toUpperCase() !== st || x.date !== date || !METRICS[x.metric] || t(x.value) === '') return;
+      var at = msOf(x.asof_iso);
+      if (!out[x.metric] || at >= out[x.metric].asOf) out[x.metric] = { value: t(x.value), total: t(x.total), asOf: at, source: t(x.source), note: t(x.note) };
+    });
+    return out;
+  }
+  /* fields the First letter can take from live data, each with its own source label */
+  function firstLiveFields(mc, rem) {
+    var out = {};
+    if (mc) {
+      var map = { routes: 'routes', ld: 'lead_da', buds: 'bud' };
+      Object.keys(map).forEach(function (f) { if (t(mc[map[f]]) !== '') out[f] = { v: t(mc[map[f]]), src: 'Morning Count ' + mc.time }; });
+      if (t(mc.tx) !== '') out.c0 = { v: t(mc.tx), src: 'Morning Count ' + mc.txTime + ' (TX routes)' };
+      if (t(mc.ore) !== '') out.fdt = { v: t(mc.ore), src: 'Morning Count ' + mc.oreTime + ' (ORE routes)' };
+      else if (t(mc.training) !== '') out.fdt = { v: t(mc.training), src: 'Morning Count ' + mc.time + ' (Training shifts, not ORE routes)' };
+    }
+    if (rem) { out.pickups = { v: rem.pickups, src: 'Driver Reminders' }; out.hub = { v: rem.hub, src: 'Driver Reminders (suggested)' }; }
+    return out;
+  }
+  function oreVsTraining(mc) { return mc && t(mc.ore) !== '' && t(mc.training) !== '' && t(mc.ore) !== t(mc.training) ? 'First day training: Morning Count has ' + t(mc.ore) + ' ORE route' + (t(mc.ore) === '1' ? '' : 's') + ' but ' + t(mc.training) + ' Training shift' + (t(mc.training) === '1' ? '' : 's') + '. The letter uses ORE routes.' : ''; }
+  /* fields the Last letter can take from live data; and why each missing one is missing */
+  function lastLiveFields(lrts, stats, zone) {
+    var out = {}, why = {}; stats = stats || {};
+    var lr = lrts && lrts.mode === 'live' ? lrts : null, lbl = lr ? 'Late RTS ' + lr.snapClock : '';
+    if (lr && lr.pickups) out.done = { v: String(lr.pickups.done), src: lbl, note: lr.pickups.attempted && lr.pickups.attempted.length ? 'Attempted, not done: ' + lr.pickups.attempted.join(', ') : '' };
+    else why.done = lr ? 'Pickups completed not captured yet (Late RTS pickup flags pending)' : 'No on-the-road Late RTS read yet';
+    if (lr && lr.hub) out.hubDone = { v: String(lr.hub.done), src: lbl, note: lr.hub.attempted && lr.hub.attempted.length ? 'Attempted, not done: ' + lr.hub.attempted.join(', ') : '' };
+    else why.hubDone = lr ? 'HUB completed not captured yet (Late RTS hub flags pending)' : 'No on-the-road Late RTS read yet';
+    var lab = { ney: 'Netradyne not read yet', rts: 'Packages RTS not read yet', dvic: 'POST DVIC % not computed yet (late DVIC run)' };
+    if (out.dvicPost) delete why.dvic;
+    var fl = stats.fleet_post_trip;
+    if (fl && /^\d+$/.test(fl.value) && /^\d+$/.test(fl.total || '')) {
+      var fsrc = 'Fleet dashboard ' + (fl.asOf ? clockIn(fl.asOf, (STATIONS[zone] || STATIONS.DII5).tz) + ' ' + ((STATIONS[zone] || {}).zone || '') : '');
+      out.dvicPost = { v: fl.value, src: fsrc, note: fl.note || '' }; out.dvicPre = { v: fl.total, src: fsrc, note: 'Pre-trip DVIC count' };
+    } else why.dvicPost = fl ? 'Fleet dashboard row has no pre-trip count' : 'Fleet dashboard post-trip not read yet (discovery needed)';
+    Object.keys(METRICS).forEach(function (m) {
+      if (m === 'fleet_post_trip') return;
+      var f = METRICS[m], s = stats[m];
+      if (m === 'post_trip_pct' && out.dvicPost) return;   /* the Fleet dashboard figure wins; the computed DVIR % is only a fallback */
+      if (s) out[f] = { v: s.value, src: (m === 'post_trip_pct' ? 'FALLBACK computed from DVIRs ' : 'LetterStats ') + (s.asOf ? clockIn(s.asOf, (STATIONS[zone] || STATIONS.DII5).tz) + ' ' + ((STATIONS[zone] || {}).zone || '') : ''), note: s.note || '' };
+      else why[f] = lab[f];
+    });
+    return { fields: out, why: why };
+  }
+
+  /* ---------- merging machine lines into dispatch text (Autofill, Run Last Love Letter logic) ----------
+     Adds missing lines, refreshes lines the machine added earlier (unchanged since), never deletes or rewrites a line dispatch typed or edited. */
+  function paceKey(l) { return t(l).replace(/\s*\(.*$/, '').toLowerCase(); }
+  function rescueKey(l) { var m = t(l).match(/(?:\u2192|->|>)\s*(.+)$/); return m ? m[1].replace(/\s*\(.*$/, '').trim().toLowerCase() : ''; }
+  function mergeLines(text, cands, mach, keyOf) {
+    mach = mach || {}; var lines = String(text || '').split('\n'), res = { added: [], updated: [], same: [], kept: [] };
+    if (lines.length === 1 && lines[0].trim() === '') lines = [];
+    cands.forEach(function (c) {
+      var i = -1; for (var j = 0; j < lines.length; j++) if (keyOf(lines[j]) === c.key) { i = j; break; }
+      if (i < 0) { lines.push(c.line); mach[c.key] = c.line; res.added.push(c.line); return; }
+      var cur = lines[i].trim();
+      if (cur === c.line) { mach[c.key] = c.line; res.same.push(c.line); return; }
+      if (mach[c.key] && cur === mach[c.key]) { lines[i] = c.line; mach[c.key] = c.line; res.updated.push(c.line); return; }
+      res.kept.push(cur);
+    });
+    res.text = lines.join('\n'); res.mach = mach; return res;
+  }
+  function blocksOf(text) { return String(text || '').split(/\n\s*\n/).map(function (b) { return b.trim(); }).filter(Boolean); }
+  function sweepKey(b) { var m = t(b).split('\n')[0].match(/^SWEEPS?\s*\((.+?)\)/i); return m ? m[1].trim().toLowerCase() : ''; }
+  function mergeBlocks(text, cands, mach) {
+    mach = mach || {}; var blocks = blocksOf(text), res = { added: [], updated: [], same: [], kept: [] };
+    cands.forEach(function (c) {
+      var i = -1; for (var j = 0; j < blocks.length; j++) if (sweepKey(blocks[j]) === c.key) { i = j; break; }
+      if (i < 0) { blocks.push(c.block); mach[c.key] = c.block; res.added.push(c.block); return; }
+      if (blocks[i] === c.block) { mach[c.key] = c.block; res.same.push(c.block); return; }
+      if (mach[c.key] && blocks[i] === mach[c.key]) { blocks[i] = c.block; mach[c.key] = c.block; res.updated.push(c.block); return; }
+      res.kept.push(blocks[i]);
+    });
+    res.text = blocks.join('\n\n'); res.mach = mach; return res;
+  }
+  /* Autofill one list field of the Last letter part. kind: pace | sweeps | rescues. Returns the merge result (or null if nothing to merge). */
+  function autofill(part, kind, lrts, full) {
+    part.mach = part.mach || {}; part.mach[kind] = part.mach[kind] || {};
+    var cur = has(part.vals, kind) ? String(part.vals[kind]) : '', r;
+    if (kind === 'pace') r = mergeLines(cur, paceCands(lrts, full), part.mach.pace, paceKey);
+    else if (kind === 'rescues') r = mergeLines(cur, rescueLines(lrts && lrts.detect, full), part.mach.rescues, rescueKey);
+    else r = mergeBlocks(cur, sweepLines(lrts && lrts.detect, full), part.mach.sweeps);
+    if (r.added.length || r.updated.length) { part.vals[kind] = r.text; if (part.src[kind] !== 'dispatch') part.src[kind] = 'auto'; }
+    part.mach[kind] = r.mach;
+    return r;
+  }
+  /* On-page "Pending" note: Last-letter data that is still waiting on a read (never invented). */
+  function pendingNotes(lrts, stats, loaded) {
+    var out = []; stats = stats || {};
+    if (!stats.fleet_post_trip) out.push('Fleet dashboard POST DVIC (post-trip vs pre-trip count): not read yet' + (stats.post_trip_pct ? ' - showing the computed DVIR % as a labelled fallback' : '') + '. Type the numbers or the %.');
+    if (!stats.netradyne_events) out.push('Netradyne hits: not read yet. Type the number.');
+    if (!stats.rts_packages) out.push('Packages RTS: not read yet. Type the number.');
+    var lr = lrts && lrts.mode === 'live' ? lrts : null;
+    if (lr) {
+      var D = lr.detect;
+      if (!D || !D.available) out.push('Sweeps, rescues and package counts: waiting for the Late RTS pipeline update; type them by hand.');
+      else if (D.basis && D.basis !== 'packages') out.push('Rescue package counts: ' + D.basisNote + '.');
+      if (!lr.pickups || !lr.hub) out.push('Pickups and HUB completed: waiting for the Late RTS pipeline update; type them by hand.');
+    }
+    return out;
+  }
+  /* "Run Last Love Letter logic": fill every Last-letter field dispatch has not touched; report filled / skipped / missing. */
+  function runLastLogic(part, lrts, stats, st, full) {
+    var res = { filled: [], skipped: [], missing: [], lists: {} }, L = lastLiveFields(lrts, stats, st);
+    var names = { done: 'Pickups completed', hubDone: 'HUB completed', dvicPost: 'POST DVIC (Fleet dashboard post-trip)', dvicPre: 'Pre-trip DVIC count', dvic: 'POST DVIC % (computed from DVIRs, fallback)', rts: 'Packages RTS', ney: 'Netradyne hits' };
+    Object.keys(names).forEach(function (f) {
+      var x = L.fields[f];
+      if (!x) {
+        if (f === 'dvicPre') return;
+        if (f === 'dvic' && L.fields.dvicPost) return;
+        if (f === 'dvicPost') { res.missing.push('POST DVIC (Fleet dashboard post-trip vs pre-trip count): ' + L.why.dvicPost + (L.fields.dvic ? '; the computed DVIR % is used as a labelled fallback' : '')); return; }
+        if (f === 'dvic') { res.missing.push(names[f] + ': ' + L.why[f]); return; }
+        res.missing.push(names[f] + ': ' + L.why[f]); return;
+      }
+      if (part.src[f] === 'dispatch') { part.seen[f] = x.v; res.skipped.push(names[f] + ' (dispatch edited it; Late data says ' + x.v + ')'); return; }
+      var o = {}; o[f] = x.v; applyLive(part, o, x.src); res.filled.push(names[f] + ' ' + x.v);
+    });
+    var lr = lrts && lrts.mode === 'live' ? lrts : null;
+    if (!lr) res.missing.push('Poor pace, sweeps and rescues: no on-the-road Late RTS read yet');
+    else {
+      var p = autofill(part, 'pace', lr, full); res.lists.pace = p;
+      res.filled.push('Poor pace: ' + p.added.length + ' added, ' + p.updated.length + ' refreshed' + (p.kept.length ? ', ' + p.kept.length + ' dispatch line' + (p.kept.length === 1 ? '' : 's') + ' left alone' : ''));
+      if (lr.detect && lr.detect.available) {
+        var s = autofill(part, 'sweeps', lr, full), r = autofill(part, 'rescues', lr, full); res.lists.sweeps = s; res.lists.rescues = r;
+        res.filled.push('Sweeps: ' + lr.detect.sweepers.length + ' sweeper' + (lr.detect.sweepers.length === 1 ? '' : 's') + ' (' + s.added.length + ' added, ' + s.updated.length + ' refreshed' + (s.kept.length ? ', ' + s.kept.length + ' edited block' + (s.kept.length === 1 ? '' : 's') + ' left alone' : '') + ')');
+        res.filled.push('Rescues' + (lr.detect.basisNote ? ' [' + lr.detect.basisNote + ']' : ' [counted by packages]') + ': ' + lr.detect.rescues.length + ' (' + r.added.length + ' added, ' + r.updated.length + ' refreshed' + (r.kept.length ? ', ' + r.kept.length + ' dispatch line' + (r.kept.length === 1 ? '' : 's') + ' left alone' : '') + ')');
+      } else res.missing.push('Sweeps and rescues: ' + ((lr.detect && lr.detect.reason) || 'no rescue data'));
+      if (lr.openRoutes.length) res.missing.push(lr.openRoutes.length + ' route' + (lr.openRoutes.length === 1 ? ' is' : 's are') + ' still unfinished at the ' + lr.snapClock + ' read; run it again after the last route finishes');
+    }
+    return res;
+  }
+  function logicText(res) {
+    var out = [];
+    if (res.filled.length) out.push('Filled: ' + res.filled.join('; ') + '.');
+    if (res.skipped.length) out.push('Skipped (dispatch edited): ' + res.skipped.join('; ') + '.');
+    if (res.missing.length) out.push('Missing: ' + res.missing.join('; ') + '.');
+    return out.join(' ');
+  }
+
+  /* ---------- draft storage (this browser only; per station + date) ---------- */
+  var PREFIX = 'brdzLoveLetter:', IMPORT_PREFIX = '';
+  /* review build: its own key prefix; on first open of a day it copies the production draft (read-only, production key never written) */
+  function setPrefix(p, importFrom) { PREFIX = p; IMPORT_PREFIX = importFrom || ''; }
+  function draftKey(st, date) { return PREFIX + st + ':' + date; }
+  function emptyPart() { return { vals: {}, src: {}, lbl: {}, seen: {}, mach: {} }; }
+  function emptyDraft(st, date) { return { v: 2, st: st, date: date, first: emptyPart(), last: emptyPart(), copied: {} }; }
+  /* migration:begin */
+  /* old drafts: override on -> its numbers become the Last letter totals (dispatch); the three override keys are dropped; incidents text -> list */
+  function migrateDraft(e) {
+    var OLD_OVERRIDE_KEYS = ['ovOn', 'ovPickups', 'ovHub'];
+    var L = e.last, ov = L.vals.ovOn === '1' || L.vals.ovOn === 1 || L.vals.ovOn === true;
+    if (ov) {
+      if (t(L.vals.ovPickups) !== '') { L.vals.pickups = t(L.vals.ovPickups); L.src.pickups = 'dispatch'; }
+      if (t(L.vals.ovHub) !== '') { L.vals.hub = t(L.vals.ovHub); L.src.hub = 'dispatch'; }
+    }
+    OLD_OVERRIDE_KEYS.forEach(function (k) { ['vals', 'src', 'lbl', 'seen'].forEach(function (x) { delete L[x][k]; }); });
+    if (has(L.vals, 'incidents') && !Array.isArray(L.vals.incidents)) L.vals.incidents = incidentList(L.vals.incidents);
+    e.v = 2; return e;
+  }
+  /* migration:end */
+  function parseDraft(raw, st, date) {
+    var d = null; try { d = JSON.parse(raw || 'null'); } catch (x) { d = null; }
+    var e = emptyDraft(st, date);
+    if (!d || typeof d !== 'object') return null;
+    ['first', 'last'].forEach(function (k) { var p = d[k] || {}; ['vals', 'src', 'lbl', 'seen', 'mach'].forEach(function (x) { e[k][x] = p[x] && typeof p[x] === 'object' ? p[x] : {}; }); });
+    e.copied = d.copied && typeof d.copied === 'object' ? d.copied : {};
+    if (d.importedFrom) e.importedFrom = d.importedFrom;
+    return migrateDraft(e);
+  }
+  function loadDraft(store, st, date) {
+    var e = null; try { e = parseDraft(store.getItem(draftKey(st, date)), st, date); } catch (x) { e = null; }
+    if (e) return e;
+    if (IMPORT_PREFIX) { var imp = null; try { imp = parseDraft(store.getItem(IMPORT_PREFIX + st + ':' + date), st, date); } catch (x) { imp = null; } if (imp) { imp.importedFrom = IMPORT_PREFIX; imp.copied = {}; return imp; } }
+    return emptyDraft(st, date);
+  }
+  function saveDraft(store, d) { try { store.setItem(draftKey(d.st, d.date), JSON.stringify(d)); return true; } catch (e) { return false; } }
+  function resetDraft(store, st, date) { try { store.removeItem(draftKey(st, date)); } catch (e) {} var d = emptyDraft(st, date); d.noImport = true; return d; }
+  function pruneDrafts(store, keepDays, nowMs) {
+    var cutoff = dayIn((nowMs || Date.now()) - keepDays * 864e5, 'UTC'), gone = [];
+    try { for (var i = store.length - 1; i >= 0; i--) { var k = store.key(i); if (k && k.indexOf(PREFIX) === 0) { var dt = k.slice(PREFIX.length).split(':')[1] || ''; if (dt < cutoff) { store.removeItem(k); gone.push(k); } } } } catch (e) {}
+    return gone;
+  }
+  /* dispatcher typing: the field becomes the dispatcher's and live data never overwrites it */
+  function setField(part, f, v) { part.vals[f] = v; part.src[f] = 'dispatch'; }
+  /* live data fills only fields dispatch has not touched; remembers what live said for every field */
+  function applyLive(part, fields, label) {
+    var changed = [];
+    Object.keys(fields).forEach(function (f) {
+      part.seen[f] = fields[f];
+      if (part.src[f] === 'dispatch') return;
+      if (part.vals[f] !== fields[f] || part.src[f] !== 'live' || part.lbl[f] !== label) changed.push(f);
+      part.vals[f] = fields[f]; part.src[f] = 'live'; part.lbl[f] = label;
+    });
+    return changed;
+  }
+  /* applies {f: {v, src}} (firstLiveFields / lastLiveFields shape), one label per field */
+  function applyLiveSet(part, set) { var ch = []; Object.keys(set || {}).forEach(function (f) { var o = {}; o[f] = set[f].v; ch = ch.concat(applyLive(part, o, set[f].src)); }); return ch; }
+  function useLive(part, f) { if (part.seen[f] === undefined) return false; part.vals[f] = part.seen[f]; part.src[f] = 'live'; return true; }
+  /* Last-letter totals: drop the dispatcher's own total so the First letter's value is used again */
+  function useFirstTotal(part, f) { delete part.vals[f]; delete part.src[f]; delete part.lbl[f]; return true; }
+
+  var api = { STATIONS: STATIONS, POOR_PACE_CUTOFF: POOR_PACE_CUTOFF, RESCUE_MIN: RESCUE_MIN, STALE_MIN: STALE_MIN, FIRST_DEFAULTS: FIRST_DEFAULTS, LAST_DEFAULTS: LAST_DEFAULTS, REQUIRED: REQUIRED, CHECKLIST: CHECKLIST,
+    dayIn: dayIn, todayFor: todayFor, opsDayFor: opsDayFor, hourIn: hourIn, clockIn: clockIn, ordinalDate: ordinalDate, isPoorPace: isPoorPace,
+    fmtMinutes: fmtMinutes, paceMinutes: paceMinutes, splitPace: splitPace, paceLine: paceLine, sweepBlocks: sweepBlocks, buildFirst: buildFirst, buildLast: buildLast,
+    incidentList: incidentList, addIncident: addIncident, editIncident: editIncident, removeIncident: removeIncident,
+    counts: counts, missing: missing, checks: checks, blocking: blocking, parseCsv: parseCsv, objects: objects, unpackSnap: unpackSnap, pickSnapshot: pickSnapshot,
+    shortName: shortName, ownName: ownName, detectCrew: detectCrew, sweepLines: sweepLines, rescueLines: rescueLines, paceCands: paceCands,
+    liveFromSnapshot: liveFromSnapshot, staleNote: staleNote, morningFromRows: morningFromRows, remindersFromRows: remindersFromRows, letterStatsFromRows: letterStatsFromRows,
+    firstLiveFields: firstLiveFields, oreVsTraining: oreVsTraining, lastLiveFields: lastLiveFields, pendingNotes: pendingNotes,
+    mergeLines: mergeLines, mergeBlocks: mergeBlocks, paceKey: paceKey, rescueKey: rescueKey, sweepKey: sweepKey, autofill: autofill, runLastLogic: runLastLogic, logicText: logicText,
+    setPrefix: setPrefix, draftKey: draftKey, emptyDraft: emptyDraft, migrateDraft: migrateDraft, loadDraft: loadDraft, saveDraft: saveDraft, resetDraft: resetDraft, pruneDrafts: pruneDrafts,
+    setField: setField, applyLive: applyLive, applyLiveSet: applyLiveSet, useLive: useLive, useFirstTotal: useFirstTotal };
+  return api;
+})();
+/*ENGINE-END*/
+
+    var E = LLEngine, STATIONS = E.STATIONS;
+    E.setPrefix('brdzLoveLetter:', '');
+    function q(k) { return root.querySelector('[data-ll="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'reset', 'refresh', 'runlogic', 'logicres', 'stseg', 'kindseg', 'date', 'tz', 'status', 'ages', 'pending', 'form', 'preview', 'raw', 'copy', 'copymsg', 'checks'].forEach(function (k) { el[k] = q(k); });
+    var store = (function () { try { var k = '__llt'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { var m = {}; return { getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; }, key: function (i) { return Object.keys(m)[i]; }, get length() { return Object.keys(m).length; } }; } })();
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function btn(text, cls, attr) { var b = mk('button', cls || 'll-btn sm', text); b.type = 'button'; if (attr) b.setAttribute('data-ll', attr); return b; }
+    function setStatus(m, bad) { el.status.textContent = m; el.status.className = 'll-status' + (bad ? ' bad' : ''); }
+    function fetchTab(id, name, tq, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + (tq ? '&tq=' + encodeURIComponent(tq) : '') + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = E.objects(E.parseCsv(text));
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+
+    /* ---------- state ---------- */
+    var station = 'DII5', date = E.opsDayFor('DII5'), kind = 'First', draft = null, live = null, liveBusy = 0, fieldEls = {}, copyArmed = false, resetArmed = 0, copiedTimer = 0, fullNames = false, autoTimer = 0, lastLogic = '';
+    function zone() { return STATIONS[station].zone; }
+    function part() { return kind === 'First' ? draft.first : draft.last; }
+    function save() { E.saveDraft(store, draft); }
+    function openDraft() { draft = E.loadDraft(store, station, date); }
+    function lrtsLive() { return live && live.lrts && live.lrts.mode === 'live' ? live.lrts : null; }
+    function staleText() { return E.staleNote(lrtsLive(), Date.now()); }
+
+    /* ---------- field specs (live: source name; lrts: derived from Late RTS -> stale warning; total: Last-letter total defaulting to the First letter) ---------- */
+    var F = {
+      First: [
+        { group: 'Routes and staffing', hint: 'Green numbers come from the latest Morning Count update (C0 = TX routes, first day training = ORE routes). LD and first day training are left out of the letter when 0.', fields: [
+          { f: 'routes', label: 'Total routes', live: 'Morning Count' },
+          { f: 'c0', label: 'C0 (cycle 0 = TX routes)', live: 'Morning Count', none: 'Morning Count has no TX count yet (tx column pending)' },
+          { f: 'ld', label: 'LD (lead driver)', live: 'Morning Count' },
+          { f: 'sweeps', label: 'SWEEPS (sweepers)', note: 'Typed by dispatch. The Last letter checks it against the sweepers Late RTS detects.' },
+          { f: 'fdt', label: 'First day training (ORE routes)', live: 'Morning Count' },
+          { f: 'vto', label: 'VTO spots given', note: '0 VTO and 0 BUDs prints NO VTO/BUD SPOTS GIVEN' },
+          { f: 'buds', label: 'BUDs (backup drivers) given', live: 'Morning Count' },
+          { f: 'budNote', label: 'BUD note', note: 'Optional, e.g. (All upgraded)' }
+        ] },
+        { group: 'Pickups and HUB', hint: 'From the Driver Reminders compile (about 10:30 AM): pickups = customer-return stops, HUB = first-leg / deliver-to-hub stops (a suggestion: check it). The Last letter starts from these two numbers.', fields: [
+          { f: 'pickups', label: 'Total pickups (stops)', live: 'Driver Reminders', none: 'no Driver Reminders compile for this day yet' },
+          { f: 'hub', label: 'HUB (first leg) stops', live: 'Driver Reminders', sugg: true, none: 'no Driver Reminders compile for this day yet' }
+        ] },
+        { group: 'Call-outs and arrivals', hint: 'Names separated by commas. Blank prints N/A.', wide: true, fields: [
+          { f: 'early', label: 'Early call-outs' }, { f: 'late', label: 'Late call-outs' }, { f: 'ncns', label: 'NCNS' }, { f: 'lateArr', label: 'Late arrivals' }
+        ] },
+        { group: 'Closing lines', fields: [
+          { f: 'staging', label: 'Staging line', note: 'Default: Staging on time' },
+          { f: 'lastVan', label: 'Last van to leave (local time)', suggest: 'lastVan' },
+          { f: 'sched', label: 'Scheduling line', note: 'Default: Scheduling Updated' }
+        ] }
+      ],
+      Last: [
+        { group: 'Counts', hint: 'Totals start from the First letter; completed counts, Netradyne, POST DVIC and RTS fill in from Late RTS and the LetterStats tab when they are captured. Type over any of them if needed.', fields: [
+          { f: 'endLine', label: 'Opening line', area: 2, wideOne: true, note: 'Default: Everyone ended work. All routes at 0 min.' },
+          { f: 'pickups', label: 'Pickups total', total: true },
+          { f: 'done', label: 'Pickups completed', live: 'Late RTS', lrts: true },
+          { f: 'hub', label: 'HUB deliveries total', total: true },
+          { f: 'hubDone', label: 'HUB deliveries completed', live: 'Late RTS', lrts: true },
+          { f: 'ney', label: 'Netradyne hits', live: 'LetterStats' },
+          { f: 'dvicPost', label: 'POST DVIC completed (Fleet dashboard post-trip count)', live: 'LetterStats', note: 'Printed as "41/44 POST DVIC completed (93%)" once both numbers are filled.' },
+          { f: 'dvicPre', label: 'Pre-trip DVIC count (to compare against)', live: 'LetterStats' },
+          { f: 'dvic', label: 'POST DVIC % (typed, or the computed DVIR fallback)', live: 'LetterStats', note: 'Used only while the two Fleet dashboard counts above are blank.' },
+          { f: 'rts', label: 'Packages RTS', live: 'LetterStats' },
+          { f: 'neyTail', label: 'Netradyne wording', note: 'Default: , called and coached' },
+          { f: 'rtsTail', label: 'RTS wording', note: 'Default:  - RTS team alerted' }
+        ] },
+        { group: 'Checklist', hint: 'Tick each one dispatch has confirmed. Unticked lines are left out of the letter.', wide: true, fields: [
+          { f: 'edv', label: 'All EDVs Charging', toggle: true }, { f: 'signin', label: 'Sign-in sheet uploaded', toggle: true },
+          { f: 'phones', label: 'All phones charging', toggle: true }, { f: 'roster', label: 'Rostering/Sign out sheet complete', toggle: true }
+        ] },
+        { group: 'Incidents', hint: 'Type one incident and press Add (or Enter; Shift+Enter starts a new line). Add as many as you need through the day. No incidents prints N/A.', wide: true, incidents: true, fields: [] },
+        { group: 'Poor pace', hint: 'More than 60 minutes behind plan at finish: the driver\'s last completed stop vs the planned time of the last stop they still own (rescued stops left out). Autofill adds finished routes from Late RTS under the route\'s own driver, refreshes lines it added, and never deletes or rewrites a line you typed or edited.', wide: true, pace: true, fields: [{ f: 'pace', label: 'POOR PACE, one per line: Name (1h 20m)', area: 6, lrts: true }] },
+        { group: 'Sweeps and rescues', hint: 'Sweeper = had no route of their own and pulled stops from other routes (every driver they swept is listed). Rescue = has their own route and pulled more than ' + E.RESCUE_MIN + ' PACKAGES from someone else\'s route (counted by stops only where Late RTS has no package count, and the page says so). Nothing is written here until you press Autofill or Run Last Love Letter logic. Reasons in parentheses, e.g. (Pace), stay yours to type.', wide: true, multi: true, fields: [
+          { f: 'sweeps', label: 'SWEEPS (blank prints SWEEPS N/A)', area: 7, ph: 'SWEEPS (Sweeper name)\n\u2192 Driver\n\u2192 Driver', lrts: true },
+          { f: 'rescues', label: 'RESCUES (blank prints N/A)', area: 4, ph: 'Rescuer \u2192 Driver', lrts: true }
+        ] }
+      ]
+    };
+    var REQ = {}; ['First', 'Last'].forEach(function (k) { E.REQUIRED[k].forEach(function (r) { REQ[k + ':' + r[0]] = 1; }); });
+    function defs() { return kind === 'First' ? E.FIRST_DEFAULTS : E.LAST_DEFAULTS; }
+    function getV(f) {
+      var p = part();
+      if (kind === 'Last' && (f === 'pickups' || f === 'hub')) { var c = E.counts(draft.last.vals, draft.first.vals); return f === 'pickups' ? c.total : c.hub; }
+      return Object.prototype.hasOwnProperty.call(p.vals, f) ? String(p.vals[f]) : (defs()[f] || '');
+    }
+    /* why a live field has no data for this day */
+    function noDataWhy(spec) {
+      if (spec.none) return spec.none;
+      var w = live && live.lastWhy && live.lastWhy[spec.f];
+      if (w) return w;
+      return 'no ' + spec.live + ' data for this day yet';
+    }
+
+    /* ---------- source badge for one field ---------- */
+    function badge(spec) {
+      var p = part(), f = spec.f, v = getV(f), b = { cls: '', text: 'Dispatcher', sub: null };
+      if (spec.total) {
+        var c = E.counts(draft.last.vals, draft.first.vals), first = f === 'pickups' ? c.firstTotal : c.firstHub, own = f === 'pickups' ? c.totalOwn : c.hubOwn;
+        if (!own) return { cls: 'first', text: first === '' ? 'From First letter · still blank there' : 'From First letter' };
+        b = { cls: '', text: 'Dispatcher' };
+        if (v !== first) b.sub = { text: 'First letter said ' + (first === '' ? '__' : first) + '.', act: 'Use First letter value', fn: function () { E.useFirstTotal(draft.last, f); save(); fieldEls[f].input.value = getV(f); refreshField(f); refreshOut(); } };
+        return b;
+      }
+      if (spec.toggle) return { cls: v === '1' ? '' : 'await', text: v === '1' ? 'Dispatcher confirmed' : 'Awaiting dispatcher' };
+      if (spec.live) {
+        if (p.src[f] === 'live') return { cls: spec.sugg ? 'sugg' : 'live', text: (spec.sugg ? 'Suggested · ' : 'Live · ') + (p.lbl[f] || spec.live) };
+        if (p.src[f] === 'dispatch') {
+          b = { cls: '', text: 'Dispatcher' };
+          if (p.seen[f] !== undefined && String(p.seen[f]) !== v) b.sub = { text: spec.live + ' says ' + p.seen[f] + '.', act: 'Use live value', fn: function () { E.useLive(p, f); save(); fieldEls[f].input.value = getV(f); refreshField(f); refreshOut(); } };
+          return b;
+        }
+        return { cls: 'await', text: 'Awaiting dispatcher · ' + noDataWhy(spec) };
+      }
+      if (p.src[f] === 'auto') return { cls: 'auto', text: 'Autofilled · edit freely' };
+      if (p.src[f] === 'dispatch') return { cls: '', text: 'Dispatcher' };
+      if (v.trim() !== '' && defs()[f] === v) return { cls: '', text: 'Dispatcher · standard wording' };
+      return { cls: 'await', text: 'Awaiting dispatcher' };
+    }
+    function refreshField(f) {
+      var x = fieldEls[f]; if (!x) return;
+      var b = badge(x.spec);
+      x.badge.className = 'll-src' + (b.cls ? ' ' + b.cls : ''); x.badge.textContent = b.text;
+      clear(x.sub);
+      if (b.sub) { x.sub.appendChild(document.createTextNode(b.sub.text)); var u = mk('button', '', b.sub.act); u.type = 'button'; u.setAttribute('data-ll-use', f); u.addEventListener('click', b.sub.fn); x.sub.appendChild(u); }
+      if (x.spec.suggest === 'lastVan' && live && live.lrts && live.lrts.lastDepClock) {
+        var sv = live.lrts.lastDepClock;
+        x.sub.appendChild(document.createTextNode('Late RTS: latest planned departure ' + sv + ' ' + zone() + ' (plan, not the actual time).'));
+        if (getV(f).trim() !== sv) { var ub = mk('button', '', 'Use ' + sv); ub.type = 'button'; ub.setAttribute('data-ll-use', 'lastVan'); ub.addEventListener('click', function () { E.setField(part(), f, sv); save(); x.input.value = sv; refreshField(f); refreshOut(); }); x.sub.appendChild(ub); }
+      } else if (!b.sub) {
+        var extra = live && live.lastNotes && kind === 'Last' ? live.lastNotes[f] : '';
+        if (extra) x.sub.textContent = extra; else if (x.spec.note) x.sub.textContent = x.spec.note;
+      }
+      x.stale.hidden = true;
+      if (kind === 'Last' && x.spec.lrts) { var s = staleText(); if (s) { x.stale.hidden = false; x.stale.textContent = 'Late RTS data is ' + Math.round((Date.now() - live.lrts.pulledAt) / 60000) + ' min old'; x.stale.title = s; } }
+      var empty = !x.spec.toggle && getV(f).trim() === '';
+      x.wrap.className = 'll-f' + (x.spec.toggle ? ' tog' : '') + (REQ[kind + ':' + f] || (x.spec.total) ? ' req' : '') + (empty ? ' empty' : '');
+    }
+
+    /* ---------- form ---------- */
+    function renderForm() {
+      clear(el.form); fieldEls = {};
+      F[kind].forEach(function (g) {
+        var panel = mk('div', 'll-panel'); panel.setAttribute('data-ll-group', g.group);
+        panel.appendChild(mk('h3', '', g.group)); if (g.hint) panel.appendChild(mk('p', 'hint', g.hint));
+        if (g.incidents) { panel.appendChild(incidentsPanel()); el.form.appendChild(panel); return; }
+        var grid = mk('div', 'll-fields' + (g.wide ? ' wide' : ''));
+        g.fields.forEach(function (spec) {
+          var wrap = mk('div', 'll-f'), id = 'll-f-' + kind + '-' + spec.f, input;
+          if (spec.wideOne) wrap.style.gridColumn = '1 / -1';
+          var stale = mk('span', 'll-stale'); stale.hidden = true; stale.setAttribute('data-ll-stale', spec.f);
+          if (spec.toggle) {
+            input = mk('input'); input.type = 'checkbox'; input.id = id; input.checked = getV(spec.f) === '1';
+            input.addEventListener('change', function () { E.setField(part(), spec.f, input.checked ? '1' : '0'); save(); refreshField(spec.f); refreshOut(); });
+            var lab = mk('label', '', spec.label); lab.htmlFor = id;
+            var col = mk('div'); col.appendChild(lab); col.appendChild(mk('br'));
+            var bd = mk('span', 'll-src'), sub = mk('div', 'll-sub'); col.appendChild(bd); col.appendChild(sub);
+            wrap.appendChild(input); wrap.appendChild(col);
+            fieldEls[spec.f] = { spec: spec, input: input, badge: bd, sub: sub, wrap: wrap, stale: stale };
+          } else {
+            var l = mk('label', '', spec.label); l.htmlFor = id; wrap.appendChild(l);
+            input = spec.area ? mk('textarea') : mk('input'); if (!spec.area) input.type = 'text'; else input.rows = spec.area;
+            input.id = id; input.setAttribute('data-ll-f', spec.f); if (spec.ph) input.placeholder = spec.ph;
+            input.value = getV(spec.f);
+            if (!spec.area && /^(routes|c0|ld|sweeps|fdt|vto|buds|pickups|hub|done|hubDone|ney|rts|dvic|dvicPost|dvicPre)$/.test(spec.f)) input.inputMode = 'numeric';
+            input.addEventListener('input', function () { E.setField(part(), spec.f, input.value); save(); refreshField(spec.f); if (spec.f === 'pickups' || spec.f === 'hub') { refreshField(spec.f === 'pickups' ? 'done' : 'hubDone'); } refreshOut(); });
+            wrap.appendChild(input);
+            var bd2 = mk('span', 'll-src'), sub2 = mk('div', 'll-sub'); wrap.appendChild(bd2); wrap.appendChild(stale); wrap.appendChild(sub2);
+            fieldEls[spec.f] = { spec: spec, input: input, badge: bd2, sub: sub2, wrap: wrap, stale: stale };
+          }
+          grid.appendChild(wrap);
+        });
+        panel.appendChild(grid);
+        if (g.pace) { var pb = mk('div', 'll-box'); pb.setAttribute('data-ll', 'cand'); panel.appendChild(pb); }
+        if (g.multi) { var mb = mk('div', 'll-box'); mb.setAttribute('data-ll', 'crew'); panel.appendChild(mb); }
+        el.form.appendChild(panel);
+      });
+      Object.keys(fieldEls).forEach(refreshField);
+      renderLivePanels();
+    }
+
+    /* ---------- incidents: one at a time ---------- */
+    var editing = -1;
+    function incidents() { return E.incidentList(draft.last.vals.incidents); }
+    function setIncidents(list) { draft.last.vals.incidents = list; draft.last.src.incidents = 'dispatch'; save(); refreshOut(); }
+    function incidentsPanel() {
+      var box = mk('div'); box.setAttribute('data-ll', 'incidents');
+      var ul = mk('ul', 'll-inc-list'); ul.setAttribute('data-ll', 'inclist'); box.appendChild(ul);
+      var row = mk('div', 'll-inc-add'), ta = mk('textarea'); ta.rows = 2; ta.placeholder = 'e.g. Driver A pulled off route at 3:10 PM, Driver F took over'; ta.setAttribute('data-ll', 'incnew'); ta.setAttribute('aria-label', 'New incident');
+      var add = btn('Add', 'll-btn primary', 'incadd');
+      function doAdd() { var v = ta.value.trim(); if (!v) { ta.focus(); return; } setIncidents(E.addIncident(incidents(), v)); ta.value = ''; paintIncidents(); ta.focus(); }
+      add.addEventListener('click', doAdd);
+      ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); doAdd(); } });
+      row.appendChild(ta); row.appendChild(add); box.appendChild(row);
+      setTimeout(paintIncidents, 0);
+      return box;
+    }
+    function paintIncidents() {
+      var ul = q('inclist'); if (!ul) return; clear(ul);
+      var list = incidents();
+      if (!list.length) { var e0 = mk('li', '', ''); e0.appendChild(mk('span', 'tx ll-foot', 'No incidents yet: the letter prints N/A.')); ul.appendChild(e0); return; }
+      list.forEach(function (txt, i) {
+        var li = mk('li'); li.setAttribute('data-ll-inc', String(i));
+        if (editing === i) {
+          var ta = mk('textarea'); ta.value = txt; ta.rows = 2; ta.setAttribute('data-ll', 'incedit');
+          var ok = btn('Save', 'll-btn sm primary', 'incsave'), cancel = btn('Cancel', 'll-btn sm');
+          ok.addEventListener('click', function () { setIncidents(E.editIncident(incidents(), i, ta.value)); editing = -1; paintIncidents(); });
+          cancel.addEventListener('click', function () { editing = -1; paintIncidents(); });
+          ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ok.click(); } });
+          li.appendChild(ta); li.appendChild(ok); li.appendChild(cancel);
+          setTimeout(function () { ta.focus(); }, 0);
+        } else {
+          li.appendChild(mk('span', 'tx', txt));
+          var ed = btn('Edit', 'll-btn sm', 'incedit-btn'), rm = btn('Remove', 'll-btn sm', 'incrm');
+          ed.addEventListener('click', function () { editing = i; paintIncidents(); });
+          rm.addEventListener('click', function () { setIncidents(E.removeIncident(incidents(), i)); editing = -1; paintIncidents(); });
+          li.appendChild(ed); li.appendChild(rm);
+        }
+        ul.appendChild(li);
+      });
+    }
+
+    /* ---------- poor pace Autofill + sweeps/rescues preview ---------- */
+    function afterList(f) { if (fieldEls[f]) { fieldEls[f].input.value = getV(f); refreshField(f); } }
+    function renderLivePanels() {
+      var cand = q('cand'), crew = q('crew'), L = lrtsLive();
+      if (cand) {
+        clear(cand);
+        var head = mk('div', 'll-calc-out'), n = L ? L.poor.length : 0, af = btn('Autofill (' + n + ')', 'll-btn sm primary', 'autofill'), msg = mk('span', 'll-sub'); msg.setAttribute('data-ll', 'automsg');
+        af.disabled = !L || !n;
+        af.addEventListener('click', function () {
+          var r = E.autofill(draft.last, 'pace', lrtsLive(), fullNames); save(); afterList('pace'); refreshOut();
+          msg.textContent = r.added.length + ' added, ' + r.updated.length + ' refreshed' + (r.kept.length ? ', ' + r.kept.length + ' of your lines left alone' : '') + '.';
+        });
+        var fn = mk('label', 'll-sub'), fcb = mk('input'); fcb.type = 'checkbox'; fcb.checked = fullNames; fcb.setAttribute('data-ll', 'fullnames');
+        fcb.addEventListener('change', function () { fullNames = fcb.checked; renderLivePanels(); });
+        fn.appendChild(fcb); fn.appendChild(document.createTextNode(' Full names'));
+        head.appendChild(mk('b', '', 'Poor-pace candidates from Late RTS')); head.appendChild(af); head.appendChild(fn); head.appendChild(msg);
+        cand.appendChild(head);
+        if (!live || liveBusy) cand.appendChild(mk('div', 'll-sub', 'Reading Late RTS…'));
+        else if (!L) cand.appendChild(mk('div', 'll-sub', live && live.lrtsErr ? 'Could not read Late RTS (' + live.lrtsErr + '). Type poor pace lines by hand.' : 'No on-the-road Late RTS read for this day yet. Type poor pace lines by hand.'));
+        else {
+          cand.appendChild(mk('div', 'll-sub', 'Late RTS read at ' + L.snapClock + ': ' + L.done + ' of ' + L.routes + ' routes finished. Only finished routes more than 60 min behind are candidates; each line names the route\'s own driver, never a rescuer.'));
+          if (!L.poor.length) cand.appendChild(mk('div', 'll-sub', 'No finished route was more than 60 min behind.'));
+          else {
+            var ul = mk('ul', 'll-cand');
+            L.poor.forEach(function (p) {
+              var li = mk('li'); li.setAttribute('data-code', p.code);
+              var txt = mk('span'); txt.appendChild(mk('b', '', p.code + ' ')); txt.appendChild(document.createTextNode(E.paceLine(fullNames ? p.driver : E.shortName(p.driver), p.behind)));
+              if (p.multi) txt.appendChild(mk('span', 'm', p.ownSure ? ' · rescued route: line is for the route\'s own driver (' + p.drivers.length + ' drivers listed)' : ' · multi-driver route, own driver not known for this read: check the name'));
+              li.appendChild(txt); ul.appendChild(li);
+            });
+            cand.appendChild(ul);
+          }
+          if (L.onRoadBehind.length) cand.appendChild(mk('div', 'll-sub', 'Still on the road and over 60 min behind (not final, not autofilled): ' + L.onRoadBehind.map(function (r) { return r.code + ' ' + (fullNames ? r.driver : E.shortName(r.driver)) + ' (' + E.fmtMinutes(r.behind) + ')'; }).join('; ') + '.'));
+        }
+      }
+      if (crew) {
+        clear(crew);
+        var D = L && L.detect;
+        var top = mk('div', 'll-calc-out'), b1 = btn('Autofill sweeps', 'll-btn sm', 'autosweeps'), b2 = btn('Autofill rescues', 'll-btn sm', 'autorescues'), m2 = mk('span', 'll-sub'); m2.setAttribute('data-ll', 'crewmsg');
+        var line = mk('b', '', ''); line.setAttribute('data-ll', 'detected');
+        if (!live || liveBusy) line.textContent = 'Reading Late RTS…';
+        else if (!L) line.textContent = live && live.lrtsErr ? 'Could not read Late RTS (' + live.lrtsErr + ').' : 'No on-the-road Late RTS read for this day yet.';
+        else if (!D.available) line.textContent = D.reason || 'No rescue data for this day.';
+        else line.textContent = 'Detected so far: ' + D.sweepers.length + ' sweeper' + (D.sweepers.length === 1 ? '' : 's') + ', ' + D.rescues.length + ' rescue' + (D.rescues.length === 1 ? '' : 's') + ' (Late RTS ' + L.snapClock + (L.openRoutes.length ? ', ' + L.openRoutes.length + ' route' + (L.openRoutes.length === 1 ? '' : 's') + ' still out' : ', all routes finished') + ')';
+        b1.disabled = b2.disabled = !(D && D.available);
+        b1.addEventListener('click', function () { var r = E.autofill(draft.last, 'sweeps', lrtsLive(), fullNames); save(); afterList('sweeps'); refreshOut(); m2.textContent = 'Sweeps: ' + r.added.length + ' added, ' + r.updated.length + ' refreshed' + (r.kept.length ? ', ' + r.kept.length + ' edited block' + (r.kept.length === 1 ? '' : 's') + ' left alone' : '') + '.'; });
+        b2.addEventListener('click', function () { var r = E.autofill(draft.last, 'rescues', lrtsLive(), fullNames); save(); afterList('rescues'); refreshOut(); m2.textContent = 'Rescues: ' + r.added.length + ' added, ' + r.updated.length + ' refreshed' + (r.kept.length ? ', ' + r.kept.length + ' of your lines left alone' : '') + '.'; });
+        top.appendChild(line); crew.appendChild(top);
+        if (D && D.available) {
+          var det = mk('details'); det.setAttribute('data-ll', 'crewprev');
+          det.appendChild(mk('summary', '', 'Preview the lines (nothing is written until you press Autofill)'));
+          var sw = E.sweepLines(D, fullNames).map(function (x) { return x.block; }).join('\n\n'), rs = E.rescueLines(D, fullNames).map(function (x) { return x.line; }).join('\n');
+          det.appendChild(mk('pre', '', (sw || 'SWEEPS\nN/A') + '\n\nRESCUES\n' + (rs || 'N/A')));
+          crew.appendChild(det);
+          if (D.below.length) { var bt = mk('details'); bt.setAttribute('data-ll', 'below'); bt.appendChild(mk('summary', '', 'Below threshold (' + E.RESCUE_MIN + ' ' + (D.basis === 'stops' ? 'stops' : 'packages') + ' or fewer, not rescues): ' + D.below.length)); bt.appendChild(mk('pre', '', D.below.map(function (x) { return (fullNames ? x.name : E.shortName(x.name)) + ' took ' + x.total + ' ' + (x.unit === 'stops' ? 'stop' : 'package') + (x.total === 1 ? '' : 's') + ' from ' + x.victims.map(function (v) { return fullNames ? v : E.shortName(v); }).join(', '); }).join('\n'))); crew.appendChild(bt); }
+          if (D.reason) crew.appendChild(mk('div', 'll-sub', D.reason));
+        }
+        var row = mk('div', 'll-calc-out'); row.appendChild(b1); row.appendChild(b2); row.appendChild(m2); crew.appendChild(row);
+        if (L && L.multi.length) crew.appendChild(mk('div', 'll-sub', 'Routes with more than one driver (Late RTS ' + L.snapClock + '): ' + L.multi.map(function (m) { return m.code + ' (own driver ' + (fullNames ? m.own : E.shortName(m.own)) + ')'; }).join('; ') + '.'));
+      }
+    }
+
+    /* ---------- preview, copy, checks ---------- */
+    function letterText() { return kind === 'First' ? E.buildFirst(draft.first.vals, date) : E.buildLast(draft.last.vals, draft.first.vals, date); }
+    function liveForChecks() { var o = {}; if (live && live.mc && live.mc.routes) o.morningRoutes = live.mc.routes; if (live && live.mc) o.oreVsTraining = E.oreVsTraining(live.mc); var L = lrtsLive(); if (L) { o.openRoutes = L.openRoutes; o.snapClock = L.snapClock; o.detect = L.detect; o.detectClock = 'Late RTS ' + L.snapClock; o.stale = staleText(); } if (live && live.stats && live.stats.post_trip_pct && !live.stats.fleet_post_trip) o.dvicFallback = true; return o; }
+    function refreshOut() {
+      var text = letterText(), lines = text.split('\n');
+      clear(el.preview);
+      var tb = mk('b', '', lines[0].replace(/^\*\*|\*\*$/g, '')); el.preview.appendChild(tb); el.preview.appendChild(document.createTextNode('\n'));
+      lines.slice(1).join('\n').split(/(__)/).forEach(function (s) { if (s === '__') el.preview.appendChild(mk('span', 'blank', '__')); else el.preview.appendChild(document.createTextNode(s)); });
+      el.raw.value = text; el.raw.rows = Math.min(30, lines.length + 1);
+      var list = E.checks(kind, draft.first.vals, draft.last.vals, liveForChecks());
+      if (draft.copied[kind]) list.push({ level: 'info', text: 'Copied at ' + E.clockIn(draft.copied[kind], STATIONS[station].tz) + ' ' + zone() + '. Changes since then are not in Discord until you copy and paste again.' });
+      clear(el.checks);
+      list.forEach(function (c) { el.checks.appendChild(mk('li', c.level, c.text)); });
+      if (copyArmed) disarmCopy();
+    }
+    function disarmCopy() { copyArmed = false; el.copy.textContent = 'Copy for Discord'; el.copy.className = 'll-btn primary'; }
+    function copyText(text) {
+      function fallback() {
+        var ta = el.raw, det = ta.closest('details'), was = det && det.open; if (det) det.open = true;
+        ta.focus(); ta.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        if (det && !was && ok) det.open = false; return ok;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallback(); });
+      return Promise.resolve(fallback());
+    }
+    el.copy.addEventListener('click', function () {
+      var miss = E.missing(kind, kind === 'First' ? draft.first.vals : draft.last.vals);
+      var bad = E.blocking(E.checks(kind, draft.first.vals, draft.last.vals, liveForChecks()));
+      if (bad.length && !copyArmed) {
+        copyArmed = true; el.copy.textContent = 'Copy anyway'; el.copy.className = 'll-btn armed';
+        el.copymsg.className = 'll-copymsg bad'; el.copymsg.textContent = (miss.length ? miss.length + ' required field' + (miss.length === 1 ? ' is' : 's are') + ' blank (' + miss.join(', ') + ')' : 'A check failed') + '. Fix it, or press Copy anyway.';
+        return;
+      }
+      var text = letterText();
+      copyText(text).then(function (ok) {
+        disarmCopy();
+        if (!ok) { el.copymsg.className = 'll-copymsg bad'; el.copymsg.textContent = 'Could not copy. Open "Exactly what gets copied", select it and press Ctrl/Cmd+C.'; return; }
+        draft.copied[kind] = Date.now(); save();
+        el.copy.textContent = 'Copied!'; el.copy.className = 'll-btn done';
+        clearTimeout(copiedTimer); copiedTimer = setTimeout(function () { if (el.copy.textContent === 'Copied!') disarmCopy(); }, 2500);
+        el.copymsg.className = 'll-copymsg good'; el.copymsg.textContent = 'Copied. Paste it into #love-letters in the ' + station + ' Discord; the ** around the title makes Discord bold it.';
+        refreshOut(); el.copy.textContent = 'Copied!'; el.copy.className = 'll-btn done';
+      });
+    });
+    el.reset.addEventListener('click', function () {
+      if (!resetArmed) { el.reset.textContent = 'Click again to clear ' + station + ' ' + date; el.reset.className = 'll-btn armed'; resetArmed = setTimeout(function () { resetArmed = 0; el.reset.textContent = 'Reset today\'s draft'; el.reset.className = 'll-btn'; }, 4000); return; }
+      clearTimeout(resetArmed); resetArmed = 0; el.reset.textContent = 'Reset today\'s draft'; el.reset.className = 'll-btn';
+      draft = E.resetDraft(store, station, date); applyLiveToDraft(); renderForm(); refreshOut();
+      el.copymsg.className = 'll-copymsg'; el.copymsg.textContent = 'Draft cleared for ' + station + ' ' + date + '.';
+    });
+
+    
+    /* ---------- live data ---------- */
+    function applyLiveToDraft() {
+      if (!live || live.st !== station || live.date !== date) return;
+      E.applyLiveSet(draft.first, E.firstLiveFields(live.mc, live.rem));
+      var LL = E.lastLiveFields(live.lrts, live.stats, station);
+      E.applyLiveSet(draft.last, LL.fields);
+      live.lastWhy = LL.why; live.lastNotes = {}; Object.keys(LL.fields).forEach(function (f) { if (LL.fields[f].note) live.lastNotes[f] = LL.fields[f].note; });
+      save();
+    }
+    function ageTxt(ms) { if (!ms) return ''; var m = Math.round((Date.now() - ms) / 60000); return E.clockIn(ms, STATIONS[station].tz) + ' ' + zone() + (m >= 1 ? ' (' + (m < 90 ? m + ' min' : Math.round(m / 60) + ' h') + ' ago)' : ''); }
+    function renderPending() {
+      var box = el.pending; if (!box) return; clear(box);
+      var items = (live && !liveBusy && kind === 'Last') ? E.pendingNotes(lrtsLive(), live.stats, true) : [];
+      box.hidden = !items.length; if (!items.length) return;
+      box.appendChild(mk('b', '', 'Pending: waiting on data, not an error. Type these by hand until they fill in.'));
+      var ul = mk('ul'); items.forEach(function (t) { ul.appendChild(mk('li', '', t)); }); box.appendChild(ul);
+    }
+    function statusLine() {
+      if (!live || liveBusy) { setStatus('Reading Morning Count, Driver Reminders, Late RTS and LetterStats…'); return; }
+      var errs = [live.mcErr && 'Morning Count', live.lrtsErr && 'Late RTS'].filter(Boolean);
+      setStatus(errs.length ? 'Live data · could not read ' + errs.join(' and ') + ' (' + (live.mcErr || live.lrtsErr) + '). Type those numbers by hand.' : 'Live data · read ' + ageTxt(live.at) + '. Refreshes every 5 minutes while this page is open.', errs.length === 2);
+      clear(el.ages);
+      function age(name, ok, txt, why) { var s = mk('span', ok ? '' : 'nodata'); s.appendChild(mk('b', '', name + ': ')); s.appendChild(document.createTextNode(ok ? txt : why)); el.ages.appendChild(s); }
+      age('Morning Count', !!live.mc, live.mc ? live.mc.time + ' ' + zone() + ' update (routes ' + (live.mc.routes || '–') + ', TX ' + (live.mc.tx || 'not captured') + ', ORE ' + (live.mc.ore || 'not captured') + ', training shifts ' + (live.mc.training || '–') + ')' : '', live.mcErr ? 'could not read' : 'no update for ' + date + ' yet');
+      age('Driver Reminders', !!live.rem, live.rem ? 'compiled ' + ageTxt(live.rem.compiledAt) + ' (' + live.rem.pickups + ' pickup stops / ' + live.rem.pickupTasks + ' tasks, ' + live.rem.hub + ' HUB)' : '', live.remErr ? 'could not read (' + live.remErr + ')' : 'no compile for ' + date + ' yet');
+      var L = live.lrts;
+      age('Late RTS', !!L, L ? (L.mode === 'live' ? 'on-the-road' : 'pre-loadout') + ' read ' + ageTxt(L.pulledAt) + ', ' + L.done + ' of ' + L.routes + ' CX routes finished' : '', live.lrtsErr ? 'could not read' : 'no read for ' + date + ' yet');
+      var ks = Object.keys(live.stats || {});
+      age('LetterStats', ks.length > 0, ks.map(function (k) { return ({ netradyne_events: 'Netradyne', rts_packages: 'RTS', post_trip_pct: 'POST DVIC' })[k] + ' ' + ageTxt(live.stats[k].asOf); }).join(', '), live.statsErr ? 'tab not available yet (no data yet)' : 'no rows for ' + date + ' yet');
+      var s = staleText(); if (s) { var w = mk('span', 'nodata'); w.setAttribute('data-ll', 'stalewarn'); w.textContent = '⚠ ' + s; el.ages.appendChild(w); }
+    }
+    function loadLive() {
+      var st = station, d = date, token = {}; loadLive.tok = token; liveBusy++;
+      if (!live || live.st !== st || live.date !== d) live = { st: st, date: d };
+      statusLine(); renderLivePanels();
+      return Promise.all([
+        fetchTab(MC_SHEET_ID, st, "select * where A = '" + d + "'", 'date').then(function (rows) { return { mc: E.morningFromRows(rows, d) }; }, function (e) { return { mcErr: String(e && e.message || e) }; }),
+        fetchTab(LRTS_SHEET_ID, 'Snapshots', "select * where A = '" + st + "' and B = '" + d + "'", 'station').then(function (rows) {
+          var s = E.pickSnapshot(rows, st, d, 'live') || E.pickSnapshot(rows, st, d, 'pre');
+          return { lrts: E.liveFromSnapshot(s) };
+        }, function (e) { return { lrtsErr: String(e && e.message || e) }; }),
+        fetchTab(LRTS_SHEET_ID, 'Reminders', "select * where A = '" + st + "' and B = '" + d + "'", 'compiledat').then(function (rows) { return { rem: E.remindersFromRows(rows, st, d) }; }, function (e) { return { remErr: String(e && e.message || e) }; }),
+        fetchTab(LRTS_SHEET_ID, 'LetterStats', "select * where A = '" + st + "' and B = '" + d + "'", 'metric').then(function (rows) { return { stats: E.letterStatsFromRows(rows, st, d) }; }, function (e) { return { statsErr: String(e && e.message || e) }; })
+      ]).then(function (r) {
+        liveBusy--;
+        if (loadLive.tok !== token || st !== station || d !== date) return;
+        live = { st: st, date: d, mc: r[0].mc || null, mcErr: r[0].mcErr || '', lrts: r[1].lrts || null, lrtsErr: r[1].lrtsErr || '', rem: r[2].rem || null, remErr: r[2].remErr || '',
+          stats: r[3].stats || {}, statsErr: r[3].statsErr || '', at: Date.now() };
+        applyLiveToDraft();
+        Object.keys(fieldEls).forEach(function (f) { var x = fieldEls[f]; if ((x.spec.live || x.spec.total) && !x.spec.toggle && document.activeElement !== x.input) x.input.value = getV(f); refreshField(f); });
+        statusLine(); renderLivePanels(); renderPending(); refreshOut();
+        root.setAttribute('data-ll-live', '1');
+      });
+    }
+    /* re-read every 5 minutes while the tool is open and the tab is visible */
+    function scheduleAuto() { clearInterval(autoTimer); autoTimer = setInterval(function () { if (view === 'report' && document.visibilityState !== 'hidden' && !liveBusy) loadLive(); }, AUTO_REFRESH_MS); }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && view === 'report' && live && live.at && Date.now() - live.at > AUTO_REFRESH_MS && !liveBusy) loadLive(); });
+
+    /* ---------- Run Last Love Letter logic ---------- */
+    el.runlogic.addEventListener('click', function () {
+      el.runlogic.disabled = true; el.logicres.hidden = false; el.logicres.textContent = 'Re-reading every source…';
+      loadLive().then(function () {
+        el.runlogic.disabled = false;
+        if (!draft) return;
+        var res = E.runLastLogic(draft.last, live && live.lrts, live && live.stats, station, fullNames); save();
+        lastLogic = E.logicText(res); el.logicres.textContent = 'Run Last Love Letter logic (' + E.clockIn(Date.now(), STATIONS[station].tz) + ' ' + zone() + '): ' + lastLogic;
+        Object.keys(fieldEls).forEach(function (f) { var x = fieldEls[f]; if (!x.spec.toggle) x.input.value = getV(f); refreshField(f); });
+        renderLivePanels(); refreshOut();
+      }, function () { el.runlogic.disabled = false; el.logicres.textContent = 'Could not re-read the sources. Try again.'; });
+    });
+
+    /* ---------- switching ---------- */
+    function paintSegs() {
+      if (typeof renderPending === 'function') renderPending(); el.runlogic.hidden = kind !== 'Last'; el.logicres.hidden = kind !== 'Last' || !lastLogic;
+      [].forEach.call(el.stseg.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-st') === station ? 'true' : 'false'); });
+      [].forEach.call(el.kindseg.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-kind') === kind ? 'true' : 'false'); });
+      el.st.textContent = station; el.date.value = date; el.tz.textContent = station === 'DII4' ? 'Central time' : 'Eastern time';
+      root.setAttribute('data-ll-st', station); root.setAttribute('data-ll-kind', kind);
+    }
+    function defaultKind() { var h = E.hourIn(Date.now(), STATIONS[station].tz); return (date < E.todayFor(station)) || h >= 18 || (draft && draft.copied.First && h >= 15) ? 'Last' : 'First'; }
+    function openDay(st, d, keepKind) {
+      station = st; date = d; openDraft(); if (!keepKind) kind = defaultKind(); copyArmed = false; lastLogic = ''; editing = -1; live = null;
+      el.copymsg.textContent = ''; el.copymsg.className = 'll-copymsg'; disarmCopy();
+      paintSegs(); renderForm(); refreshOut(); loadLive(); scheduleAuto();
+    }
+    [].forEach.call(el.stseg.querySelectorAll('button'), function (b) { b.addEventListener('click', function () { var s = b.getAttribute('data-st'); if (s !== station) openDay(s, E.opsDayFor(s), true); }); });
+    [].forEach.call(el.kindseg.querySelectorAll('button'), function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-kind'); if (k === kind) return; kind = k; disarmCopy(); el.copymsg.textContent = ''; draft = E.loadDraft(store, station, date); lastLogic = ''; editing = -1; paintSegs(); renderForm(); refreshOut(); }); });
+    el.date.addEventListener('change', function () { if (/^\d{4}-\d{2}-\d{2}$/.test(el.date.value) && el.date.value !== date) openDay(station, el.date.value, true); });
+    el.refresh.addEventListener('click', function () { loadLive(); });
+
+    /* ---------- station: follow the header toggle (read-only) ---------- */
+    var dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station && view === 'report') openDay(s, E.opsDayFor(s), true); else if (s !== station) station = s; }
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250);
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement: same shared hook as the Late RTS / DVIC / Van Affinity blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-ll-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && ROUTES.indexOf(h[1]) >= 0) v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { var s = readStation(); openDay(s, E.opsDayFor(s), false); } else clearInterval(autoTimer);
+    }
+    window.addEventListener('hashchange', route);
+    E.pruneDrafts(store, 21);
+    findDash(); placeTile(); route();
+  })();
+  </script>
+</div>
+
+<script>
+(function () {
+  var scope = document.documentElement.getAttribute('data-scope') || '';
+  if (scope === 'BOTH') {
+    var dp = document.querySelector('.js-both');
+    if (dp) dp.checked = true;
+    return;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    var sel = document.querySelector('select.js-scope');
+    if (sel && sel.value !== 'station' && (sel.querySelector('option[value="both"]') || sel.querySelector('option[value="all"]'))) {
+      sel.value = 'station';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (++tries > 25) clearInterval(timer);
+  }, 400);
+})();
+</script>
+</body>
+</html>

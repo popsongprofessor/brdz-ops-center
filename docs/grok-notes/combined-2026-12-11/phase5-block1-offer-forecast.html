@@ -1,0 +1,721 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ) — BIG RED OPERATIONS CENTER
+     Paste this whole file into ONE Squarespace Code Block (HTML mode).
+     Views (by link):  #/            home (departments)
+                       #/planning    Planning tools
+                       #/planning/offers   Offer Forecast
+     Station (DII4 / DII5) is shared by every view.
+     Offer Forecast data is shared through the "BRDZ Ops Center Data" Google Sheet
+     (Apps Script web app) and is filled automatically by the scheduled Cortex pull on the box.
+     ============================================================ -->
+<div id="brdz-dash">
+  <style>
+    /* Full-screen mode: on the page holding this dashboard only. */
+    body:has(#brdz-dash) #header,
+    body:has(#brdz-dash) #footer-sections { display: none !important; }
+    body:has(#brdz-dash) { background: #F7F7F8 !important; }
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) { padding: 0 !important; min-height: 100vh !important; background: #F7F7F8 !important; }
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) .section-background { display: none !important; }
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) .sqs-row { margin: 0 !important; }
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) .sqs-col-12,
+    body:has(#brdz-dash) .page-section:has(#brdz-dash) .sqs-block-code { padding: 0 !important; }
+
+    #brdz-dash {
+      --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink); background: var(--bg); min-height: 100vh; width: 100%; margin: 0; padding: 0 0 48px;
+      line-height: 1.4; text-align: left; font-size: 15px;
+    }
+    #brdz-dash * { box-sizing: border-box; margin: 0; }
+    #brdz-dash [hidden] { display: none !important; }
+
+    /* Header */
+    #brdz-dash .bd-header { background: var(--red); color: #fff; padding: 20px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    #brdz-dash .bd-title { font-size: 24px; font-weight: 800; letter-spacing: .5px; color: #fff !important; text-decoration: none !important; }
+    #brdz-dash .bd-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+    #brdz-dash .bd-toggle { display: inline-flex; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 4px; }
+    #brdz-dash .bd-station { border: 0; background: transparent; color: #fff; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: .5px; padding: 8px 22px; border-radius: 999px; cursor: pointer; }
+    #brdz-dash .bd-station[aria-pressed="true"] { background: #fff; color: var(--red); }
+    #brdz-dash .bd-station:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+    #brdz-dash .bd-body { padding: 28px 32px; }
+    #brdz-dash .bd-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    #brdz-dash .bd-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    #brdz-dash h2.bd-h { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    #brdz-dash .bd-lede { color: var(--muted); margin-bottom: 20px; max-width: 760px; }
+
+    /* Tiles */
+    #brdz-dash .bd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    #brdz-dash .bd-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+    #brdz-dash a.bd-tile:hover, #brdz-dash a.bd-tile:focus-visible { transform: translateY(-3px); border-color: var(--red); box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    #brdz-dash .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: var(--red); color: #fff; display: flex; align-items: center; justify-content: center; }
+    #brdz-dash .bd-icon svg { width: 34px; height: 34px; }
+    #brdz-dash .bd-name { font-size: 20px; font-weight: 700; }
+    #brdz-dash .bd-desc { font-size: 14px; color: var(--muted); margin-top: 4px; }
+    #brdz-dash .bd-tile.bd-soon { border-style: dashed; box-shadow: none; }
+    #brdz-dash .bd-tile.bd-soon .bd-icon { background: #E5E7EB; color: #9CA3AF; }
+    #brdz-dash .bd-tile.bd-soon .bd-name { color: #9CA3AF; }
+
+    /* Offer Forecast */
+    #brdz-dash .bd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    #brdz-dash .bd-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    #brdz-dash .bd-card .k { font-size: 13px; color: var(--muted); }
+    #brdz-dash .bd-card .v { font-size: 32px; font-weight: 800; margin-top: 4px; }
+    #brdz-dash .bd-card .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    #brdz-dash .bd-card.hot { border-color: var(--red); }
+    #brdz-dash .bd-card.hot .v { color: var(--red); }
+
+    #brdz-dash .bd-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 20px; }
+    #brdz-dash .bd-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    #brdz-dash .bd-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    #brdz-dash .bd-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 16px; }
+    #brdz-dash .bd-form label { display: block; font-size: 13px; color: var(--muted); }
+    #brdz-dash .bd-form input { width: 100%; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    #brdz-dash details.bd-panel > summary { cursor: pointer; font-weight: 800; font-size: 16px; list-style: none; }
+    #brdz-dash details.bd-panel > summary::after { content: " ▸"; color: var(--muted); }
+    #brdz-dash details.bd-panel[open] > summary::after { content: " ▾"; }
+    #brdz-dash details.bd-panel[open] > summary { margin-bottom: 12px; }
+
+    #brdz-dash .bd-tablewrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 20px; }
+    #brdz-dash table.bd-table { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+    #brdz-dash .bd-table th, #brdz-dash .bd-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+    #brdz-dash .bd-table th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; position: sticky; top: 0; }
+    #brdz-dash .bd-table td:first-child, #brdz-dash .bd-table th:first-child { text-align: left; }
+    #brdz-dash .bd-table tr.now td { background: #FFF7F7; }
+    #brdz-dash .bd-table tr.past td { color: #9CA3AF; }
+    #brdz-dash .bd-table input[type=number] { width: 76px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; text-align: right; }
+    #brdz-dash .bd-table input[type=checkbox] { width: 16px; height: 16px; }
+    #brdz-dash .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+    #brdz-dash .pill.bad { background: var(--bad-bg); color: var(--bad); }
+    #brdz-dash .pill.good { background: var(--good-bg); color: var(--good); }
+    #brdz-dash .offers { font-weight: 800; color: var(--red); }
+    #brdz-dash .src { font-size: 11px; color: var(--muted); display: block; }
+
+    #brdz-dash .bd-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    #brdz-dash .bd-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    #brdz-dash .bd-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    #brdz-dash textarea { width: 100%; min-height: 90px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+    #brdz-dash .bd-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 16px; }
+    #brdz-dash .bd-sync { font-size: 13px; color: var(--muted); margin: -8px 0 16px; }
+    #brdz-dash .bd-sync.bad { color: var(--bad); font-weight: 700; }
+    #brdz-dash .bd-table { font-size: 12.5px; }
+    #brdz-dash .bd-table th, #brdz-dash .bd-table td { padding: 6px 6px; }
+    #brdz-dash .bd-table th { white-space: normal; line-height: 1.2; vertical-align: bottom; font-size: 11px; }
+    #brdz-dash .bd-table input[type=number] { width: 58px; padding: 3px 5px; }
+    #brdz-dash .bd-table tr.grp th { text-align: center; font-size: 11px; letter-spacing: .8px; color: #fff; border-bottom: 0; }
+    #brdz-dash .bd-table th.g-dem { background: #6B7280; } #brdz-dash .bd-table th.g-sup { background: #1F2937; } #brdz-dash .bd-table th.g-res { background: var(--red); }
+    #brdz-dash .bd-table tr.grp th:first-child { background: #FAFAFA; }
+    #brdz-dash .bd-table .sep { border-right: 2px solid var(--line); }
+    #brdz-dash .bd-table td:first-child, #brdz-dash .bd-table th:first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+    #brdz-dash .bd-table tr.now td:first-child { background: #FFF7F7; }
+    #brdz-dash .bd-table input.sm { width: 46px; }
+    #brdz-dash .bd-table input.set { border-color: var(--red); background: #FFF7F7; }
+    #brdz-dash .bd-break { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    #brdz-dash .bd-break > div { background: #FAFAFA; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+    #brdz-dash .bd-break > div.op { background: none; border: 0; padding: 0; font-size: 20px; color: var(--muted); }
+    #brdz-dash .bd-break .k { display: block; font-size: 12px; color: var(--muted); }
+    #brdz-dash .bd-break b { font-size: 20px; }
+    #brdz-dash .bd-break .tot { border-color: var(--red); }
+    #brdz-dash .bd-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #brdz-dash .bd-refresh { font-size: 13px; color: var(--ink); margin: 6px 0 4px; min-height: 18px; }
+    #brdz-dash .bd-refresh .bad, #brdz-dash .bd-refresh .muted { color: var(--muted); }
+    #brdz-dash .bd-refresh .bad { color: var(--bad); font-weight: 700; }
+    #brdz-dash .bd-btn[disabled] { opacity: .6; cursor: wait; }
+    #brdz-dash .bd-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    #brdz-dash a.bd-btn { display: inline-block; text-decoration: none !important; color: var(--ink) !important; }
+    #brdz-dash a.bd-btn.off { opacity: .55; cursor: not-allowed; }
+    #brdz-dash .bd-table .capped { display: block; font-size: 11px; color: var(--bad); font-weight: 700; }
+    #brdz-dash .bd-table .flexwin { display: inline-block; font-size: 10px; font-weight: 700; color: #92400E; background: var(--warn-bg); border-radius: 6px; padding: 0 4px; margin-left: 2px; }
+    #brdz-dash .bd-table .wk { color: var(--muted); font-size: 12px; }
+    #brdz-dash input.bd-attr { width: 110px; font: inherit; font-size: 28px; font-weight: 800; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; }
+    #brdz-dash .bd-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+
+    @media (max-width: 600px) {
+      #brdz-dash .bd-header { padding: 16px; }
+      #brdz-dash .bd-body { padding: 16px; }
+      #brdz-dash .bd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      #brdz-dash .bd-tile { padding: 14px; border-radius: 12px; }
+      #brdz-dash .bd-icon { width: 44px; height: 44px; border-radius: 10px; }
+      #brdz-dash .bd-icon svg { width: 24px; height: 24px; }
+      #brdz-dash .bd-name { font-size: 16px; }
+      #brdz-dash .bd-desc { font-size: 12px; }
+      #brdz-dash .bd-card .v { font-size: 26px; }
+    }
+  </style>
+
+  <header class="bd-header">
+    <div>
+      <a class="bd-title" href="#/">BIG RED OPERATIONS CENTER</a>
+      <div class="bd-sub">Big Red Logistics · BRDZ · <span id="bd-station-label">DII4</span></div>
+    </div>
+    <div class="bd-toggle" role="group" aria-label="Station">
+      <button type="button" class="bd-station" data-station="DII4" aria-pressed="true">DII4</button>
+      <button type="button" class="bd-station" data-station="DII5" aria-pressed="false">DII5</button>
+    </div>
+  </header>
+
+  <!-- HOME: departments (static so it shows even without scripts) -->
+  <div class="bd-body" data-view="home">
+    <nav class="bd-grid" aria-label="Departments">
+      <a class="bd-tile" href="#/hr"><div class="bd-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div><div class="bd-name">Human Resources</div><div class="bd-desc">Hiring, attendance, coaching and employee records</div></div></a>
+      <a class="bd-tile" href="#/fleet"><div class="bd-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17h4V5H2v12h3"/><path d="M14 8h4l4 4v5h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="17.5" r="2.5"/></svg></div><div><div class="bd-name">Fleet</div><div class="bd-desc">Vans, inspections, repairs and insurance</div></div></a>
+      <a class="bd-tile" href="#/onboarding"><div class="bd-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></div><div><div class="bd-name">Onboarding</div><div class="bd-desc">New-hire paperwork, training and ride-alongs</div></div></a>
+      <a class="bd-tile" href="#/dispatch"><div class="bd-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></div><div><div class="bd-name">Dispatch</div><div class="bd-desc">Daily roster, routes, rescues and call-outs</div></div></a>
+      <a class="bd-tile" href="#/planning"><div class="bd-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div><div><div class="bd-name">Planning</div><div class="bd-desc">Schedules, forecasts and weekly planning</div></div></a>
+    </nav>
+  </div>
+
+  <!-- DEPARTMENT pages (filled by script) -->
+  <div class="bd-body" data-view="dept" hidden></div>
+
+  <!-- OFFER FORECAST -->
+  <div class="bd-body" data-view="offers" hidden>
+    <div class="bd-crumbs"><a href="#/">Home</a> › <a href="#/planning">Planning</a> › Offer Forecast</div>
+    <div class="bd-titlerow"><h2 class="bd-h">Offer Forecast · <span class="js-st">DII4</span></h2>
+      <div class="bd-actions">
+        <a class="bd-btn js-link-sr" target="_blank" rel="noopener" href="#">SmartRecruiters &#8599;</a>
+        <a class="bd-btn js-link-indeed" target="_blank" rel="noopener" href="#">Indeed &#8599;</a>
+        <button type="button" class="bd-btn primary js-refresh" title="Pull Real FTE, trainees and job offers from the Onboarding Checklist, and ask for a fresh pull of the route numbers from Cortex">&#8635; Refresh</button>
+      </div></div>
+    <div class="bd-refresh js-refreshmsg"></div>
+    <p class="bd-lede">How many job offers to make each week so we have enough drivers for the routes Amazon is planning. Routes are pulled from the Cortex planning page automatically (Wednesday night, Thursday morning, Friday morning, and whenever you press Refresh) and are the highest of Flex-up Route Target, Route Target (Okami) and Scheduled routes. The table starts at this week and runs to the last week Cortex has published, so finished weeks drop off and new weeks appear on their own. You can still type a number over one.</p>
+
+    <div class="bd-sync js-sync">Loading the shared copy…</div>
+
+    <div class="bd-note js-capnote" hidden></div>
+
+    <div class="bd-note js-nodata" hidden>No route numbers for this station yet. Press <b>Refresh</b> to pull them from Cortex, or paste numbers under <b>Import routes</b> below.</div>
+
+    <div class="bd-cards">
+      <div class="bd-card hot"><div class="k">Offers to make this week</div><div class="v js-c-now">—</div><div class="s js-c-now-s"></div></div>
+      <div class="bd-card"><div class="k">Attrition per week (FTE)</div><div class="v"><input type="number" step="0.5" min="0" class="bd-attr js-attr"></div><div class="s">Stacks each week: 1×, 2×, 3× …</div></div>
+      <div class="bd-card"><div class="k">Biggest shortfall ahead</div><div class="v js-c-gap">—</div><div class="s js-c-gap-s"></div></div>
+      <div class="bd-card"><div class="k">Actual FTE this week</div><div class="v js-c-fte">—</div><div class="s js-c-fte-s"></div></div>
+    </div>
+
+    <div class="bd-tablewrap">
+      <table class="bd-table">
+        <thead>
+          <tr class="grp"><th></th><th colspan="9" class="g-dem">Demand</th><th colspan="5" class="g-sup">Supply</th><th colspan="3" class="g-res">Result</th></tr>
+          <tr>
+          <th>Week</th><th>Routes</th><th title="Your manual extra flex-up: routes added on top of the Routes column for this week">Flex-up</th>
+          <th>Routes / day</th><th title="Routes per day ÷ 20, rounded">Sweepers / day</th><th>Drivers / day</th>
+          <th title="VTO + vacation + injury buffer for this week">VTO %</th><th title="Seasonal attrition avoidance for this week">Seasonal VTO %</th>
+          <th title="How many routes each driver will run that week, on average">Routes / driver</th><th class="sep">FTE needed</th>
+          <th>Real FTE</th><th title="Training Process FTE × pass rate. None this week, half next week, all from 2 weeks out.">+ Trainees</th><th title="Onboarding Process FTE × offer rate. None this week or next, half 2 weeks out, all from 3 weeks out.">+ Job offers</th><th title="Expected attrition since the roster date">− Attrition</th><th class="sep">Actual FTE</th>
+          <th>FTE difference</th><th title="Suggested offers to cover the shortfall 4 weeks out, at most 15 per week. Type your own number to override it; later weeks and After offers update.">Offers to make</th><th title="FTE difference plus offer rate × offers made 4 or more weeks earlier">After offers</th>
+        </tr></thead>
+        <tbody class="js-rows"></tbody>
+      </table>
+    </div>
+
+    <div class="bd-panel" style="display:none">  <!-- roster box hidden; still used behind the scenes -->
+      <h3>Roster · from the Onboarding Checklist</h3>
+      <p class="hint js-obcmsg">Real FTE = the FTE total on the station's CURRENT tab. Trainees = Training Process FTE and job offers = Onboarding Process FTE, both on the station's ONBOARDING tab. Press Refresh to pull the latest numbers.</p>
+      <div class="bd-break js-break"></div>
+      <div class="bd-form js-roster"></div>
+    </div>
+
+    <details class="bd-panel">
+      <summary>Assumptions</summary>
+      <div class="bd-form js-settings"></div>
+    </details>
+
+    <details class="bd-panel">
+      <summary>Import routes</summary>
+      <p class="hint">Paste one week per line: the Sunday the week starts, then the weekly route total, e.g. <code>12/6/2026, 656</code>. Lines for days (not weeks) are added up into their Sunday–Saturday week.</p>
+      <textarea class="js-paste" placeholder="12/6/2026, 656&#10;12/13/2026, 659"></textarea>
+      <div class="bd-row"><button type="button" class="bd-btn primary js-import">Import</button></div>
+    </details>
+
+    <details class="bd-panel">
+      <summary>How the math works</summary>
+      <p class="hint" style="margin:0">
+        <b>Demand:</b> (routes + flex-up) ÷ 7 = routes per day → + sweepers (routes per day ÷ 20, rounded) = drivers per day → + that week's VTO % → + that week's seasonal % → × 7 ÷ that week's routes per driver = <b>FTE needed</b>. The Flex-up column is your own manual extra flex-up, added on top of Routes.<br>
+        <b>Routes:</b> the highest of Cortex's Flex-up Route Target, Route Target (Okami) and Scheduled routes for the week (a blank or 0 row is ignored; a week where Flex-up is the highest is marked <span class="flexwin" style="font-size:10px;background:#FEF3C7;border-radius:6px;padding:0 4px">flex-up</span>). Weeks: from this week through the last week Cortex has published.<br>
+        <b>Supply:</b> Real FTE + Training Process FTE × the trainee pass rate (85% DII5, 80% DII4) + Onboarding Process FTE × offer rate − attrition per week × weeks since the last refresh = <b>actual FTE</b>.<br>
+        <b>Offers to make:</b> covers the shortfall 4 weeks out (gap ÷ offer rate), counting offers already planned in earlier weeks, and never suggests more than 15 in one week for a station (the rest of the shortfall stays visible in After offers). Type your own number in any row to override the suggestion; later suggestions and After offers update to match. Clear the box (or click reset) to go back to the suggestion. <b>After offers:</b> FTE difference plus offer rate × the offers made 4 or more weeks earlier.<br>
+        <b>Max routes possible:</b> projected FTE × routes each FTE can run per week.
+      </p>
+    </details>
+  </div>
+
+  <script>
+  (function () {
+    /* ===== EASY SETTINGS (edit these) =====================================================
+       SMARTRECRUITERS_URL / INDEED_URL: paste the full https:// links between the quotes.
+       While a link is empty its button is greyed out and says "link not set yet".          */
+    var SMARTRECRUITERS_URL = 'https://www.smartrecruiters.com/app/jobs/all';
+    var INDEED_URL = 'https://employers.indeed.com/home';
+    var MAX_OFFERS_PER_WEEK = 15;   // most offers the forecast will SUGGEST for one station in one week (typed numbers are not capped)
+    /* ====================================================================================== */
+    var root = document.getElementById('brdz-dash');
+    if (!root) return;
+
+    /* ---------- storage (per browser) ---------- */
+    function load(key, fallback) { try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
+    function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+
+    /* ---------- station toggle ---------- */
+    var station = 'DII4';
+    var stationButtons = root.querySelectorAll('.bd-station');
+    function setStation(st) {
+      station = st;
+      root.setAttribute('data-station', st);
+      stationButtons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-station') === st ? 'true' : 'false'); });
+      document.getElementById('bd-station-label').textContent = st;
+      root.querySelectorAll('.js-st').forEach(function (e) { e.textContent = st; });
+      try { localStorage.setItem('brdzStation', st); } catch (e) {}
+      route();
+    }
+    stationButtons.forEach(function (b) { b.addEventListener('click', function () { setStation(b.getAttribute('data-station')); }); });
+
+    /* ---------- departments & tools ---------- */
+    var ICON_CHART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>';
+    var ICON_SOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+    var DEPTS = {
+      hr: { name: 'Human Resources', tools: [] },
+      fleet: { name: 'Fleet', tools: [] },
+      onboarding: { name: 'Onboarding', tools: [] },
+      dispatch: { name: 'Dispatch', tools: [] },
+      planning: { name: 'Planning', tools: [
+        { name: 'Offer Forecast', desc: 'How many job offers to make each week', href: '#/planning/offers', icon: ICON_CHART }
+      ] }
+    };
+    function renderDept(key) {
+      var d = DEPTS[key], v = root.querySelector('[data-view="dept"]');
+      var tiles = d.tools.map(function (t) {
+        return '<a class="bd-tile" href="' + t.href + '"><div class="bd-icon">' + t.icon + '</div><div><div class="bd-name">' + t.name + '</div><div class="bd-desc">' + t.desc + '</div></div></a>';
+      }).join('');
+      tiles += '<div class="bd-tile bd-soon"><div class="bd-icon">' + ICON_SOON + '</div><div><div class="bd-name">More tools</div><div class="bd-desc">Coming soon</div></div></div>';
+      v.innerHTML = '<div class="bd-crumbs"><a href="#/">Home</a> › ' + d.name + '</div><h2 class="bd-h">' + d.name + ' · ' + station + '</h2><p class="bd-lede">' + (d.tools.length ? 'Pick a tool.' : 'No tools here yet.') + '</p><div class="bd-grid">' + tiles + '</div>';
+    }
+
+    /* ---------- router ---------- */
+    function show(view) { root.querySelectorAll('[data-view]').forEach(function (el) { el.hidden = el.getAttribute('data-view') !== view; }); }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/');
+      if (h[0] === 'planning' && h[1] === 'offers') { show('offers'); renderOffers(); }
+      else if (DEPTS[h[0]]) { renderDept(h[0]); show('dept'); }
+      else show('home');
+    }
+    window.addEventListener('hashchange', function () { route(); window.scrollTo(0, 0); });
+
+    /* ================= OFFER FORECAST ================= */
+    var KEY = 'brdzOfferForecast.v1';
+    // Seeded from the "Staffing Projections" Google Sheet (Dec 2026).
+    function seed() {
+      function wk(list, flexDefault, peaks, flexZero) {
+        var start = new Date(2026, 11, 6), out = {};
+        list.forEach(function (r, i) {
+          var d = new Date(start); d.setDate(d.getDate() + 7 * i); var k = iso(d);
+          out[k] = { routes: r, src: 'Sheet' };
+          if (peaks.indexOf(i) > -1) { out[k].days = 5; out[k].seasonal = 0; }
+          if (flexZero.indexOf(i) > -1) out[k].flex = 0;
+        });
+        return out;
+      }
+      return {
+        DII5: {
+          roster: { asOf: '2026-12-06', realFte: 161.75, trainees: 13, offersInProgress: 17, attritionPerWeek: 4.5, source: 'Onboarding Checklist' },
+          settings: { flexUp: 21, sweeperRoutes: 20, buffer: 33, seasonal: 5, daysNormal: 4, daysPeak: 5, traineeRate: 85, offerRate: 50, routesPerFte: 3.2, leadWeeks: 4 },
+          weeks: wk([656, 659, 425, 416, 471, 386, 376, 379, 372, 387, 360, 372, 356], 21, [0, 1], [0, 1, 2])
+        },
+        DII4: {
+          roster: { asOf: '2026-12-06', realFte: 56, trainees: 16, offersInProgress: 23, attritionPerWeek: 2.3, source: 'Onboarding Checklist' },
+          settings: { flexUp: 0, sweeperRoutes: 20, buffer: 33, seasonal: 5, daysNormal: 4, daysPeak: 5, traineeRate: 80, offerRate: 40, routesPerFte: 3.2, leadWeeks: 4 },
+          weeks: wk([260, 266, 159, 135, 159, 135, 126, 125, 123, 129, 116, 123, 119], 0, [0, 1], [])
+        }
+      };
+    }
+    var data = load(KEY, null) || seed();
+
+    /* ---------- shared copy (Google Sheet "BRDZ Ops Center Data") ---------- */
+    var SHARED_URL = 'https://script.google.com/macros/s/AKfycbwhiI5eiWZX-s4OK5Z-eCfRWrw5UmgEoWnWgomTFCNug-XkLQ0A_AlMBiLGwa98ts2B/exec';
+    var SHARED_KEY = 'REPLACE_ME_OFFER_SHARED_KEY';
+    var syncState = { ok: false, msg: 'This computer only (shared copy not connected yet)' };
+    function setSync(ok, msg) { syncState = { ok: ok, msg: msg }; var el = q('.js-sync'); if (el) { el.textContent = msg; el.classList.toggle('bad', !ok); } }
+    function clock(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+    function fillDefaults(st, obj) {
+      var base = seed()[st];
+      obj = obj || {};
+      obj.roster = obj.roster || base.roster;
+      obj.settings = Object.assign({}, base.settings, obj.settings || {});
+      obj.weeks = obj.weeks || base.weeks;
+      return obj;
+    }
+    var saveTimers = {}, dirty = {};
+    function pushStation(st) {
+      if (!SHARED_URL) return;
+      dirty[st] = true;
+      clearTimeout(saveTimers[st]);
+      saveTimers[st] = setTimeout(function () {
+        setSync(true, 'Saving to the shared copy…');
+        fetch(SHARED_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ key: SHARED_KEY, type: 'station', station: st, data: data[st], by: 'Operations Center' }) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (!j.ok) throw new Error(j.error); dirty[st] = false; setSync(true, 'Shared copy · saved ' + clock(new Date())); })
+          .catch(function () { setSync(false, 'Could not save to the shared copy. Your change is kept on this computer; try again shortly.'); });
+      }, 800);
+    }
+    function pullShared(first) {
+      if (!SHARED_URL) { setSync(false, syncState.msg); return; }
+      fetch(SHARED_URL + '?key=' + encodeURIComponent(SHARED_KEY) + '&t=' + Date.now())
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.error);
+          var shared = (j.data && j.data.offerForecast) || {};
+          ['DII4', 'DII5'].forEach(function (st) {
+            if (dirty[st]) return;                       // don't overwrite an edit that is still saving
+            if (shared[st] && shared[st].roster) data[st] = fillDefaults(st, shared[st]);
+            else if (shared[st]) { data[st] = fillDefaults(st, Object.assign({}, data[st] || seed()[st], { weeks: Object.assign({}, (data[st] || seed()[st]).weeks, shared[st].weeks) })); pushStation(st); }
+            else if (first) { data[st] = fillDefaults(st, data[st]); pushStation(st); }
+          });
+          save(KEY, data);
+          setSync(true, 'Shared copy · everyone sees the same numbers · updated ' + clock(new Date()));
+          route();
+        })
+        .catch(function () { setSync(false, 'Could not reach the shared copy — showing the last numbers saved on this computer.'); });
+    }
+    function persist() { save(KEY, data); pushStation(station); }
+
+    /* ---------- Refresh: Onboarding Checklist + Cortex routes ---------- */
+    function refreshMsg(html) { var el = q('.js-refreshmsg'); if (el) el.innerHTML = html; }
+    function refreshObc(quiet) {
+      if (!SHARED_URL) return Promise.resolve();
+      if (!quiet) refreshMsg('Pulling Real FTE, trainees and job offers from the Onboarding Checklist\u2026');
+      return fetch(SHARED_URL + '?key=' + encodeURIComponent(SHARED_KEY) + '&action=obc&t=' + Date.now())
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.error);
+          ['DII4', 'DII5'].forEach(function (st) {
+            var f = j.found && j.found[st]; if (!f) return;
+            var ro = (data[st] = fillDefaults(st, data[st])).roster;
+            ['realFte', 'trainees', 'offersInProgress'].forEach(function (k) { if (f[k] !== null && f[k] !== undefined) ro[k] = f[k]; });
+            var sh = j.data && j.data.offerForecast && j.data.offerForecast[st] && j.data.offerForecast[st].roster;
+            if (sh) { ro.asOf = sh.asOf; ro.obcAt = sh.obcAt; ro.source = sh.source; }
+          });
+          save(KEY, data); route();
+          return j.found;
+        });
+    }
+    /* ---------- Cortex route pull: status + on-demand request (BRDZ Robot web app; see /workspace/brdz-offer-cortex) ---------- */
+    var CORTEX_URL = 'https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec', CORTEX_KEY = 'REPLACE_ME_ROBOT_KEY';      /* filled in at install; the robot script's URL and key (NOT SHARED_KEY) */
+    var cortexTimer = null, cortexLast = null;
+    function cortexOn() { return CORTEX_URL.indexOf('NEW_') !== 0; }
+    function cortexWhen(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+    function cortexGet(action) {
+      return fetch(CORTEX_URL + '?key=' + encodeURIComponent(CORTEX_KEY) + '&action=' + action + '&t=' + Date.now())
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'failed'); return j; });
+    }
+    function cortexPost(body) {
+      body.key = CORTEX_KEY;
+      return fetch(CORTEX_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); });
+    }
+    function cortexEsc(x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    function cortexNotes(s) { return s.problems && s.problems.length ? ' <span class="muted">Notes: ' + s.problems.slice(0, 6).map(cortexEsc).join(' \u00b7 ') + (s.problems.length > 6 ? ' \u00b7 \u2026' : '') + '</span>' : ''; }
+    function cortexLine(s) {
+      var last = s.asOf ? 'Routes last pulled from Cortex ' + cortexWhen(s.asOf) + (s.summary ? ' (' + s.summary + ')' : '') + '.' : 'No Cortex pull has finished yet.';
+      if (s.state === 'requested') return 'Cortex pull requested\u2026 it takes a few minutes. <span class="muted">' + last + '</span>';
+      if (s.state === 'running') return 'Cortex pull running\u2026 started ' + cortexWhen(s.startedAt) + '. <span class="muted">' + last + '</span>';
+      if (s.state === 'failed') return '<span class="bad">Cortex pull failed: ' + cortexEsc(s.error || 'unknown') + '</span> <span class="muted">Showing the routes ' + (s.asOf ? 'last pulled ' + cortexWhen(s.asOf) : 'already here') + '.</span>';
+      return (s.error ? '<span class="bad">' + cortexEsc(s.error) + '</span> ' : '') + last + cortexNotes(s);
+    }
+    function cortexShow(s) {
+      var hadFlex = JSON.stringify((cortexLast && cortexLast.flexWeeks) || {}) !== JSON.stringify((s && s.flexWeeks) || {});
+      cortexLast = s; refreshMsg((refreshAll._obc || '') + ' ' + cortexLine(s));
+      if (hadFlex && !root.querySelector('[data-view="offers"]').hidden) renderOffers();   // flex-up badges come from the pull status
+    }
+    // Poll until the pull we asked for finishes; then re-read the shared copy so the Routes column updates.
+    function cortexWatch(startedAt) {
+      clearInterval(cortexTimer);
+      cortexTimer = setInterval(function () {
+        cortexGet('cortexPull').then(function (s) {
+          cortexShow(s);
+          if (s.state === 'done' || s.state === 'failed' || Date.now() - startedAt > 12 * 60000) { clearInterval(cortexTimer); pullShared(false); }
+        }).catch(function () {});
+      }, 10000);
+    }
+    function refreshAll() {
+      var btn = q('.js-refresh'); btn.disabled = true;
+      var obcDone = refreshObc(false).then(function (found) {
+        var f = found && found[station];
+        refreshAll._obc = f ? 'Onboarding Checklist: ' + station + ' Real FTE ' + f.realFte + ', Training ' + f.trainees + ', Onboarding ' + f.offersInProgress + '.' : '';
+      }, function () { refreshAll._obc = '<span class="bad">Could not reach the Onboarding Checklist.</span>'; });
+      obcDone.then(function () {
+        pullShared(false);                                              // show the latest scheduled pull right away
+        if (!cortexOn()) { refreshMsg(refreshAll._obc + ' <span class="muted">Routes: Cortex pull is not connected yet.</span>'); btn.disabled = false; return; }
+        return cortexPost({ type: 'cortexPullRequest', by: 'Operations Center' }).then(function (j) {
+          if (!j.ok) { refreshMsg(refreshAll._obc + ' <span class="bad">' + (j.error || 'Could not start a Cortex pull.') + '</span>'); return; }
+          cortexShow(j); if (j.state === 'requested' || j.state === 'running') cortexWatch(Date.now());
+          if (j.deduped === 'fresh') pullShared(false);
+        });
+      }).catch(function () { refreshMsg(refreshAll._obc + ' <span class="bad">Could not reach the Cortex pull service. Try again in a minute.</span>'); })
+        .then(function () { btn.disabled = false; });
+    }
+    function S() { if (!data[station]) data[station] = seed()[station]; return data[station]; }
+
+    /* ---- forecast math: pure functions, no page access (next/test/run-tests.NEXT.js loads this part) ---- */
+    function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function parseIso(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+    function sundayOf(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return x; }
+    function fmt(d) { return (d.getMonth() + 1) + '/' + d.getDate() + '/' + String(d.getFullYear()).slice(2); }
+    function r1(n) { return Math.round(n * 10) / 10; }
+    // Amazon week number: weeks start Sunday; W1 is the week holding the year's first Thursday
+    // (12/28/25 = W1, 12/6/26 = W50, 12/27/26 = W53, 1/3/27 = W1).
+    function amzWeek(d) {
+      var sun = sundayOf(d), thu = new Date(sun); thu.setDate(thu.getDate() + 4);
+      var jan1 = new Date(thu.getFullYear(), 0, 1), firstThu = new Date(jan1);
+      firstThu.setDate(1 + ((4 - jan1.getDay() + 7) % 7));
+      var w1 = sundayOf(firstThu);
+      return 'W' + (Math.round((sun - w1) / (7 * 864e5)) + 1);
+    }
+    function weeksBetween(a, b) { return Math.round((b - a) / (7 * 864e5)); }
+
+    // Trainees: none this week, half 1 week out, all from 2 weeks out.
+    // Job offers: none this week or next, half 2 weeks out, all from 3 weeks out.
+    function phaseTrn(k) { return k <= 0 ? 0 : k === 1 ? 0.5 : 1; }
+    function phaseOff(k) { return k <= 1 ? 0 : k === 2 ? 0.5 : 1; }
+    // Rolling window: every Sunday from THIS week through the last week that has routes (Cortex publishes a new week
+    // -> the next pull writes it -> it shows up here). Finished weeks are hidden (kept in the shared copy, not deleted).
+    // Missing Sundays inside the window are filled with empty weeks so "4 weeks out" is always 4 rows down.
+    function windowKeys(weeks, todayKey) {
+      var last = null;
+      Object.keys(weeks || {}).forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= todayKey && +(weeks[k] || {}).routes > 0 && (!last || k > last)) last = k; });
+      var out = [], d = parseIso(todayKey);
+      for (var i = 0; i < 60; i++) { var k = iso(d); out.push(k); if (!last || k >= last) break; d.setDate(d.getDate() + 7); }
+      return out;
+    }
+    function compute(st, today) {
+      st = st || S(); today = today || new Date();
+      var s = st.settings, ro = st.roster, cap = MAX_OFFERS_PER_WEEK;
+      var keys = windowKeys(st.weeks, iso(sundayOf(today)));
+      var asOf = sundayOf(parseIso(ro.asOf));
+      var rows = keys.map(function (k) {
+        var w = st.weeks[k] || {}, d = parseIso(k);
+        var routes = +w.routes || 0;
+        var flex = (w.flex === 0 || w.flex) ? +w.flex : +s.flexUp;
+        if (w.peak && !(w.days > 0)) { w.days = +s.daysPeak || 5; if (!(w.seasonal === 0 || w.seasonal)) w.seasonal = 0; }   // older "peak week" entries
+        var routesPerDay = routes ? (routes + flex) / 7 : 0;
+        var sweepers = routes ? Math.round(routesPerDay / (+s.sweeperRoutes || 20)) : 0;   // rough: 1 sweeper per 20 routes a day
+        var perDay = routesPerDay + sweepers;
+        var vto = (w.vto === 0 || w.vto) ? +w.vto : +s.buffer;
+        var seasonal = (w.seasonal === 0 || w.seasonal) ? +w.seasonal : +s.seasonal;
+        var buffered = perDay * (1 + vto / 100) * (1 + seasonal / 100);
+        var days = w.days > 0 ? +w.days : +s.daysNormal;               // routes each driver runs that week
+        var fteNeeded = buffered * 7 / days;
+        var n = Math.max(0, weeksBetween(asOf, d) + 1);
+        var ahead = weeksBetween(asOf, d);                              // 0 = the week the checklist was read
+        var trnPart = phaseTrn(ahead), offPart = phaseOff(ahead);
+        var trnFull = ro.trainees * s.traineeRate / 100, offFull = ro.offersInProgress * s.offerRate / 100;
+        var trn = trnFull * trnPart, off = offFull * offPart, att = ro.attritionPerWeek * n;
+        var supply = +ro.realFte + trn + off - att;
+        return { key: k, date: d, w: w, routes: routes, flex: flex, routesPerDay: routesPerDay, sweepers: sweepers, perDay: perDay, vto: vto, seasonal: seasonal, days: days,
+                 fteNeeded: fteNeeded, real: +ro.realFte, trn: trn, off: off, trnPart: trnPart, offPart: offPart, att: att, supply: supply, offers: 0 };
+      });
+      // Offers to make each week: cover the shortfall 4 weeks out,
+      // counting offers already suggested for earlier weeks (they phase in like job offers: half 2 weeks later, all 3 weeks later).
+      var look = Math.max(1, +s.leadWeeks || 4), rate = s.offerRate / 100 || 0.5, made = [];
+      // New offers count (at the offer rate) from 4 weeks after they're made — when they become realistic hires.
+      var landed = function (k) { return k >= look ? 1 : 0; };
+      var extraAt = function (t) { var x = 0; made.forEach(function (m) { x += m.n * rate * landed(t - m.i); }); return x; };
+      rows.forEach(function (r, i) {
+        var worst = 0;
+        for (var k = 1; k <= look; k++) {
+          var t = rows[i + k];
+          if (!t || !t.routes) continue;
+          var part = landed(k);
+          if (!part) continue;                                         // offers made now can't help this soon
+          var gap = (t.supply + extraAt(i + k) - t.fteNeeded) / part;
+          if (gap < worst) worst = gap;
+        }
+        var t4 = rows[i + look];
+        r.noLook = !t4 || !t4.routes;                                    // no routes 4 weeks out yet -> nothing to plan for
+        r.suggestedRaw = worst < 0 ? Math.ceil(-worst / rate) : 0;
+        r.capped = r.suggestedRaw > cap;                                 // never suggest more than MAX_OFFERS_PER_WEEK
+        r.suggested = Math.min(r.suggestedRaw, cap);
+        r.manual = (r.w.offers === 0 || r.w.offers) ? +r.w.offers : null;   // number typed in this row wins
+        r.offers = r.manual !== null ? r.manual : r.suggested;
+        if (r.offers) made.push({ i: i, n: r.offers });
+      });
+      rows.forEach(function (r) {
+        var extra = extraAt(rows.indexOf(r));
+        r.supplyWithOffers = r.supply + extra;
+        r.final = r.supply + extra - r.fteNeeded;
+        r.gap = r.supply - r.fteNeeded;
+        r.hires = r.routes && r.gap < 0 ? Math.ceil(-r.gap) : 0;
+        r.maxRoutes = r.supply * s.routesPerFte;
+      });
+      return rows;
+    }
+    /* ---- end of forecast math ---- */
+
+    function partTxt(p) { return p >= 1 ? '' : p > 0 ? ' \u00d7 \u00bd' : ' \u00b7 not yet'; }
+    function renderOffers() {
+      var st = S(), rows = compute(st, new Date());
+      var flexWeeks = (cortexLast && cortexLast.flexWeeks && cortexLast.flexWeeks[station]) || [];
+      var today = sundayOf(new Date()), thisKey = iso(today);
+      var body = root.querySelector('.js-rows'), html = '';
+      var future = rows.filter(function (r) { return r.date >= today; });
+      rows.forEach(function (r) {
+        var cls = r.key === thisKey ? 'now' : (r.date < today ? 'past' : '');
+        var gapCls = r.gap < 0 ? 'bad' : 'good';
+        var flexWin = r.w.src === 'Cortex' && flexWeeks.indexOf(r.key) > -1;
+        var src = r.w.src ? '<span class="src">' + r.w.src + (r.w.at ? ' · ' + r.w.at : '') + (flexWin ? ' <span class="flexwin" title="Cortex Flex-up Route Target was the highest number this week">flex-up</span>' : '') + '</span>' : '';
+        var dash = '\u2014', has = !!r.routes;
+        var setCls = function (f) { return (r.w[f] === 0 || r.w[f]) ? ' set' : ''; };
+        html += '<tr class="' + cls + '" data-k="' + r.key + '">' +
+          '<td><b>' + amzWeek(r.date) + '</b> <span class="wk">' + fmt(r.date) + '</span>' + (r.key === thisKey ? ' <span class="pill bad" style="font-size:11px">this week</span>' : '') + '</td>' +
+          '<td><input type="number" min="0" data-f="routes" value="' + (r.routes || '') + '">' + src + '</td>' +
+          '<td><input type="number" class="sm" data-f="flex" value="' + r.flex + '"></td>' +
+          '<td>' + (has ? r1(r.routesPerDay) : dash) + '</td>' +
+          '<td>' + (has ? r.sweepers : dash) + '</td>' +
+          '<td>' + (has ? r1(r.perDay) : dash) + '</td>' +
+          '<td><input type="number" class="sm' + setCls('vto') + '" data-f="vto" value="' + r.vto + '"></td>' +
+          '<td><input type="number" class="sm' + setCls('seasonal') + '" data-f="seasonal" value="' + r.seasonal + '"></td>' +
+          '<td><input type="number" class="sm' + setCls('days') + '" min="1" max="7" step="0.5" data-f="days" value="' + r.days + '"></td>' +
+          '<td class="sep"><b>' + (has ? r1(r.fteNeeded) : dash) + '</b></td>' +
+          '<td>' + r1(r.real) + '</td>' +
+          '<td>+' + r1(r.trn) + '<span class="src">' + st.roster.trainees + ' \u00d7 ' + st.settings.traineeRate + '%' + partTxt(r.trnPart) + '</span></td>' +
+          '<td>+' + r1(r.off) + '<span class="src">' + st.roster.offersInProgress + ' \u00d7 ' + st.settings.offerRate + '%' + partTxt(r.offPart) + '</span></td>' +
+          '<td>\u2212' + r1(r.att) + '</td>' +
+          '<td class="sep"><b>' + r1(r.supply) + '</b></td>' +
+          '<td>' + (has ? '<span class="pill ' + gapCls + '">' + (r.gap > 0 ? '+' : '') + r1(r.gap) + '</span>' : dash) + '</td>' +
+          '<td class="offers"><input type="number" min="0" class="sm' + (r.manual !== null ? ' set' : '') + '" data-f="offers" value="' + (r.manual !== null ? r.manual : (r.suggested || '')) + '" placeholder="0">' +
+            (r.manual !== null ? '<span class="src">suggested ' + r.suggested + ' \u00b7 <a href="#" class="js-reset-off">reset</a></span>' : '') +
+            (r.capped ? '<span class="capped" title="The shortfall 4 weeks out needs ' + r.suggestedRaw + ' offers; suggestions stop at ' + MAX_OFFERS_PER_WEEK + '">capped \u00b7 needs ' + r.suggestedRaw + '</span>' : '') +
+            (r.noLook && r.manual === null ? '<span class="src" title="Cortex has not published routes 4 weeks after this week yet">no routes 4 wks out</span>' : '') + '</td>' +
+          '<td>' + (has ? '<span class="pill ' + (r.final < 0 ? 'bad' : 'good') + '">' + (r.final > 0 ? '+' : '') + r1(r.final) + '</span>' : dash) + '</td></tr>';
+      });
+      body.innerHTML = html;
+      var capped = rows.filter(function (r) { return r.capped; }), capEl = q('.js-capnote');
+      capEl.hidden = !capped.length;
+      if (capped.length) capEl.innerHTML = '<b>Offer cap reached.</b> Suggestions stop at ' + MAX_OFFERS_PER_WEEK + ' offers per week for ' + station + '. ' +
+        capped.map(function (r) { return amzWeek(r.date) + ' would need ' + r.suggestedRaw; }).join(' \u00b7 ') +
+        '. The rest of the shortfall still shows in <b>After offers</b>; type a bigger number in <b>Offers to make</b> if you really want more.';
+
+      var now = rows.filter(function (r) { return r.key === thisKey; })[0];
+      var next4 = future.slice(0, 4).reduce(function (a, r) { return a + r.offers; }, 0);
+      var worst = future.filter(function (r) { return r.routes; }).sort(function (a, b) { return a.gap - b.gap; })[0];
+      q('.js-c-now').textContent = now ? now.offers : '—';
+      var last = rows[rows.length - 1];
+      q('.js-c-now-s').textContent = (now ? amzWeek(now.date) + ' (' + fmt(now.date) + ') \u00b7 covers the next ' + (st.settings.leadWeeks || 4) + ' weeks' + (now.capped ? ' \u00b7 capped at ' + MAX_OFFERS_PER_WEEK + ' (needs ' + now.suggestedRaw + ')' : '') : 'This week has no routes entered') +
+        (last ? ' \u00b7 showing ' + rows.length + ' week' + (rows.length === 1 ? '' : 's') + ', ' + amzWeek(rows[0].date) + '\u2013' + amzWeek(last.date) : '');
+      var attrEl = q('.js-attr'); if (document.activeElement !== attrEl) attrEl.value = st.roster.attritionPerWeek;
+      q('.js-c-gap').textContent = worst ? (worst.gap < 0 ? r1(worst.gap) : 'None') : '—';
+      q('.js-c-gap-s').textContent = worst ? (worst.gap < 0 ? 'FTE short in ' + amzWeek(worst.date) + ' (' + fmt(worst.date) + ')' : 'Every week is covered') : '';
+      q('.js-c-fte').textContent = now ? r1(now.supply) : r1(+st.roster.realFte);
+      q('.js-c-fte-s').textContent = now && now.routes ? 'Need ' + r1(now.fteNeeded) : '';
+      q('.js-nodata').hidden = rows.some(function (r) { return r.routes; });
+      setSync(syncState.ok, syncState.msg);
+
+      var ro = st.roster, ss = st.settings;
+      q('.js-break').innerHTML =
+        '<div><span class="k">Real FTE</span><b>' + r1(ro.realFte) + '</b></div>' +
+        '<div class="op">+</div><div><span class="k">Training Process ' + ro.trainees + ' \u00d7 ' + ss.traineeRate + '%</span><b>' + r1(ro.trainees * ss.traineeRate / 100) + '</b></div>' +
+        '<div class="op">+</div><div><span class="k">Onboarding Process ' + ro.offersInProgress + ' \u00d7 ' + ss.offerRate + '%</span><b>' + r1(ro.offersInProgress * ss.offerRate / 100) + '</b></div>' +
+        '<div class="op">\u2212</div><div><span class="k">Attrition, first week</span><b>' + r1(ro.attritionPerWeek) + '</b></div>' +
+        '<div class="op">=</div><div class="tot"><span class="k">Actual FTE, first week</span><b>' + r1(+ro.realFte + ro.trainees * ss.traineeRate / 100 + ro.offersInProgress * ss.offerRate / 100 - ro.attritionPerWeek) + '</b></div>';
+      q('.js-roster').innerHTML = '';
+      q('.js-obcmsg').textContent = 'Real FTE = the FTE total on the ' + station + ' CURRENT tab. Trainees = Training Process FTE and job offers = Onboarding Process FTE on the ' + station + ' ONBOARDING tab. ' +
+        (ro.obcAt ? 'Last pulled ' + new Date(ro.obcAt).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '. Attrition counts from ' + amzWeek(parseIso(ro.asOf)) + '.' : 'Press Refresh to pull the latest numbers.');
+      renderForm('.js-settings', st.settings, [
+        ['flexUp', 'Default flex-up routes per week'], ['sweeperRoutes', 'Routes per sweeper (sweepers = routes a day ÷ this)'],
+        ['buffer', 'Default VTO + vacation + injury (%)'], ['seasonal', 'Default seasonal VTO (%)'],
+        ['daysNormal', 'Default routes per driver per week'],
+        ['traineeRate', 'Trainees who become FTE (%)'], ['offerRate', 'Offers that become FTE (%)'],
+        ['routesPerFte', 'Routes each FTE can run per week'], ['leadWeeks', 'Offers look this many weeks out (1 to N)']
+      ]);
+    }
+    function q(sel) { return root.querySelector(sel); }
+    function renderForm(sel, obj, fields) {
+      var box = q(sel);
+      box.innerHTML = fields.map(function (f) {
+        return '<label>' + f[1] + '<input type="' + (f[2] || 'number') + '" step="any" data-k="' + f[0] + '" value="' + obj[f[0]] + '"></label>';
+      }).join('');
+      box.querySelectorAll('input').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          obj[inp.getAttribute('data-k')] = inp.type === 'date' ? inp.value : +inp.value;
+          persist(); renderOffers();
+        });
+      });
+    }
+
+    // Edits in the weekly table
+    root.querySelector('.js-rows').addEventListener('click', function (e) {
+      if (!e.target.classList.contains('js-reset-off')) return;
+      e.preventDefault();
+      var tr = e.target.closest('tr'), wr = S().weeks[tr.getAttribute('data-k')]; if (wr) delete wr.offers;
+      persist(); renderOffers();
+    });
+    root.querySelector('.js-rows').addEventListener('change', function (e) {
+      var inp = e.target, tr = inp.closest('tr'); if (!tr) return;
+      var wk = tr.getAttribute('data-k'), w = S().weeks[wk] || (S().weeks[wk] = {}), f = inp.getAttribute('data-f');
+      if (f === 'vto' || f === 'seasonal' || f === 'days') { if (inp.value === '') delete w[f]; else w[f] = +inp.value; if (f === 'days') delete w.peak; }
+      else if (f === 'routes') { w.routes = +inp.value; w.src = 'Typed'; w.at = fmt(new Date()); }
+      else if (f === 'flex') w.flex = +inp.value;
+      else if (f === 'offers') { if (inp.value === '') delete w.offers; else w.offers = Math.max(0, Math.round(+inp.value)); }
+      persist(); renderOffers();
+    });
+
+    // Merge weekly or daily numbers into the station's weeks.
+    function mergeRoutes(st, entries, source) {
+      var target = data[st] || (data[st] = seed()[st]);
+      var sums = {};
+      entries.forEach(function (e) {
+        var d = e.date instanceof Date ? e.date : parseIso(e.date);
+        var k = iso(sundayOf(d));
+        if (!sums[k]) sums[k] = { routes: 0, daily: e.daily };
+        sums[k].routes += +e.routes || 0;
+      });
+      Object.keys(sums).forEach(function (k) {
+        var w = target.weeks[k] || (target.weeks[k] = {});
+        w.routes = Math.round(sums[k].routes); w.src = source; w.at = fmt(new Date());
+      });
+      save(KEY, data); pushStation(st);
+      return Object.keys(sums).length;
+    }
+
+    q('.js-attr').addEventListener('change', function () {
+      var v = parseFloat(this.value); S().roster.attritionPerWeek = isNaN(v) ? 0 : v; persist(); renderOffers();
+    });
+    q('.js-refresh').addEventListener('click', function () { refreshAll(); });
+    [['.js-link-sr', SMARTRECRUITERS_URL, 'SmartRecruiters'], ['.js-link-indeed', INDEED_URL, 'Indeed']].forEach(function (l) {
+      var a = q(l[0]), url = String(l[1] || '').trim();
+      if (/^https:\/\//i.test(url)) { a.href = url; a.title = 'Open ' + l[2] + ' in a new tab'; }
+      else { a.removeAttribute('href'); a.classList.add('off'); a.title = l[2] + ' link not set yet (SMARTRECRUITERS_URL / INDEED_URL at the top of this code block)'; a.setAttribute('aria-disabled', 'true'); }
+    });
+
+    q('.js-import').addEventListener('click', function () {
+      var lines = q('.js-paste').value.split(/\n+/), entries = [];
+      lines.forEach(function (l) {
+        var m = l.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})\D+(\d+(?:\.\d+)?)/);
+        if (!m) return;
+        var y = +m[3]; if (y < 100) y += 2000;
+        entries.push({ date: new Date(y, +m[1] - 1, +m[2]), routes: +m[4] });
+      });
+      if (!entries.length) { toast('No lines like "12/6/2026, 656" found'); return; }
+      var n = mergeRoutes(station, entries, 'Pasted');
+      q('.js-paste').value = ''; renderOffers(); toast('Updated ' + n + ' week' + (n === 1 ? '' : 's') + ' for ' + station);
+    });
+
+    function toast(msg) {
+      var t = document.createElement('div'); t.className = 'bd-toast'; t.textContent = msg; root.appendChild(t);
+      setTimeout(function () { t.remove(); }, 3500);
+    }
+
+
+    /* ---------- start ---------- */
+    var saved = null; try { saved = localStorage.getItem('brdzStation'); } catch (e) {}
+    var fromUrl = (location.search.match(/[?&]station=(DII4|DII5)/i) || [])[1];
+    setStation((fromUrl || saved || 'DII4').toUpperCase());
+    pullShared(true);
+    setTimeout(function () { refreshObc(true).catch(function () {}); }, 1500);   // keep roster numbers current
+    setTimeout(function () { if (!cortexOn()) return; cortexGet('cortexPull').then(function (s) { cortexShow(s); if (s.state === 'requested' || s.state === 'running') cortexWatch(Date.now()); }).catch(function () {}); }, 2500);   // when were the routes last pulled?
+    setInterval(function () { if (!root.querySelector('[data-view="offers"]').hidden && !document.hidden) { pullShared(false); if (cortexOn() && !cortexTimer) cortexGet('cortexPull').then(cortexShow).catch(function () {}); } }, 60000);
+  })();
+  </script>
+</div>

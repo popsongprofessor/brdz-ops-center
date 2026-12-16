@@ -1,0 +1,179 @@
+--- round4b/DriverTool.NEXT.gs
++++ next/DriverTool.NEXT.gs
+@@ -1,9 +1,15 @@
+ /* =====================================================================
+- * BRDZ Driver Performance tool — Apps Script (BRDZ Robot Tools project)       NEXT v5 · 2026-12-10
++ * BRDZ Driver Performance tool — Apps Script (BRDZ Robot Tools project)       NEXT v7 · 2026-12-13
++ * ---------------------------------------------------------------------
++ * v7 changes (Clifford, 12/13/2026, logic audit):
++ *   - Communication is a FIFTH graded category (scorecard Settings cutoffs: Blue 4.0+, Green 3.0+, Yellow 2.0+, Red below 2.0).
++ *   - Efficiency keeps its adjustments (AT ignored, below -300 dropped, fewer than 3 route days = not graded) but the single-day cap is now +/-300 (was 150).
++ *   - A missing 9MO rating still falls back to the Safety & Quality average. Severity table (v9, same day): 2+ reds, or 1 red + 2+ yellows = 3; 1 red + 0-1 yellow, or no red + 3+ yellows = 2; no red + exactly 2 yellows = 1; no red + 0-1 yellow = not listed.
++ *   - Asana body: 'last 2 wk' efficiency replaced by the last week's value.
+  * ---------------------------------------------------------------------
+  * v5 changes (Clifford, 12/10/2026, round 3):
+  *   - Station = where the driver drives (>= 75% of counted route days, else DII5). AT routes ignored; impossible efficiency values dropped
+- *     (below -300); out-of-order routes corrected (DT_ROUTE_FIXES / optional Route Days columns); single days capped at +/-150.
++ *     (below -300); out-of-order routes corrected (DT_ROUTE_FIXES / optional Route Days columns); single days capped at +/-300 (v7; was 150).
+  *   - A missing 9mo rating no longer counts against a driver: the Safety & Quality average (Blue 94 / Green 90 / Yellow 80) stands in.
+  *   - Names matched by Driver ID where the data has one; Awareness Log / Asana names matched fuzzily (flagged when unsure).
+  *   - Asana titles "<Driver> – <Issue> – <Action>" with a link back to the tool (deep link to the driver).
+@@ -12,9 +18,9 @@
+  * ---------------------------------------------------------------------
+  * v4 changes (Clifford, 12/10/2026):
+  *   - No suggested actions. Each driver gets a SEVERITY from the four scorecard categories
+- *     (9mo ranking, efficiency, reliability, awareness), using the scorecard's own red/yellow cuts:
+- *        Severity 3 = red in 2+ categories · Severity 2 = red in exactly 1 · Severity 1 = yellow in 2+ and no red
+- *        (one yellow and no red = not listed). Humans decide what to do.
++ *     (9MO ranking, efficiency, reliability, awareness, communication), using the scorecard's own red/yellow cuts:
++ *        Severity 3 = red in 2+ categories, or 1 red + 2+ yellows (v8) · Severity 2 = red in exactly 1 with 0-1 yellow, or no red and 3+ yellows (v9) · Severity 1 = no red and exactly 2 yellows
++ *        (one yellow and no red = not listed). Humans decide what to do. (v7: Communication is the fifth category.)
+  *   - Saved list edits can no longer be wiped: the list is saved as small per-row changes ("ops") merged
+  *     server-side under a lock; a full-state save (old block) is MERGED, never replaces; a new data
+  *     week no longer clears the list.
+@@ -34,7 +40,7 @@
+  *         "Driver Tool History" (weekly list membership)
+  * ===================================================================== */
+ 
+-var DT_VERSION = '2026-12-11-round4b';
++var DT_VERSION = '2026-12-13-round5';
+ var DT_TOOL_URL = 'https://ops.bigreddelivery.com/operations-center#/planning/drivers';
+ var DT_BACKFILL_SOURCE = 'backfill (S&Q for 9mo)';
+ var DT_SCORECARD_ID = '1EX9EWfViKG-AOSGJrzkrUOVlSdmRZUdR3E4gy27Wtkc';
+@@ -67,13 +73,14 @@
+   reliability: { warn: 0.25, bad: 0.50 },              // pts / week worked: yellow > 0.25, red > 0.50
+   awareness:   { warn: 1, bad: 2 },                    // 6-wk points: yellow > 1 (i.e. 2), red > 2
+   nine:        { yellowBelow: 11, redBelow: 5 },       // 9mo 6-wk score: Normal 2 = 5–10 yellow, Low < 5 red
++  comm:        { blue: 4, green: 3, yellow: 2 },       // Communication avg 1-5 (higher is better): >= green ok, >= yellow yellow, below yellow red
+   sq:          { blue: 94, green: 90, yellow: 80 },    // Safety & Quality %: standing in for a missing 9mo rating: >= green ok, >= yellow yellow, below red
+   lowRoutes:   3,     // efficiency on fewer than 3 route days in 6 weeks is too noisy to count as a category
+   recentWeeks: 2,     // "no route days in the last 2 weeks" → note "check they are still driving"
+   rescued:     0.40   // info only (shown in bold), not a category
+ };
+-var DT_CATEGORIES = ['nine', 'eff', 'rel', 'aw'];
+-var DT_CAT_LABEL = { nine: '9mo', eff: 'Efficiency', rel: 'Reliability', aw: 'Awareness' };
++var DT_CATEGORIES = ['nine', 'eff', 'rel', 'aw', 'comm'];
++var DT_CAT_LABEL = { nine: '9MO', eff: 'Efficiency', rel: 'Reliability', aw: 'Awareness', comm: 'Communication' };
+ 
+ /* ------------------------- HTTP handlers ----------------------------- */
+ function driverToolGet_(e) {
+@@ -441,10 +448,10 @@
+  *                  (Clifford: "you can always ignore those"). Set it to false to ignore only AT routes planned under atMaxPlanned minutes.
+  *   Impossible     Min Over below `floor` (-300) is excluded (routes are ~600 min; -300 means finishing 5 h inside plan+60).
+  *   Out of order   see DT_ROUTE_FIXES and the optional Route Days columns "Out Of Order" + "Last Stop Actual" + "Last Stop Planned".
+- *   Outlier cap    every remaining day is capped to +/-`cap` (150) before averaging.
++ *   Outlier cap    every remaining day is capped to +/-`cap` (300) before averaging.
+  *   Station        the station with >= stationMinShare (75%) of the driver's counted route days in the window; otherwise DII5.      */
+ var DT_EFF_RULES = {
+-  floor: -300, cap: 150,
++  floor: -300, cap: 300,
+   atPattern: /^AT\d*/i, atIgnoreAll: true, atMaxPlanned: 200,
+   stationMinShare: 0.75, stationDefault: 'DII5',
+   trendEff: 5, trendRel: 0.05, trendAw: 0, trendSq: 1
+@@ -671,7 +678,8 @@
+       nineScore: dtNum_(r[D.c['9mo Score']]),
+       reliability: A6.reliability,
+       awareness: A6.awareness,
+-      sqAvg: A6.sqAvg
++      sqAvg: A6.sqAvg,
++      comm: D.c['Communication'] !== undefined ? dtNum_(r[D.c['Communication']]) : null
+     };
+     d.sqTier = dtSqTier_(d.sqAvg, R);
+     d.adjusted = A6.adj;
+@@ -781,6 +789,7 @@
+   if (S.rel) R.reliability = { warn: S.rel[1], bad: S.rel[2] };
+   if (S.aw) R.awareness = { warn: S.aw[1], bad: S.aw[2] };
+   if (S.nine) R.nine = { yellowBelow: S.nine[1], redBelow: S.nine[2] };
++  if (S.comm && S.comm[0] !== null && S.comm[1] !== null && S.comm[2] !== null) R.comm = { blue: S.comm[0], green: S.comm[1], yellow: S.comm[2] };
+   if (S.sq && S.sq[0] !== null && S.sq[1] !== null && S.sq[2] !== null) R.sq = { blue: S.sq[0], green: S.sq[1], yellow: S.sq[2] };
+   return R;
+ }
+@@ -804,28 +813,33 @@
+     if (d.sqAvg !== null && d.sqAvg !== undefined) return d.sqAvg < R.sq.yellow ? 'red' : d.sqAvg < R.sq.green ? 'yellow' : 'ok';
+     return 'none';
+   }
++  if (cat === 'comm') {
++    if (d.comm === null || d.comm === undefined) return 'none';
++    return d.comm < R.comm.yellow ? 'red' : d.comm < R.comm.green ? 'yellow' : 'ok';
++  }
+   return 'none';
+ }
+-/* Severity (v4, Clifford 12/10): 3 = red in 2+ categories; 2 = red in exactly 1; 1 = yellow in 2+ with no red; else 0. */
++/* Severity (v4, Clifford 12/10; v7 adds Communication as the fifth category): 3 = red in 2+ categories, or exactly 1 red plus 2+ yellows (v8, 12/13); 2 = exactly 1 red with 0 or 1 yellow, or no red with 3+ yellows (v9, 12/13); 1 = no red with exactly 2 yellows; else 0. */
+ function dtSeverity(d, R) {
+   d.cats = {}; d.reds = []; d.yellows = [];
+   DT_CATEGORIES.forEach(function (c) {
+     var t = dtCatTier(c, d, R); d.cats[c] = t;
+     if (t === 'red') d.reds.push(c); else if (t === 'yellow') d.yellows.push(c);
+   });
+-  d.severity = d.reds.length >= 2 ? 3 : d.reds.length === 1 ? 2 : d.yellows.length >= 2 ? 1 : 0;
++  d.severity = d.reds.length >= 2 ? 3 : d.reds.length === 1 ? (d.yellows.length >= 2 ? 3 : 2) : d.yellows.length >= 3 ? 2 : d.yellows.length === 2 ? 1 : 0;
+   d.paceTier = d.pace === null || d.pace === undefined ? 'none' : d.pace <= R.pace.blue ? 'blue' : d.pace <= R.pace.green ? 'green' : d.pace <= R.pace.yellow ? 'yellow' : 'red';
+   d.notes = [];
+   if (d.cats.eff === 'few') d.notes.push('efficiency not counted: only ' + (d.routeDays || 0) + ' route day' + (d.routeDays === 1 ? '' : 's') + ' in 6 wk');
+   if (d.severity && d.recentDays === 0) d.notes.push('no route days in the last ' + R.recentWeeks + ' weeks: check they are still driving');
+   d.nineBasis = (d.nineScore !== null && d.nineScore !== undefined) || d.nineRating ? 'rating' : (d.sqAvg !== null && d.sqAvg !== undefined ? 'sq' : 'none');
+-  if (d.nineBasis === 'sq') d.notes.push('no 9mo rating: showing the Safety & Quality average ' + d.sqAvg.toFixed(1) + '% instead');
+-  if (d.nineBasis === 'none') d.notes.push('no 9mo rating and no Safety & Quality average this window (9mo left out)');
++  if (d.nineBasis === 'sq') d.notes.push('no 9MO rating: showing the Safety & Quality average ' + d.sqAvg.toFixed(1) + '% instead');
++  if (d.nineBasis === 'none') d.notes.push('no 9MO rating and no Safety & Quality average this window (9MO left out)');
+   var m = function (v) { return v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + Math.round(v); };
+-  var say = { nine: function () { return d.nineBasis === 'sq' ? 'S&Q ' + d.sqAvg.toFixed(1) + '% (no 9mo rating)' : '9mo ' + (d.nineRating || '') + (d.nineScore !== null && d.nineScore !== undefined ? ' (' + d.nineScore + ')' : ''); },
++  var say = { nine: function () { return d.nineBasis === 'sq' ? 'S&Q ' + d.sqAvg.toFixed(1) + '% (no 9MO rating)' : '9MO ' + (d.nineRating || '') + (d.nineScore !== null && d.nineScore !== undefined ? ' (' + d.nineScore + ')' : ''); },
+               eff: function () { return 'efficiency ' + m(d.pace); },
+               rel: function () { return 'reliability ' + (d.reliability || 0).toFixed(2) + ' pts/wk'; },
+-              aw: function () { return 'awareness ' + d.awareness + ' pts'; } };
++              aw: function () { return 'awareness ' + d.awareness + ' pts'; },
++              comm: function () { return 'communication ' + (d.comm === null || d.comm === undefined ? '—' : Number(d.comm).toFixed(2)) + ' (avg 1–5)'; } };
+   d.reasons = d.reds.map(function (c) { return 'Red: ' + say[c](); }).concat(d.yellows.map(function (c) { return 'Yellow: ' + say[c](); }));
+   d.sortKey = d.severity * 1000 + d.reds.length * 100 + d.yellows.length * 10;
+   d.suggested = d.severity ? ['Severity ' + d.severity] : [];      // compat for a page still running the pre-v4 block
+@@ -838,10 +852,10 @@
+   return [
+     'Severity: ' + (d.severity || 'not listed') + (d.reasons.length ? ' — ' + d.reasons.join('; ') : ''),
+     'Station: ' + d.station + ' · Route days (6 wk): ' + d.routeDays,
+-    'Efficiency (6 wk): ' + m2(d.pace) + ' · last 2 wk: ' + m2(d.recentPace) + ' · latest wk: ' + m2(d.latestPace),
++    'Efficiency (6 wk): ' + m2(d.pace) + ' · last week: ' + m2(d.latestPace),
+     'Rescued: ' + pct(d.rescuedPct) + ' of route days · Over block: ' + pct(d.overPaidPct) + ' of days',
+-    (d.nineBasis === 'sq' ? 'Safety & Quality avg (no 9mo rating): ' + d.sqAvg.toFixed(1) + '% (' + d.sqTier + ')' : '9mo 6-wk rating: ' + (d.nineRating || 'none')) + (d.nineScore !== null && d.nineScore !== undefined ? ' (' + d.nineScore + ')' : '') + (d.nineDriver ? ' — ' + d.nineDriver : ''),
+-    'Reliability: ' + (d.reliability || 0).toFixed(2) + ' pts/wk · Awareness: ' + d.awareness + ' pts (6 wk)' +
++    (d.nineBasis === 'sq' ? 'Safety & Quality avg (no 9MO rating): ' + d.sqAvg.toFixed(1) + '% (' + d.sqTier + ')' : '9MO 6-wk rating: ' + (d.nineRating || 'none')) + (d.nineScore !== null && d.nineScore !== undefined ? ' (' + d.nineScore + ')' : '') + (d.nineDriver ? ' — ' + d.nineDriver : ''),
++    'Reliability: ' + (d.reliability || 0).toFixed(2) + ' pts/wk · Awareness: ' + d.awareness + ' pts (6 wk) · Communication: ' + (d.comm === null || d.comm === undefined ? '—' : Number(d.comm).toFixed(2)) + ' (avg 1–5)' +
+       (d.notes.length ? '\nNote: ' + d.notes.join('; ') : '')
+   ].join('\n');
+ }
+@@ -870,7 +884,7 @@
+   // Explain the 9mo when it is red or yellow, or the driver is on the list with a Normal 3.
+   var below = d.cats && (d.cats.nine === 'red' || d.cats.nine === 'yellow');
+   if (!below && !(d.nineRating === 'Normal 3' && d.severity)) return '';
+-  if (!n) return DT_NINE_LOADED ? 'No 9mo detail rows for this driver in this window.' : '9mo detail not loaded yet (add the "9mo Detail" tab).';
++  if (!n) return DT_NINE_LOADED ? 'No 9MO detail rows for this driver in this window.' : '9MO detail not loaded yet (add the "9mo Detail" tab).';
+   function top(obj) {
+     return Object.keys(obj).filter(function (k) { return obj[k] > 0 && k !== 'Safety Def'; })
+       .sort(function (a, b) { return obj[b] - obj[a]; }).slice(0, 2);
+@@ -880,7 +894,7 @@
+   Object.keys(n.q).forEach(function (k) { qTot += n.q[k]; });
+   var fico = n.fico.length ? Math.round(n.fico.reduce(function (a, b) { return a + b; }, 0) / n.fico.length) : null;
+   var ficoBad = fico !== null && fico < 800;
+-  if (sTot === 0 && qTot === 0 && !ficoBad) return 'No defects in the 9mo detail for this window.';
++  if (sTot === 0 && qTot === 0 && !ficoBad) return 'No defects in the 9MO detail for this window.';
+   if (sTot + (ficoBad ? 2 : 0) >= qTot) {
+     var s = top(n.s).map(function (k) { return k.toLowerCase(); });
+     return 'Safety: ' + (s.length ? s.join(' and ') : 'safety defects') + (ficoBad ? ' (FICO ' + fico + ')' : '') + '.';
+@@ -1065,7 +1079,7 @@
+     Object.keys(M.agg).forEach(function (id) {
+       if (!M.agg[id].n) return;
+       var m = dtDriverMetrics_(M, ctx, id, null);
+-      var d = { pace: m.pace, routeDays: m.days, reliability: m.reliability, awareness: m.awareness, sqAvg: m.sqAvg, nineRating: '', nineScore: null, recentDays: 1 };
++      var d = { pace: m.pace === null ? null : Math.round(m.pace * 10) / 10, routeDays: m.days, reliability: m.reliability, awareness: m.awareness, sqAvg: m.sqAvg, nineRating: '', nineScore: null, recentDays: 1 };
+       dtSeverity(d, R);
+       if (!d.severity) return;
+       var inf = info[id] || { driver: '', station: '' };
+@@ -1144,6 +1158,7 @@
+     else if (/^Efficiency \(avg min over\)/i.test(k)) out.pace = { blue: dtNum_(r[1]), green: dtNum_(r[2]), yellow: dtNum_(r[3]) };
+     else if (/^Reliability \(avg pts/i.test(k)) out.rel = [dtNum_(r[1]), dtNum_(r[2]), dtNum_(r[3])];
+     else if (/^Awareness \(6-wk/i.test(k)) out.aw = [dtNum_(r[1]), dtNum_(r[2]), dtNum_(r[3])];
++    else if (/^Communication \(avg/i.test(k)) out.comm = [dtNum_(r[1]), dtNum_(r[2]), dtNum_(r[3])];
+     else if (/^Safety & Quality/i.test(k)) out.sq = [dtNum_(r[1]), dtNum_(r[2]), dtNum_(r[3])];
+     else if (/^9mo 6-week score/i.test(k)) out.nine = [dtNum_(r[1]), dtNum_(r[2]), dtNum_(r[3])];
+   });

@@ -1,0 +1,230 @@
+--- round6/DriverTool.NEXT.gs
++++ round8/DriverTool.NEXT.gs
+@@ -40,7 +40,7 @@
+  *         "Driver Tool History" (weekly list membership)
+  * ===================================================================== */
+ 
+-var DT_VERSION = '2026-12-13-round6';
++var DT_VERSION = '2026-12-13-round8';
+ var DT_TOOL_URL = 'https://ops.bigreddelivery.com/operations-center#/planning/drivers';
+ var DT_BACKFILL_SOURCE = 'backfill (S&Q for 9mo)';
+ var DT_SCORECARD_ID = '1EX9EWfViKG-AOSGJrzkrUOVlSdmRZUdR3E4gy27Wtkc';
+@@ -142,7 +142,8 @@
+   return DT_ACTION_ORDER.filter(function (a) { return list.indexOf(a) > -1; });
+ }
+ function dtRowActions_(row) { return row && row.actionsSet === true ? dtCleanActions_(row.actions) : []; }
+-var DT_ROW_FIELDS = ['owner', 'due_on', 'note', 'actions', 'actionsSet', 'manual', 'sentUrl', 'sentGid', 'error', 'driver', 'station', 'added', 'addedWindow', 'severityAtAdd'];
++var DT_ROW_FIELDS = ['owner', 'due_on', 'note', 'actions', 'actionsSet', 'manual', 'sentUrl', 'sentGid', 'error', 'driver', 'station', 'added', 'addedWindow', 'severityAtAdd', 'sentAt', 'closeWarning'];
++/* prevTasks and replacing are NOT in the list above: they are written only by the newtask / cancelnewtask ops and by the first send after a newtask. */
+ function dtApplyOps(st, ops, by, nowIso, events) {
+   st = st || {}; st.rows = st.rows || {}; st.dismissed = st.dismissed || {}; st.parked = st.parked || {};
+   (ops || []).forEach(function (o) {
+@@ -151,17 +152,52 @@
+     if (o.op === 'upsert') {
+       var row = st.rows[id] || (st.parked[id] ? st.parked[id] : { added: nowIso });
+       delete st.parked[id];
+-      Object.keys(o.fields || {}).forEach(function (k) {
++      var hadUrl = row.sentUrl, fl = o.fields || {};
++      // round 8: a sent link is never cleared and never replaced by a plain upsert. It changes only through {op:'newtask'} (which archives it
++      // in prevTasks and unlocks the row) followed by a send that sets the NEW link.
++      var urlLocked = !!row.sentUrl && Object.prototype.hasOwnProperty.call(fl, 'sentUrl') && fl.sentUrl !== row.sentUrl;
++      Object.keys(fl).forEach(function (k) {
+         if (DT_ROW_FIELDS.indexOf(k) < 0) return;
+         if (k === 'actions') {                                   // only the known action choices, in severity order; a human picked them
+-          row.actions = dtCleanActions_(o.fields.actions); row.actionsSet = true; return;
++          row.actions = dtCleanActions_(fl.actions); row.actionsSet = true; return;
+         }
+-        if (k === 'sentUrl' && row.sentUrl && !o.fields.sentUrl) return;    // a sent link is never cleared
++        if ((k === 'sentUrl' || k === 'sentGid' || k === 'sentAt') && urlLocked) return;
++        if (k === 'sentUrl' && row.sentUrl && !fl.sentUrl) return;    // a sent link is never cleared
+         if (k === 'actionsSet') return;                          // set only by an actions change above
+-        if (o.fields[k] === null) delete row[k]; else row[k] = o.fields[k];
++        if (fl[k] === null) delete row[k]; else row[k] = fl[k];
+       });
++      if (!hadUrl && row.sentUrl) {                              // the row was just sent
++        if (!fl.sentAt) row.sentAt = nowIso;
++        if (row.replacing) {                                     // the new task replaced an archived one: link them
++          (row.prevTasks || []).forEach(function (p) {
++            if (p.url === row.replacing.url || (p.gid && p.gid === row.replacing.gid)) { p.supersededBy = { url: row.sentUrl, gid: row.sentGid ? String(row.sentGid) : dtGidFromUrl_(row.sentUrl), at: nowIso }; p.closed = !row.closeWarning; }
++          });
++          delete row.replacing;
++        }
++      }
+       row.updatedAt = nowIso; if (by) row.updatedBy = by;
+       st.rows[id] = row;
++    } else if (o.op === 'newtask') {
++      // "New task" on a sent row: archive the sent task in prevTasks, unlock the row (empty owner/due/note/actions), remember what it replaces.
++      var nt = st.rows[id]; if (!nt || !nt.sentUrl) return;
++      var snap = { url: nt.sentUrl, gid: nt.sentGid ? String(nt.sentGid) : dtGidFromUrl_(nt.sentUrl), actions: dtRowActions_(nt), actionsSet: nt.actionsSet === true, owner: nt.owner || '', due_on: nt.due_on || '', note: nt.note || '', sentAt: nt.sentAt || '', archivedAt: nowIso };
++      nt.prevTasks = (nt.prevTasks || []).filter(function (p) { return p.url !== snap.url; }).concat([snap]).slice(-20);
++      nt.replacing = { gid: snap.gid, url: snap.url, at: nowIso };
++      ['sentUrl', 'sentGid', 'sentAt', 'owner', 'due_on', 'note', 'actions', 'actionsSet', 'error', 'closeWarning'].forEach(function (k) { delete nt[k]; });
++      nt.updatedAt = nowIso; if (by) nt.updatedBy = by;
++    } else if (o.op === 'cancelnewtask') {
++      // Undo/Cancel before sending: back to the locked sent state, nothing changed.
++      var cn = st.rows[id]; if (!cn || !cn.replacing || cn.sentUrl) return;
++      var pv = (cn.prevTasks || []).filter(function (p) { return p.url === cn.replacing.url; })[0];
++      if (pv) {
++        cn.sentUrl = pv.url; if (pv.gid) cn.sentGid = pv.gid; else delete cn.sentGid;
++        if (pv.sentAt) cn.sentAt = pv.sentAt; else delete cn.sentAt;
++        ['owner', 'due_on', 'note'].forEach(function (k) { if (pv[k]) cn[k] = pv[k]; else delete cn[k]; });
++        if (pv.actionsSet) { cn.actions = pv.actions; cn.actionsSet = true; } else { delete cn.actions; delete cn.actionsSet; }
++        cn.prevTasks = cn.prevTasks.filter(function (p) { return p !== pv; }); if (!cn.prevTasks.length) delete cn.prevTasks;
++      }
++      delete cn.replacing; delete cn.error; delete cn.closeWarning;
++      cn.updatedAt = nowIso; if (by) cn.updatedBy = by;
+     } else if (o.op === 'dismiss') {
+       // round 4b: Remove is the only way off the list, so sent rows can be removed too (the Asana task is not touched)
+       if (st.rows[id]) { st.parked[id] = st.rows[id]; delete st.rows[id]; }
+@@ -203,7 +239,12 @@
+   incoming = incoming || {};
+   Object.keys(incoming.rows || {}).forEach(function (id) {
+     var cur = st.rows[id] || {}, inc = incoming.rows[id] || {};
+-    Object.keys(inc).forEach(function (k) { if (!(k === 'sentUrl' && cur.sentUrl && !inc.sentUrl)) cur[k] = inc[k]; });
++    Object.keys(inc).forEach(function (k) {
++      if (k === 'prevTasks' || k === 'replacing') return;                                           // only the v8 ops write these
++      if (k === 'sentUrl' && cur.sentUrl && !inc.sentUrl) return;                                     // a sent link is never cleared
++      if ((k === 'sentUrl' || k === 'sentGid' || k === 'sentAt') && cur.sentUrl && inc.sentUrl && inc.sentUrl !== cur.sentUrl) return;   // nor replaced (only New task does that)
++      cur[k] = inc[k];
++    });
+     st.rows[id] = cur;
+   });
+   Object.keys(incoming.dismissed || {}).forEach(function (id) { st.dismissed[id] = incoming.dismissed[id]; });
+@@ -231,8 +272,15 @@
+       if (!r.owner || !(r.owner in owners)) return { driverId: r.driverId, ok: false, error: 'Pick an owner (' + Object.keys(owners).join(', ') + ').' };
+       r.action = dtTaskLabel(r);
+       r.actions = dtCleanActions_(r.actions);
+-      var key = dtTaskKey_(r);
+-      if (sent[key]) return { driverId: r.driverId, ok: true, skipped: true, url: sent[key] };
++      // New task flow: the row replaces an earlier Asana task. The key includes that task, so the same owner can get a second task (RIP, then Term).
++      var oldGid = r.replacesGid ? String(r.replacesGid) : (r.replacesUrl ? dtGidFromUrl_(r.replacesUrl) : '');
++      var replaces = !!(r.replacesGid || r.replacesUrl);
++      var key = dtTaskKey_(r) + (replaces ? '|replaces:' + (oldGid || r.replacesUrl) : '');
++      if (sent[key]) {
++        var out0 = { driverId: r.driverId, ok: true, skipped: true, url: sent[key], gid: dtGidFromUrl_(sent[key]) };
++        if (replaces) dtCloseOld_(out0, pat, oldGid, sent[key]);      // safe to repeat: completing a completed task changes nothing
++        return out0;
++      }
+       var assignee = owners[r.owner];
+       var sec = sections ? dtResolveSection_(r.owner, sectionCfg[r.owner], sections) : { gid: '', how: 'sections not read: ' + sectionErr };
+       var task = {
+@@ -252,8 +300,16 @@
+       try { j = JSON.parse(res.getContentText()); } catch (x) {}
+       if (code >= 300) return { driverId: r.driverId, ok: false, error: 'Asana ' + code + ': ' + ((j.errors && j.errors[0] && j.errors[0].message) || 'error') };
+       var url = j.data && j.data.permalink_url || '';
+-      dtLogSent_(key, r, url, body.by, sec.gid ? (sec.name || sec.gid) : 'default section');
+-      return { driverId: r.driverId, ok: true, url: url, gid: j.data && j.data.gid, section: sec.name || '', sectionHow: sec.how };
++      var out = { driverId: r.driverId, ok: true, url: url, gid: j.data && j.data.gid, section: sec.name || '', sectionHow: sec.how };
++      // The new task exists. Now (and only now) complete the old one; a failure here never undoes or hides the new task.
++      if (replaces) dtCloseOld_(out, pat, oldGid, url);
++      try {
++        dtLogSent_(key, r, url, body.by, sec.gid ? (sec.name || sec.gid) : 'default section');
++        dtTaskLogAppend_({ sentAt: new Date().toISOString(), driverId: r.driverId, driver: r.driver, station: r.station, gid: String(out.gid || dtGidFromUrl_(url)), url: url, actions: r.actions, owner: r.owner,
++          due_on: task.due_on || '', note: r.note, severity: r.severity, by: body.by, replacesGid: oldGid, oldClosed: replaces ? (out.closed ? 'yes' : 'no') : '', windowStart: r.windowStart });
++      } catch (x) { out.logError = String(x && x.message || x); }
++      sent[key] = url;
++      return out;
+     });
+     return dtJson_({ ok: true, results: results });
+   } catch (err) {
+@@ -281,6 +337,73 @@
+ /* Task label used only for the de-duplication key: "Driver review · Severity 2" (no action words; the humans' note goes in the task notes). */
+ function dtTaskLabel(r) { var s = Number(r.severity) || 0; return 'Driver review' + (s ? ' · Severity ' + s : ''); }
+ 
++/* ------------------------ round 8: New task ------------------------ */
++function dtGidFromUrl_(url) { var m = String(url || '').match(/(\d{10,})(?:\/f)?\/?$/); return m ? m[1] : ''; }
++/* Marks the previous Asana task complete (PUT /tasks/{gid} {data:{completed:true}}, the same Bearer token that creates tasks) and leaves a
++ * "Superseded by" comment first. Never throws; sets out.closed / out.closeError / out.commented / out.replacedGid. Nothing is deleted or edited. */
++function dtCloseOld_(out, pat, oldGid, newUrl) {
++  out.replacedGid = oldGid || ''; out.closed = false; out.commented = false;
++  if (!/^\d{6,}$/.test(String(oldGid || ''))) { out.closeError = 'The earlier task id is unknown'; return out; }
++  if (String(oldGid) === String(out.gid || '')) { out.closeError = 'Same task'; return out; }
++  try {
++    var c = UrlFetchApp.fetch('https://app.asana.com/api/1.0/tasks/' + oldGid + '/stories', {
++      method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + pat },
++      payload: JSON.stringify({ data: { text: 'Superseded by a new task: ' + newUrl } })
++    });
++    out.commented = c.getResponseCode() < 300;
++  } catch (x) { /* the comment is optional */ }
++  try {
++    var p = UrlFetchApp.fetch('https://app.asana.com/api/1.0/tasks/' + oldGid, {
++      method: 'put', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + pat },
++      payload: JSON.stringify({ data: { completed: true } })
++    });
++    var pc = p.getResponseCode();
++    if (pc < 300) out.closed = true;
++    else { var pj = {}; try { pj = JSON.parse(p.getContentText()); } catch (y) {} out.closeError = 'Asana ' + pc + ': ' + ((pj.errors && pj.errors[0] && pj.errors[0].message) || 'error'); }
++  } catch (x) { out.closeError = String(x && x.message || x); }
++  return out;
++}
++
++/* Per-driver task log: one row per Asana task this tool created, kept in its own tab so it survives Remove, close and re-add (the saved
++ * list only holds the CURRENT row). Append-only. "Replaces GID" links a task to the one it superseded; the reader derives "replaced by". */
++var DT_TASKS_TAB = 'Driver Tool Tasks';
++var DT_TASKS_HEADER = ['Sent at', 'Driver ID', 'Driver', 'Station', 'Task GID', 'Task URL', 'Actions', 'Owner', 'Due', 'Note', 'Severity', 'Sent by', 'Replaces GID', 'Old task completed', 'Window start'];
++var DT_LOG_HEADER = ['When', 'Key', 'Driver ID', 'Station', 'Action', 'Owner', 'Asana URL', 'By', 'Section', 'Window start'];
++function dtTaskLogRow_(e) {
++  return [e.sentAt || '', e.driverId || '', e.driver || '', e.station || '', String(e.gid || ''), e.url || '', dtCleanActions_(e.actions).join(' + '), e.owner || '', e.due_on || '',
++    String(e.note || '').slice(0, 300), Number(e.severity) || 0, e.by || '', e.replacesGid || '', e.oldClosed || '', e.windowStart || ''];
++}
++function dtTaskLogAppend_(e) { dtSheet_(DT_TASKS_TAB, DT_TASKS_HEADER).appendRow(dtTaskLogRow_(e)); }
++function dtTsIso_(v) { return v instanceof Date ? v.toISOString() : String(v || ''); }
++function dtDayStr_(v) { return v instanceof Date ? dtDetroitDay_(v) : String(v || '').slice(0, 10); }
++/* Pure: task-log rows (+ the older Driver Tool Log rows) → { driverId: [task, …] } newest first. A task is {gid,url,sentAt,actions,owner,due_on,note,
++ * severity,by,replacesGid,oldClosed,windowStart,replacedByGid,replacedByUrl,replacedAt,legacy}. Sends from before round 8 exist only in the older
++ * log (no actions or due date: the page fills those from the live Asana task). */
++function dtTasksByDriver(taskRows, sentLogRows) {
++  var list = [], seen = {};
++  (taskRows || []).forEach(function (r) {
++    if (!r || !r[1] || !r[5]) return;
++    var gid = String(r[4] || dtGidFromUrl_(r[5]));
++    list.push({ sentAt: dtTsIso_(r[0]), driverId: String(r[1]), driver: String(r[2] || ''), station: String(r[3] || ''), gid: gid, url: String(r[5]), actions: dtCleanActions_(String(r[6] || '').split(/\s*\+\s*/)),
++      owner: String(r[7] || ''), due_on: dtDayStr_(r[8]), note: String(r[9] || ''), severity: Number(r[10]) || 0, by: String(r[11] || ''), replacesGid: String(r[12] || ''), oldClosed: String(r[13] || ''), windowStart: dtDayStr_(r[14]) });
++    seen[gid] = true;
++  });
++  (sentLogRows || []).forEach(function (r) {
++    if (!r || !r[2] || !r[6]) return;
++    var gid = dtGidFromUrl_(r[6]); if (gid && seen[gid]) return;
++    if (gid) seen[gid] = true;
++    list.push({ sentAt: dtTsIso_(r[0]), driverId: String(r[2]), driver: '', station: String(r[3] || ''), gid: gid, url: String(r[6]), actions: [], owner: String(r[5] || ''), due_on: '', note: '', severity: 0, by: String(r[7] || ''),
++      replacesGid: '', oldClosed: '', windowStart: dtDayStr_(r[9]), legacy: true, label: String(r[4] || '') });
++  });
++  var byGid = {}; list.forEach(function (t) { if (t.gid) byGid[t.gid] = t; });
++  list.forEach(function (t) { var o = t.replacesGid && byGid[t.replacesGid]; if (o && !o.replacedByGid) { o.replacedByGid = t.gid; o.replacedByUrl = t.url; o.replacedAt = t.sentAt; } });
++  var out = {};
++  list.sort(function (a, b) { if (a.sentAt !== b.sentAt) return a.sentAt < b.sentAt ? 1 : -1; var ga = String(a.gid), gb = String(b.gid); return ga.length !== gb.length ? gb.length - ga.length : ga < gb ? 1 : ga > gb ? -1 : 0; });   // same instant: the higher (newer) Asana id first
++  list.forEach(function (t) { (out[t.driverId] = out[t.driverId] || []).push(t); });
++  return out;
++}
++function dtAttachTasks(data, taskRows, sentLogRows) { data.taskLog = dtTasksByDriver(taskRows, sentLogRows); return data; }
++
+ /* GET action=driversAsanaTasks — READ-ONLY. Tasks in the Cliff Assigned Tasks project: open ones plus those completed in the
+  * last 30 days. Returns { project, tasks:[{gid,name,assignee,section,due_on,completed,completed_at,url}], byAssignee:{name:[gid]},
+  * byDriver:{driverId:[gid]} }. A task is linked to a driver when its title or notes contain the driver's full name
+@@ -438,6 +561,10 @@
+     dtAttachHistory(data, hist);
+     data.historyAvailable = true;
+   } catch (x) { data.historyAvailable = false; data.historyError = String(x && x.message || x); }
++  // Per-driver task log (every Asana task this tool created, with actions / owner / due date), kept across Remove and re-add.
++  try {
++    dtAttachTasks(data, dtSheet_(DT_TASKS_TAB, DT_TASKS_HEADER).getDataRange().getValues().slice(1), dtSheet_('Driver Tool Log', DT_LOG_HEADER).getDataRange().getValues().slice(1));
++  } catch (x) { data.taskLog = {}; data.taskLogError = String(x && x.message || x); }
+   return data;
+ }
+ 
+@@ -1125,7 +1252,7 @@
+ }
+ function dtTaskKey_(r) { return [r.driverId, r.action, r.owner, r.windowStart || ''].join('|'); }
+ function dtSentKeys_() {
+-  var sh = dtSheet_('Driver Tool Log', ['When', 'Key', 'Driver ID', 'Station', 'Action', 'Owner', 'Asana URL', 'By', 'Section', 'Window start']);
++  var sh = dtSheet_('Driver Tool Log', DT_LOG_HEADER);
+   var out = {};
+   sh.getDataRange().getValues().slice(1).forEach(function (r) { out[r[1]] = r[6]; });
+   return out;
+@@ -1182,4 +1309,5 @@
+   dtBuildCtx_: dtBuildCtx_, dtMetrics_: dtMetrics_, dtDriverMetrics_: dtDriverMetrics_, dtAssignStation_: dtAssignStation_, dtTrendDir_: dtTrendDir_,
+   dtResolveName_: dtResolveName_, dtPeople_: dtPeople_, dtNameTokens_: dtNameTokens_, dtTimeMin_: dtTimeMin_, dtSqTier_: dtSqTier_,
+   dtAsanaTitle: dtAsanaTitle, dtAsanaNotes: dtAsanaNotes, dtCleanActions_: dtCleanActions_, dtRowActions_: dtRowActions_, dtAsanaPrivate_: dtAsanaPrivate_, DT_ACTIONS: DT_ACTIONS, DT_ACTION_ORDER: DT_ACTION_ORDER, dtHistoryEventRow_: dtHistoryEventRow_, dtHistoryKeepNonBackfill_: dtHistoryKeepNonBackfill_,
+-  dtWeekSunday_: dtWeekSunday_, dtDetroitDay_: dtDetroitDay_, DT_TOOL_URL: DT_TOOL_URL, DT_BACKFILL_SOURCE: DT_BACKFILL_SOURCE };
++  dtWeekSunday_: dtWeekSunday_, dtGidFromUrl_: dtGidFromUrl_, dtTasksByDriver: dtTasksByDriver, dtAttachTasks: dtAttachTasks, dtTaskLogRow_: dtTaskLogRow_, dtCloseOld_: dtCloseOld_, DT_TASKS_HEADER: DT_TASKS_HEADER, DT_TASKS_TAB: DT_TASKS_TAB,
++  driverToolStatePost_: driverToolStatePost_, driverToolCompute_: driverToolCompute_, dtDetroitDay_: dtDetroitDay_, DT_TOOL_URL: DT_TOOL_URL, DT_BACKFILL_SOURCE: DT_BACKFILL_SOURCE };

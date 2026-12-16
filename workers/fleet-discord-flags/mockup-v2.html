@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vehicle Flags v2 mockup</title>
+<style>
+    body:has(#vf-root[data-vf-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#vf-root[data-vf-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#vf-root[data-vf-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) .sqs-block-code { padding: 0 !important; }
+
+    .vf-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .vf-root[data-vf-view="off"], .vf-root[data-vf-view="launch"] .vf-app { display: none !important; }
+    .vf-root[data-vf-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .vf-root *, .vf-root *::before, .vf-root *::after { box-sizing: border-box; margin: 0; }
+    .vf-root [hidden] { display: none !important; }
+    .vf-root a { color: var(--red); }
+    /* tile (fallback grid only; on the live Fleet page the tile uses the existing block's .bd-tile look) */
+    .vf-launch { padding: 0 32px 28px; }
+    .vf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .vf-grid .vf-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .vf-grid .vf-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .vf-grid .vf-tile .bd-icon svg { width: 34px; height: 34px; }
+    .vf-grid .vf-tile .bd-name { font-size: 20px; font-weight: 700; } .vf-grid .vf-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .vf-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+
+    .vf-body { padding: 28px 32px; max-width: 1180px; }
+    .vf-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .vf-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .vf-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .vf-h { font-size: 22px; font-weight: 800; }
+    .vf-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .vf-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .vf-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .vf-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .vf-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .vf-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .vf-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .vf-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .vf-status.bad { color: var(--bad); font-weight: 700; }
+    .vf-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .vf-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .vf-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+    .vf-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .vf-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    .vf-filters2 { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+    .vf-filters2 label { display: inline-flex; align-items: center; gap: 6px; }
+    .vf-filters2 select, .vf-filters2 input { font: inherit; font-size: 13px; color: var(--ink); padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+    .vf-filters2 input[type=search] { width: 220px; }
+    .vf-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .vf-item.s-New { border-left-color: var(--red); } .vf-item.s-Review { border-left-color: #D97706; }
+    .vf-item.s-Resolved { border-left-color: var(--good); } .vf-item.s-Dismissed { border-left-color: #9CA3AF; }
+    .vf-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .vf-item .what { font-size: 17px; font-weight: 800; }
+    .vf-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .vf-pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .vf-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .vf-pill.green { background: var(--good-bg); color: var(--good); } .vf-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .vf-pill.amber { background: var(--warn-bg); color: var(--warn); }
+    .vf-pill.ground { background: var(--bad); color: #fff; }
+    .vf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .vf-grid2 .k { font-size: 12px; color: var(--muted); }
+    .vf-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .vf-msg.fnote { background: var(--blue-bg); }
+    .vf-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .vf-photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .vf-ph { width: 110px; height: 74px; border-radius: 8px; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, #E5E7EB, #E5E7EB 8px, #F3F4F6 8px, #F3F4F6 16px);
+      display: flex; align-items: flex-end; font-size: 11px; color: #6B7280; padding: 4px 6px; overflow: hidden; position: relative; cursor: pointer; text-decoration: none !important; }
+    .vf-ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .vf-ph.file { width: auto; min-width: 110px; align-items: center; color: var(--red); font-weight: 700; cursor: pointer; }
+    .vf-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .vf-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .vf-rev select, .vf-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .vf-rev input.bad { border-color: var(--bad); }
+    .vf-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .vf-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .vf-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .vf-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .vf-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; color: #fff; }
+    .vf-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+    @media (max-width: 760px) { .vf-rev { grid-template-columns: 1fr 1fr; } .vf-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .vf-body { padding: 16px; } .vf-launch { padding: 0 16px 16px; }
+      .vf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .vf-grid .vf-tile { padding: 14px; border-radius: 12px; } .vf-grid .vf-tile .bd-icon { width: 44px; height: 44px; } .vf-grid .vf-tile .bd-name { font-size: 16px; }
+      .vf-item { padding: 14px; } .vf-item .what { font-size: 15px; }
+      .vf-filters2 input[type=search] { width: 100%; }
+    }
+
+    /* ===== 12/11 redesign: match the HR Discord Flags cards, Squarespace-safe controls =====
+       Squarespace / the site theme can restyle bare <button>, <select> and <input> elements. Every control below is
+       pinned with #vf-root + !important so it always has a solid fill and readable text. */
+    #vf-root.vf-root { color: #1A1A1A !important; font-size: 15px !important; }
+    #vf-root .vf-h, #vf-root .vf-item .what { color: #1A1A1A !important; }
+    #vf-root .vf-lede { color: #4B5563 !important; }
+    #vf-root button.vf-btn, #vf-root .vf-btn {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; font-weight: 700 !important; font-size: 14px !important; line-height: 1.3 !important;
+      text-transform: none !important; letter-spacing: normal !important; text-decoration: none !important;
+      border: 1px solid #9CA3AF !important; background: #FFFFFF !important; background-color: #FFFFFF !important; color: #1A1A1A !important;
+      border-radius: 8px !important; padding: 8px 16px !important; cursor: pointer; display: inline-block !important; box-shadow: none !important;
+      min-width: 0 !important; height: auto !important; opacity: 1;
+    }
+    #vf-root button.vf-btn.sm { padding: 5px 12px !important; font-size: 13px !important; }
+    #vf-root button.vf-btn:hover { background: #F3F4F6 !important; background-color: #F3F4F6 !important; border-color: #6B7280 !important; }
+    #vf-root button.vf-btn.approve, #vf-root button.vf-btn.red { color: #FFFFFF !important; }
+    #vf-root button.vf-btn.approve { background: #15803D !important; background-color: #15803D !important; border-color: #15803D !important; }
+    #vf-root button.vf-btn.approve:hover { background: #166534 !important; background-color: #166534 !important; border-color: #166534 !important; }
+    #vf-root button.vf-btn.red { background: #C8102E !important; background-color: #C8102E !important; border-color: #C8102E !important; }
+    #vf-root button.vf-btn[disabled] { opacity: .55 !important; cursor: not-allowed; }
+    #vf-root button.vf-btn:focus-visible, #vf-root .vf-filters button:focus-visible { outline: 3px solid #93C5FD !important; outline-offset: 2px; }
+    #vf-root .vf-filters button {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; font-weight: 700 !important; font-size: 14px !important; line-height: 1.3 !important; text-transform: none !important; letter-spacing: normal !important;
+      border: 1px solid #9CA3AF !important; background: #FFFFFF !important; background-color: #FFFFFF !important; color: #1A1A1A !important;
+      border-radius: 999px !important; padding: 6px 14px !important; cursor: pointer; box-shadow: none !important;
+    }
+    #vf-root .vf-filters button:hover { background: #F3F4F6 !important; background-color: #F3F4F6 !important; }
+    #vf-root .vf-filters button[aria-pressed="true"] { background: #C8102E !important; background-color: #C8102E !important; border-color: #C8102E !important; color: #FFFFFF !important; }
+    #vf-root .vf-own button { -webkit-appearance: none !important; appearance: none !important; color: #1A1A1A !important; background: transparent !important; }
+    #vf-root .vf-own button[aria-pressed="true"] { background: #C8102E !important; color: #FFFFFF !important; }
+    #vf-root select, #vf-root input[type=text], #vf-root input[type=search] {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; color: #1A1A1A !important; background-color: #FFFFFF !important;
+      border: 1px solid #9CA3AF !important; border-radius: 8px !important; box-shadow: none !important;
+    }
+    #vf-root select {
+      background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%231A1A1A' stroke-width='2'/%3E%3C/svg%3E") !important;
+      background-repeat: no-repeat !important; background-position: right 10px center !important; padding-right: 30px !important;
+    }
+    #vf-root input::placeholder { color: #6B7280 !important; opacity: 1 !important; }
+    #vf-root a { color: #C8102E !important; }
+
+    /* card details */
+    #vf-root .vf-item { padding: 18px 20px; }
+    #vf-root .vf-item .what { font-size: 18px; }
+    #vf-root .vf-item .meta { font-size: 13px; color: #4B5563 !important; }
+    #vf-root .vf-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 20px; margin-top: 12px; padding: 12px 14px; background: #F9FAFB !important; border: 1px solid #E5E7EB; border-radius: 10px; }
+    #vf-root .vf-facts .f { min-width: 0; }
+    #vf-root .vf-facts .k { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 1px; }
+    #vf-root .vf-facts .v { display: block; font-size: 14.5px; font-weight: 600; color: #1A1A1A !important; overflow-wrap: anywhere; }
+    #vf-root .vf-facts .v.none { font-weight: 400; color: #6B7280 !important; font-style: italic; }
+    #vf-root .vf-msg { font-size: 15px !important; color: #1A1A1A !important; background: #F3F4F6 !important; border: 1px solid #E5E7EB; padding: 10px 14px; margin: 10px 0 0; }
+    #vf-root .vf-msg.fnote { background: #DBEAFE !important; border-color: #BFDBFE; }
+    #vf-root .vf-msg .k, #vf-root .vf-photos-wrap .k { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 3px; }
+    #vf-root .vf-msg .none { color: #6B7280 !important; font-style: italic; }
+    #vf-root .vf-photos-wrap { margin-top: 10px; }
+    #vf-root .vf-links { margin-top: 10px; font-size: 14px; font-weight: 600; }
+    #vf-root .vf-rev { border-top: 1px solid #E5E7EB; padding-top: 12px; margin-top: 12px; }
+    #vf-root .vf-rev label { font-size: 12px !important; font-weight: 700; color: #374151 !important; }
+    #vf-root .vf-rev select, #vf-root .vf-rev input { font-size: 14px !important; padding: 7px 10px !important; }
+    #vf-root .vf-rev button.vf-btn { padding: 8px 22px !important; }
+    @media (max-width: 900px) { #vf-root .vf-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { #vf-root .vf-facts { grid-template-columns: 1fr; } }
+  
+    /* ===== v2 mockup additions (12/12): statuses, ETAs, overdue, notes history ===== */
+    html, body { margin: 0; background: #F7F7F8; }
+    .m2-banner { background: #1A1A1A; color: #fff; font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 8px 32px; }
+    .m2-banner b { color: #FCD34D; }
+    #vf-root .vf-filters button.od-chip { border-color: #B91C1C !important; color: #B91C1C !important; }
+    #vf-root .vf-filters button.od-chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #B91C1C; margin-right: 6px; vertical-align: 1px; }
+
+    #vf-root .vf-item.overdue { border-left-color: #B91C1C !important; border-left-width: 6px; border-color: #FCA5A5; background: #FFFBFB !important; }
+    #vf-root .vf-item.s-Progress { border-left-color: #1D4ED8; }
+    #vf-root .vf-item.s-Review { border-left-color: #D97706; }
+    #vf-root .vf-item.overdue { border-left-color: #B91C1C !important; }
+    #vf-root .vf-pill.overdue { background: #B91C1C !important; color: #fff !important; }
+    #vf-root .vf-pill.prog { background: #DBEAFE !important; color: #1E40AF !important; }
+    #vf-root .vf-pill.ontime { background: #DCFCE7 !important; color: #166534 !important; }
+    #vf-root .vf-pill.need { background: #FEF3C7 !important; color: #92400E !important; border: 1px dashed #D97706; }
+
+    #vf-root .vf-facts .v.eta-bad { color: #B91C1C !important; font-weight: 800; background: #FEE2E2; display: inline-block; padding: 1px 8px; border-radius: 6px; }
+    #vf-root .vf-facts .v.eta-ok { color: #166534 !important; }
+    #vf-root .vf-facts .v.eta-need { color: #92400E !important; font-style: italic; font-weight: 700; }
+
+    #vf-root .vf-hist { margin-top: 12px; border: 1px solid #E5E7EB; border-radius: 10px; background: #fff; padding: 10px 14px 6px; }
+    #vf-root .vf-hist .hk { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 6px; }
+    #vf-root .vf-hist .lock { font-size: 11.5px; font-weight: 600; text-transform: none; letter-spacing: 0; color: #6B7280 !important; }
+    #vf-root .vf-hist ol { list-style: none; margin: 0; padding: 0; }
+    #vf-root .vf-hist li { display: grid; grid-template-columns: 190px 1fr; gap: 4px 14px; padding: 8px 0; border-top: 1px solid #F3F4F6; }
+    #vf-root .vf-hist li:first-child { border-top: 0; }
+    #vf-root .vf-hist .who { font-size: 14px; font-weight: 700; color: #1A1A1A !important; }
+    #vf-root .vf-hist .when { display: block; font-size: 12.5px; font-weight: 500; color: #6B7280 !important; }
+    #vf-root .vf-hist .txt { font-size: 14.5px; color: #1A1A1A !important; }
+    #vf-root .vf-hist .tag { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin: 0 6px 3px 0; background: #F3F4F6; color: #374151; }
+    #vf-root .vf-hist .tag.blue { background: #DBEAFE; color: #1E40AF; }
+    #vf-root .vf-hist .tag.amber { background: #FEF3C7; color: #92400E; }
+    #vf-root .vf-hist .empty { font-size: 14px; font-style: italic; color: #6B7280 !important; padding: 4px 0 8px; }
+    @media (max-width: 600px) { #vf-root .vf-hist li { grid-template-columns: 1fr; } }
+
+    #vf-root .vf-rev.v2 { display: grid; grid-template-columns: minmax(140px, 170px) minmax(150px, 180px) minmax(150px, 190px) 1fr auto; gap: 8px 10px; align-items: end; }
+    #vf-root .vf-rev .req { color: #B91C1C; font-weight: 800; }
+    #vf-root .vf-rev input[type=date] { width: 100%; margin-top: 3px; font: inherit !important; font-size: 14px !important; padding: 6px 10px !important; border: 1px solid #9CA3AF !important; border-radius: 8px !important; background: #fff !important; color: #1A1A1A !important; }
+    #vf-root .vf-rev input[type=date].need { border: 2px solid #D97706 !important; background: #FFFBEB !important; }
+    #vf-root .vf-rev .hint { grid-column: 1 / -1; font-size: 12.5px; color: #6B7280 !important; margin-top: -2px; }
+    #vf-root .vf-rev .hint.warn { color: #92400E !important; font-weight: 600; }
+    #vf-root .vf-rev button.vf-btn { white-space: nowrap; }
+</style></head>
+<body>
+<div class="m2-banner"><b>MOCKUP</b> · Vehicle Flags v2 example (statuses, ETAs, overdue, permanent notes history) · sample data · today = Sat 12/12/2026 · not live</div>
+<div id="vf-root" class="vf-root" data-vf-view="app"><div class="vf-app"><div class="vf-body">
+  <div class="vf-crumbs"><a href="#">Home</a> › <a href="#">Fleet</a> › Vehicle Flags</div>
+  <div class="vf-titlerow"><h2 class="vf-h">Vehicle Flags · DII4 + DII5</h2><div class="vf-row"><button class="vf-btn sm" type="button">Refresh</button></div></div>
+  <p class="vf-lede">Vehicle issues teammates flagged with <b>Apps → Flag Vehicle Issue</b> in Discord (DMs, group DMs and channels). New flags start in <b>In Review</b>. Every update to In Review or In Progress needs an ETA date, and every note is kept in the permanent notes history. Nothing is posted back to Discord.</p>
+  <div class="vf-filters">
+    <button type="button" aria-pressed="true">Open (4)</button>
+    <button type="button" class="od-chip" aria-pressed="false"><span class="dot"></span>Overdue (2)</button>
+    <button type="button" aria-pressed="false">In Review (2)</button>
+    <button type="button" aria-pressed="false">In Progress (2)</button>
+    <button type="button" aria-pressed="false">Resolved (0)</button>
+    <button type="button" aria-pressed="false">Dismissed (0)</button>
+    <button type="button" aria-pressed="false">All (4)</button>
+  </div>
+  <div class="vf-filters2">
+    <label>Issue type <select><option>All</option></select></label>
+    <label>Groundable? <select><option>All</option></select></label>
+    <label>Vehicle <input type="search" placeholder="Search van / plate / VIN"></label>
+    <label>Stations <select><option>Both stations</option></select></label>
+    <span>Overdue flags sort to the top, then groundable flags</span></div>
+  <div class="vf-status"></div>
+  <div class="vf-item overdue s-Progress">
+      <div class="top"><div><div class="what">Brakes · Van 204</div><div class="meta">VFLAG-261210-B7Q2 · flagged 12/10/2026 5:58 AM ET · #dispatch · DII5</div></div><div class="vf-pills"><span class="vf-pill ground">⛔ Groundable</span><span class="vf-pill overdue">⏰ Overdue · 2d past Fix ETA</span><span class="vf-pill prog">In Progress</span></div></div>
+      <div class="vf-facts"><div class="f"><span class="k">Issue type</span><span class="v ">Brakes</span></div><div class="f"><span class="k">Vehicle</span><span class="v ">Van 204</span></div><div class="f"><span class="k">Station</span><span class="v ">DII5</span></div><div class="f"><span class="k">Groundable for this reason?</span><span class="v "><span class="vf-pill ground">⛔ Yes, groundable</span></span></div><div class="f"><span class="k">Flagged by</span><span class="v ">Alex Testdispatcher (@alexd, id 1)</span></div><div class="f"><span class="k">Message author</span><span class="v ">Sam Testdriver (@samtd, id 2)</span></div><div class="f"><span class="k">Channel</span><span class="v ">#dispatch</span></div><div class="f"><span class="k">Status</span><span class="v "><span class="vf-pill prog">In Progress</span></span></div><div class="f"><span class="k">Flagged at</span><span class="v ">12/10/2026 5:58 AM ET</span></div><div class="f"><span class="k">Flag ID</span><span class="v ">VFLAG-261210-B7Q2</span></div><div class="f"><span class="k">Fix ETA</span><span class="v eta-bad">12/10/2026 · 2 days overdue</span></div><div class="f"><span class="k">Last updated</span><span class="v ">Morgan Shop · 12/11/2026 4:05 PM ET</span></div></div>
+      <div class="vf-msg"><span class="k">Message</span>Brake pedal goes almost to the floor on the first stop.</div>
+      <div class="vf-msg fnote"><span class="k">Flagger’s note</span>Needs to be grounded today, route can swap to a spare.</div>
+      <div class="vf-links"><a href="#">Open message in Discord ↗</a></div>
+      <div class="vf-hist"><div class="hk"><span>Notes history (3)</span><span class="lock">🔒 Permanent record · notes can't be edited or deleted</span></div><ol><li><div class="who">Casey Fleetlead<span class="when">12/10/2026 8:15 AM ET</span></div><div class="txt"><div><span class="tag amber">Status → In Review</span><span class="tag ">Review by 12/10/2026</span></div>Reviewed the photos and message. Taking Van 204 off the road today and booking the shop.</div></li><li><div class="who">Morgan Shop<span class="when">12/10/2026 11:40 AM ET</span></div><div class="txt"><div><span class="tag blue">Status → In Progress</span><span class="tag ">Fix ETA 12/10/2026</span></div>At the shop. Rear pads and rotors are worn; parts ordered.</div></li><li><div class="who">Morgan Shop<span class="when">12/11/2026 4:05 PM ET</span></div><div class="txt"><div><span class="tag ">Note only</span><span class="tag ">Fix ETA 12/10/2026</span></div>Parts delayed by the supplier. Van stays grounded until the repair is done.</div></li></ol></div><div class="vf-rev v2"><label>Status<select><option>In Review</option><option selected>In Progress</option><option>Resolved</option><option>Dismissed</option></select></label><label>Fix ETA <span class="req">*</span><input type="date" class="" value="2026-12-10" required></label><label>Your name <span class="req">*</span><input type="text" value="Morgan Shop" placeholder="Who is updating"></label><label class="note">Add a note<input type="text" placeholder="Adds to the notes history"></label><button class="vf-btn approve" type="button">Save update</button><div class="hint">This flag is overdue. Update the Fix ETA when saving a new date, or set Resolved / Dismissed when it is done.</div></div></div><div class="vf-item overdue s-Review">
+      <div class="top"><div><div class="what">Tires or wheels · Van 101</div><div class="meta">VFLAG-261210-K3F9 · flagged 12/10/2026 6:44 AM ET · #dispatch · DII5</div></div><div class="vf-pills"><span class="vf-pill amber">Groundable? Not sure</span><span class="vf-pill overdue">⏰ Overdue · 1d past Review by</span><span class="vf-pill amber">In Review</span></div></div>
+      <div class="vf-facts"><div class="f"><span class="k">Issue type</span><span class="v ">Tires or wheels</span></div><div class="f"><span class="k">Vehicle</span><span class="v ">Van 101</span></div><div class="f"><span class="k">Station</span><span class="v ">DII5</span></div><div class="f"><span class="k">Groundable for this reason?</span><span class="v "><span class="vf-pill amber">Not sure</span></span></div><div class="f"><span class="k">Flagged by</span><span class="v ">Alex Testdispatcher (@alexd, id 1)</span></div><div class="f"><span class="k">Message author</span><span class="v ">Sam Testdriver (@samtd, id 2)</span></div><div class="f"><span class="k">Channel</span><span class="v ">#dispatch</span></div><div class="f"><span class="k">Status</span><span class="v "><span class="vf-pill amber">In Review</span></span></div><div class="f"><span class="k">Flagged at</span><span class="v ">12/10/2026 6:44 AM ET</span></div><div class="f"><span class="k">Flag ID</span><span class="v ">VFLAG-261210-K3F9</span></div><div class="f"><span class="k">Review by</span><span class="v eta-bad">12/11/2026 · 1 day overdue</span></div><div class="f"><span class="k">Last updated</span><span class="v ">Casey Fleetlead · 12/10/2026 7:30 AM ET</span></div></div>
+      <div class="vf-msg"><span class="k">Message</span>Front left tire looks low and the TPMS light is on.</div>
+      <div class="vf-msg fnote"><span class="k">Flagger’s note</span>Front left low, TPMS light on since yesterday.</div>
+      <div class="vf-links"><a href="#">Open message in Discord ↗</a></div>
+      <div class="vf-hist"><div class="hk"><span>Notes history (1)</span><span class="lock">🔒 Permanent record · notes can't be edited or deleted</span></div><ol><li><div class="who">Casey Fleetlead<span class="when">12/10/2026 7:30 AM ET</span></div><div class="txt"><div><span class="tag amber">Status → In Review</span><span class="tag ">Review by 12/11/2026</span></div>Will inspect the front left tire and TPMS before tomorrow’s routes.</div></li></ol></div><div class="vf-rev v2"><label>Status<select><option selected>In Review</option><option>In Progress</option><option>Resolved</option><option>Dismissed</option></select></label><label>Review by <span class="req">*</span><input type="date" class="" value="2026-12-11" required></label><label>Your name <span class="req">*</span><input type="text" value="Casey Fleetlead" placeholder="Who is updating"></label><label class="note">Add a note<input type="text" placeholder="Adds to the notes history"></label><button class="vf-btn approve" type="button">Save update</button><div class="hint">The Review by date has passed. Review it now, move it to In Progress with a Fix ETA, or close it.</div></div></div><div class="vf-item s-Progress">
+      <div class="top"><div><div class="what">Warning light · Van 318</div><div class="meta">VFLAG-261209-M4D8 · flagged 12/9/2026 3:20 PM ET · Group DM · DII4</div></div><div class="vf-pills"><span class="vf-pill ontime">✓ On track · Fix ETA 12/15</span><span class="vf-pill prog">In Progress</span></div></div>
+      <div class="vf-facts"><div class="f"><span class="k">Issue type</span><span class="v ">Warning light</span></div><div class="f"><span class="k">Vehicle</span><span class="v ">Van 318</span></div><div class="f"><span class="k">Station</span><span class="v ">DII4</span></div><div class="f"><span class="k">Groundable for this reason?</span><span class="v "><span class="vf-pill">No</span></span></div><div class="f"><span class="k">Flagged by</span><span class="v ">Alex Testdispatcher (@alexd, id 1)</span></div><div class="f"><span class="k">Message author</span><span class="v ">Sam Testdriver (@samtd, id 2)</span></div><div class="f"><span class="k">Channel</span><span class="v ">Group DM</span></div><div class="f"><span class="k">Status</span><span class="v "><span class="vf-pill prog">In Progress</span></span></div><div class="f"><span class="k">Flagged at</span><span class="v ">12/9/2026 3:20 PM ET</span></div><div class="f"><span class="k">Flag ID</span><span class="v ">VFLAG-261209-M4D8</span></div><div class="f"><span class="k">Fix ETA</span><span class="v eta-ok">12/15/2026 · 3 days left</span></div><div class="f"><span class="k">Last updated</span><span class="v ">Jordan Tech · 12/11/2026 2:25 PM ET</span></div></div>
+      <div class="vf-msg"><span class="k">Message</span>Check engine light came on halfway through the route.</div>
+      <div class="vf-msg fnote"><span class="k">Flagger’s note</span><span class="none">No note added</span></div>
+      <div class="vf-links"><a href="#">Open message in Discord ↗</a></div>
+      <div class="vf-hist"><div class="hk"><span>Notes history (2)</span><span class="lock">🔒 Permanent record · notes can't be edited or deleted</span></div><ol><li><div class="who">Casey Fleetlead<span class="when">12/10/2026 9:10 AM ET</span></div><div class="txt"><div><span class="tag amber">Status → In Review</span><span class="tag ">Review by 12/10/2026</span></div>Scanned codes: P0420 catalytic converter. Safe to run; booking the dealer.</div></li><li><div class="who">Jordan Tech<span class="when">12/11/2026 2:25 PM ET</span></div><div class="txt"><div><span class="tag blue">Status → In Progress</span><span class="tag ">Fix ETA 12/15/2026</span></div>Dealer appointment booked for Tuesday 12/15.</div></li></ol></div><div class="vf-rev v2"><label>Status<select><option>In Review</option><option selected>In Progress</option><option>Resolved</option><option>Dismissed</option></select></label><label>Fix ETA <span class="req">*</span><input type="date" class="" value="2026-12-15" required></label><label>Your name <span class="req">*</span><input type="text" value="Jordan Tech" placeholder="Who is updating"></label><label class="note">Add a note<input type="text" placeholder="Adds to the notes history"></label><button class="vf-btn approve" type="button">Save update</button><div class="hint">A Fix ETA is required while the flag is In Progress.</div></div></div><div class="vf-item s-Review">
+      <div class="top"><div><div class="what">Mechanical · Vandoom</div><div class="meta">VFLAG-261211-TAWV · flagged 12/11/2026 2:02 PM ET · #🔴 ASHLEY D Dispatch Chat · DII4</div></div><div class="vf-pills"><span class="vf-pill need">Review by date needed</span><span class="vf-pill amber">In Review</span></div></div>
+      <div class="vf-facts"><div class="f"><span class="k">Issue type</span><span class="v ">Mechanical</span></div><div class="f"><span class="k">Vehicle</span><span class="v ">Vandoom</span></div><div class="f"><span class="k">Station</span><span class="v ">DII4</span></div><div class="f"><span class="k">Groundable for this reason?</span><span class="v "><span class="vf-pill">No</span></span></div><div class="f"><span class="k">Flagged by</span><span class="v ">cliffordstumme (@cliffordstumme, id 31)</span></div><div class="f"><span class="k">Message author</span><span class="v ">Ella (@ella, id 32)</span></div><div class="f"><span class="k">Channel</span><span class="v ">#🔴 ASHLEY D Dispatch Chat</span></div><div class="f"><span class="k">Status</span><span class="v "><span class="vf-pill amber">In Review</span></span></div><div class="f"><span class="k">Flagged at</span><span class="v ">12/11/2026 2:02 PM ET</span></div><div class="f"><span class="k">Flag ID</span><span class="v ">VFLAG-261211-TAWV</span></div><div class="f"><span class="k">Review by</span><span class="v eta-need">Not set yet</span></div></div>
+      <div class="vf-msg"><span class="k">Message</span>Please reattempt that one</div>
+      <div class="vf-msg fnote"><span class="k">Flagger’s note</span>asdfasfd</div>
+      <div class="vf-links"><a href="#">Open message in Discord ↗</a></div>
+      <div class="vf-hist"><div class="hk"><span>Notes history (0)</span><span class="lock">🔒 Permanent record · notes can't be edited or deleted</span></div><div class="empty">No notes yet — add one below</div></div><div class="vf-rev v2"><label>Status<select><option selected>In Review</option><option>In Progress</option><option>Resolved</option><option>Dismissed</option></select></label><label>Review by <span class="req">*</span><input type="date" class="need" value="" required></label><label>Your name <span class="req">*</span><input type="text" value="" placeholder="Who is updating"></label><label class="note">Add a note<input type="text" placeholder="Adds to the notes history"></label><button class="vf-btn approve" type="button">Save update</button><div class="hint warn">New from Discord, so it starts in In Review. Set the Review by date before saving.</div></div></div>
+</div></div></div>
+</body></html>

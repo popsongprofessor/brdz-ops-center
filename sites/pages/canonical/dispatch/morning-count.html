@@ -1,0 +1,475 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ) — MORNING ROUTE & SHIFT COUNT  (Dispatch tool)
+     Paste this whole file into a SECOND Squarespace Code Block (HTML mode),
+     placed directly BELOW the existing Operations Center code block on the same page.
+     It does not touch or edit the existing block. It only:
+       - reads the existing block's station toggle (data-station on #brdz-dash) — read-only,
+       - inserts a "Morning Route & Shift Count" tile into the existing Dispatch grid,
+         immediately before the "More tools / Coming soon" tile (same row, matching size),
+       - shows the report at #/dispatch/morning-count.
+     Shared tile hook for later tools (DVIC, EDV maps, Late RTS):
+       prefer [data-mc-tools="1"] (the live Dispatch .bd-grid). Fall back to
+       #mc-root [data-mc="launch"] .mc-grid (also tagged data-mc-tools="fallback").
+       This block relocates any tiles appended to the fallback grid into the live
+       Dispatch grid, before "More tools", so older selectors still work.
+     Data: Google Sheet "BRDZ Morning Count Data" (tabs DII5, DII4), read as CSV.
+     Counts only. No driver names or IDs are stored or shown.
+     ============================================================ -->
+<div id="mc-root" class="mc-root" data-mc-view="off">
+  <style>
+    /* When the Morning Count report is open, hide the existing block's page bodies (CSS only;
+       the existing header + DII4/DII5 toggle stay) and let the existing block shrink to its header. */
+    body:has(#mc-root[data-mc-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#mc-root[data-mc-view="report"]) #brdz-dash,
+    body:has(#mc-root[data-mc-view="launch"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#mc-root[data-mc-view="report"]) .page-section:has(#brdz-dash),
+    body:has(#mc-root[data-mc-view="launch"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+
+    .mc-root {
+      --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink); background: var(--bg); width: 100%; margin: 0; padding: 0;
+      line-height: 1.4; text-align: left; font-size: 15px;
+    }
+    .mc-root[data-mc-view="off"] { display: none !important; }
+    .mc-root[data-mc-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .mc-root *, .mc-root *::before, .mc-root *::after { box-sizing: border-box; margin: 0; }
+    .mc-root [hidden] { display: none !important; }
+
+    /* Dispatch page tile */
+    .mc-root .mc-launch { padding: 0 32px 28px; }
+    .mc-root .mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .mc-root .mc-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+    .mc-root a.mc-tile:hover, .mc-root a.mc-tile:focus-visible { transform: translateY(-3px); border-color: var(--red); box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    .mc-root .mc-icon { width: 64px; height: 64px; border-radius: 14px; background: var(--red); color: #fff; display: flex; align-items: center; justify-content: center; }
+    .mc-root .mc-icon svg { width: 34px; height: 34px; }
+    .mc-root .mc-name { font-size: 20px; font-weight: 700; }
+    .mc-root .mc-desc { font-size: 14px; color: var(--muted); margin-top: 4px; }
+
+    /* Report */
+    .mc-root .mc-body { padding: 28px 32px; }
+    .mc-root .mc-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .mc-root .mc-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .mc-root .mc-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .mc-root h2.mc-h { font-size: 22px; font-weight: 800; margin-bottom: 4px; color: var(--ink); }
+    .mc-root .mc-lede { color: var(--muted); margin-bottom: 14px; max-width: 760px; }
+    .mc-root .mc-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .mc-root .mc-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .mc-root .mc-btn[disabled] { opacity: .6; cursor: wait; }
+    .mc-root .mc-status { font-size: 13px; color: var(--muted); margin: 6px 0 16px; min-height: 18px; }
+    .mc-root .mc-status.bad { color: var(--bad); font-weight: 700; }
+
+    .mc-root .mc-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .mc-root .mc-own button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .mc-root .mc-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+
+    .mc-root .mc-empty { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 22px; font-size: 18px; font-weight: 700; color: var(--ink); }
+    .mc-root .mc-empty small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+    .mc-root .mc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .mc-root .mc-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .mc-root .mc-card .k { font-size: 13px; color: var(--muted); }
+    .mc-root .mc-card .v { font-size: 38px; font-weight: 800; margin-top: 4px; line-height: 1.1; }
+    .mc-root .mc-card .s { font-size: 13px; color: var(--muted); margin-top: 4px; min-height: 18px; }
+    .mc-root .mc-card.hot { border-color: var(--red); }
+    .mc-root .mc-card.hot .v { color: var(--red); }
+    .mc-root .mc-card.none .v { color: #9CA3AF; }
+
+    .mc-root .mc-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 20px; }
+    .mc-root .mc-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; color: var(--ink); }
+    .mc-root .mc-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .mc-root .mc-tablewrap { overflow-x: auto; }
+    .mc-root table.mc-table { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+    .mc-root .mc-table th, .mc-root .mc-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+    .mc-root .mc-table th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .mc-root .mc-table td:first-child, .mc-root .mc-table th:first-child,
+    .mc-root .mc-table td.l, .mc-root .mc-table th.l { text-align: left; }
+    .mc-root .mc-table tr.latest td { background: #FFF7F7; }
+    .mc-root .mc-table td.notes { white-space: normal; min-width: 140px; color: var(--muted); }
+    .mc-root .mc-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+    .mc-root .mc-pill.r { background: var(--good-bg); color: var(--good); }
+    .mc-root .mc-pill.x { background: var(--warn-bg); color: #92400E; }
+    .mc-root .mc-foot { font-size: 12.5px; color: var(--muted); }
+
+    @media (max-width: 600px) {
+      .mc-root .mc-launch { padding: 0 16px 20px; }
+      .mc-root .mc-body { padding: 16px; }
+      .mc-root .mc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .mc-root .mc-tile { padding: 14px; border-radius: 12px; }
+      .mc-root .mc-icon { width: 44px; height: 44px; border-radius: 10px; }
+      .mc-root .mc-icon svg { width: 24px; height: 24px; }
+      .mc-root .mc-name { font-size: 16px; }
+      .mc-root .mc-desc { font-size: 12px; }
+      .mc-root .mc-card .v { font-size: 30px; }
+    }
+  </style>
+
+  <!-- Tile shown on the Dispatch page -->
+  <div class="mc-launch" data-mc="launch" hidden>
+    <div class="mc-grid" data-mc="grid" data-mc-tools="fallback">
+      <a class="bd-tile mc-tile" data-mc="tile" href="#/dispatch/morning-count">
+        <div class="bd-icon mc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M16 4h2a2 2 0 0 1 2 2v4"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 11l1.5 1.5 3-3"/><path d="M8 15h4"/><path d="M12 20v-5h5l2.5 2.5V20h-1"/><circle cx="14.5" cy="20" r="1"/><circle cx="18.5" cy="20" r="1"/></svg></div>
+        <div><div class="bd-name mc-name">Morning Route &amp; Shift Count</div><div class="bd-desc mc-desc">Today's routes, roster and reductions</div></div>
+      </a>
+    </div>
+  </div>
+
+  <!-- Report -->
+  <div class="mc-body" data-mc="report" hidden>
+    <div class="mc-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Morning Route &amp; Shift Count</div>
+    <div class="mc-titlerow">
+      <h2 class="mc-h">Morning Route &amp; Shift Count · <span data-mc="st">DII4</span></h2>
+      <button type="button" class="mc-btn primary" data-mc="refresh" title="Read the latest numbers">&#8635; Refresh</button>
+    </div>
+    <p class="mc-lede">Counts recorded this morning, in <span data-mc="tz">station time</span>. Routes come from Cortex; driver, BUD, Lead DA, Training and Van Maintenance counts come from the scheduling roster.</p>
+    <div class="mc-own" data-mc="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="false">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="true">DII4</button>
+    </div>
+    <div class="mc-status" data-mc="status" role="status"></div>
+
+    <div class="mc-empty" data-mc="empty" hidden>No count recorded yet for today.<small>Today's numbers appear here after the first update. Press Refresh to check again.</small></div>
+
+    <div data-mc="data" hidden>
+      <div class="mc-cards" data-mc="cards"></div>
+      <div class="mc-panel">
+        <h3>Updates today</h3>
+        <div class="hint">Every update recorded so far, newest first. Times are <span data-mc="tz2">station time</span>.</div>
+        <div class="mc-tablewrap">
+          <table class="mc-table">
+            <thead><tr><th>Time</th><th class="l">Update</th><th>Routes</th><th>Drivers</th><th>BUD</th><th>Lead DA</th><th>Training</th><th>Van Maint.</th><th>Reductions</th><th class="l">Notes</th></tr></thead>
+            <tbody data-mc="rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="mc-foot" data-mc="foot"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('mc-root');
+    if (!root || root.getAttribute('data-mc-ready')) return;
+    root.setAttribute('data-mc-ready', '1');
+
+    /* ---------- settings ---------- */
+    var SHEET_ID = '1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs';   // "BRDZ Morning Count Data" (tabs DII5, DII4)
+    var STATIONS = {
+      DII5: { tz: 'America/New_York', zone: 'ET', reductions: '8:40, 8:50 and 9:00 ET' },
+      DII4: { tz: 'America/Chicago',  zone: 'CT', reductions: '8:40, 8:50 and 9:05 CT' }
+    };
+    var AUTO_MS = 120000;       // re-read every 2 minutes while the report is open and the tab is visible
+    var FETCH_TIMEOUT_MS = 15000;
+
+    function q(sel) { return root.querySelector('[data-mc="' + sel + '"]'); }
+    var el = {
+      launch: q('launch'), grid: q('grid'), tile: q('tile'),
+      report: q('report'), st: q('st'), tz: q('tz'), tz2: q('tz2'), own: q('own'),
+      refresh: q('refresh'), status: q('status'), empty: q('empty'), data: q('data'),
+      cards: q('cards'), rows: q('rows'), foot: q('foot')
+    };
+
+    /* ---------- station: follow the existing block's toggle (read-only) ---------- */
+    var station = 'DII4';
+    var dash = null;           // existing #brdz-dash, if present
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() {
+      var s = dash && dash.getAttribute('data-station');
+      if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} }
+      return valid(s) ? s : station;
+    }
+    function syncStation() {
+      var s = readStation();
+      if (s !== station) { station = s; onStationChanged(); }
+    }
+    var ownButtons = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownButtons.length; i++) ownButtons[i].setAttribute('aria-pressed', ownButtons[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownButtons.length; i++) ownButtons[i].addEventListener('click', function (e) {
+      station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged();
+    });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        syncStation();
+        watchGrid();
+        placeLaunch();
+      } else if (++tries < 20) { setTimeout(findDash, 250); }
+      else { el.own.hidden = false; paintOwn(); watchGrid(); placeLaunch(); }  // no existing block: own tile grid + toggle
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- Dispatch tile: insert into the existing grid, before "More tools" ----------
+       Never edits or removes the existing "More tools / Coming soon" tile. If the existing
+       block re-renders the department (station toggle, hash change), a MutationObserver
+       puts our tile back and hides Dispatch's "No tools here yet." line again. If the grid isn't found, the tile stays in our own .mc-grid. */
+    var adopted = [];
+    var placing = false;
+    var lastGridFor = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function collectCompanions() {
+      if (!el.grid) return;
+      Array.prototype.forEach.call(el.grid.children, function (n) {
+        if (n !== el.tile && adopted.indexOf(n) < 0) adopted.push(n);
+      });
+    }
+    function stillWanted(n, grid) {
+      if (!n) return false;
+      if (n.isConnected) return true;
+      // Detached from a grid that still exists (someone removed the tile): drop it.
+      // Detached because renderDept replaced the grid (new grid element): keep and re-insert.
+      var prev = lastGridFor ? lastGridFor.get(n) : n._mcLastGrid;
+      return prev !== grid;
+    }
+    function findDispatchGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Dispatch') < 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    function placeNodes(grid, soon) {
+      // Morning Count, then any adopted companion tiles (DVIC, EDV, …), then "More tools".
+      // Insert last-to-first so a later observer pass is a no-op once the order is right.
+      adopted = adopted.filter(function (n) { return stillWanted(n, grid); });
+      var nodes = [el.tile].concat(adopted.filter(function (n) { return n !== el.tile; }));
+      var next = soon || null, i, node;
+      for (i = nodes.length - 1; i >= 0; i--) {
+        node = nodes[i];
+        if (!node) continue;
+        if (node.parentNode !== grid || node.nextSibling !== next) {
+          if (next) grid.insertBefore(node, next); else grid.appendChild(node);
+        }
+        if (lastGridFor) lastGridFor.set(node, grid); else node._mcLastGrid = grid;
+        next = node;
+      }
+    }
+    function hideDispatchEmptyLede(grid) {
+      // The existing block always writes "No tools here yet." on Dispatch (it has no tools of its own).
+      // Hide that line only, and only on the Dispatch page, once our tile is in the grid.
+      var dept = grid && grid.closest('[data-view="dept"]');
+      var lede = dept && dept.querySelector('p.bd-lede');
+      if (!lede) return;
+      if ((lede.textContent || '').replace(/\s+/g, ' ').trim() === 'No tools here yet.') lede.hidden = true;
+    }
+    function parkTile() {
+      if (el.tile && el.grid && el.tile.parentNode !== el.grid) el.grid.appendChild(el.tile);
+      adopted.forEach(function (n) { if (n && el.grid && n.parentNode !== el.grid) el.grid.appendChild(n); });
+    }
+    function placeLaunch() {
+      if (placing) return;
+      placing = true;
+      try {
+        if (view !== 'launch') {
+          parkTile();
+          el.launch.hidden = true;
+          return;
+        }
+        collectCompanions();
+        var grid = findDispatchGrid();
+        if (grid && el.tile) {
+          grid.setAttribute('data-mc-tools', '1');   // hook: later tools append here
+          placeNodes(grid, grid.querySelector('.bd-tile.bd-soon'));
+          hideDispatchEmptyLede(grid);
+          el.launch.hidden = true;
+          root.setAttribute('data-mc-view', 'off');  // no empty padded strip under the existing grid
+        } else {
+          parkTile();
+          el.launch.hidden = false;
+          root.setAttribute('data-mc-view', 'launch');
+        }
+      } finally { placing = false; }
+    }
+    function watchGrid() {
+      var obs = new MutationObserver(function () { if (view === 'launch') placeLaunch(); });
+      if (dash) obs.observe(dash, { childList: true, subtree: true });
+      if (el.grid) obs.observe(el.grid, { childList: true });
+    }
+
+    /* ---------- time helpers ---------- */
+    function todayIn(tz) {
+      try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+      catch (e) { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    }
+    function nowIn(tz) {
+      try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date()); }
+      catch (e) { return new Date().toLocaleTimeString(); }
+    }
+    function longDate(iso, tz) {
+      var p = iso.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12));
+      return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(d);
+    }
+    function normDate(s) {
+      s = String(s || '').trim();
+      var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+      return '';
+    }
+    function parseTime(s) {            // "8:30", "08:30", "8:30 AM", "13:05" -> minutes since midnight, or null
+      var m = String(s || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      var h = +m[1], mi = +m[2], ap = m[3] && m[3].toLowerCase();
+      if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+      return h * 60 + mi;
+    }
+    function fmtTime(mins, raw) {
+      if (mins === null) return String(raw || '');
+      var h = Math.floor(mins / 60), m = mins % 60, ap = h >= 12 ? 'PM' : 'AM';
+      return ((h % 12) || 12) + ':' + ('0' + m).slice(-2) + ' ' + ap;
+    }
+
+    /* ---------- CSV ---------- */
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) {
+          if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c;
+        } else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function num(s) {
+      s = String(s == null ? '' : s).replace(/,/g, '').trim();
+      return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+    }
+    function toRecords(rows, wantDate) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      function col(n) { return head.indexOf(n); }
+      var ix = { date: col('date'), time: col('update_time_local'), type: col('update_type'), routes: col('routes'), drivers: col('drivers'), bud: col('bud'), lead_da: col('lead_da'), training: col('training'), van_maintenance: col('van_maintenance'), reductions: col('reductions'), notes: col('notes') };
+      if (ix.date < 0) return [];
+      var out = [];
+      for (var r = 1; r < rows.length; r++) {
+        var x = rows[r];
+        if (normDate(x[ix.date]) !== wantDate) continue;
+        var tm = ix.time >= 0 ? parseTime(x[ix.time]) : null;
+        var rec = { mins: tm, time: fmtTime(tm, ix.time >= 0 ? x[ix.time] : ''), type: ix.type >= 0 ? String(x[ix.type]).trim().toLowerCase() : '', notes: ix.notes >= 0 ? String(x[ix.notes]).trim() : '', order: r };
+        ['routes', 'drivers', 'bud', 'lead_da', 'training', 'van_maintenance', 'reductions'].forEach(function (k) { rec[k] = ix[k] >= 0 ? num(x[ix[k]]) : null; });
+        out.push(rec);
+      }
+      out.sort(function (a, b) { return ((a.mins === null ? -1 : a.mins) - (b.mins === null ? -1 : b.mins)) || (a.order - b.order); });
+      return out;
+    }
+
+    /* ---------- render ---------- */
+    var FIELDS = [
+      { k: 'routes', label: 'Routes', hot: true },
+      { k: 'drivers', label: 'Drivers' },
+      { k: 'bud', label: 'BUD' },
+      { k: 'lead_da', label: 'Lead DA' },
+      { k: 'training', label: 'Training' },
+      { k: 'van_maintenance', label: 'Van Maintenance' },
+      { k: 'reductions', label: 'Reductions' }
+    ];
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+
+    function render(recs, st, day) {
+      var cfg = STATIONS[st];
+      if (!recs.length) { el.data.hidden = true; el.empty.hidden = false; return; }
+      el.empty.hidden = true; el.data.hidden = false;
+
+      clear(el.cards);
+      FIELDS.forEach(function (f) {
+        var latest = null;
+        for (var i = recs.length - 1; i >= 0; i--) if (recs[i][f.k] !== null) { latest = recs[i]; break; }
+        var card = mk('div', 'mc-card' + (f.hot ? ' hot' : '') + (latest ? '' : ' none'));
+        card.appendChild(mk('div', 'k', f.label));
+        card.appendChild(mk('div', 'v', latest ? String(latest[f.k]) : '—'));
+        card.appendChild(mk('div', 's', latest ? 'as of ' + latest.time + ' ' + cfg.zone : 'not recorded yet'));
+        el.cards.appendChild(card);
+      });
+
+      clear(el.rows);
+      var newest = recs.length - 1;
+      for (var j = recs.length - 1; j >= 0; j--) {
+        var r = recs[j], tr = mk('tr', j === newest ? 'latest' : '');
+        tr.appendChild(mk('td', '', r.time));
+        var tdType = mk('td', 'l'); tdType.appendChild(mk('span', 'mc-pill ' + (r.type === 'reductions' ? 'x' : 'r'), r.type === 'reductions' ? 'Reductions' : 'Routes + roster'));
+        tr.appendChild(tdType);
+        ['routes', 'drivers', 'bud', 'lead_da', 'training', 'van_maintenance', 'reductions'].forEach(function (k) { tr.appendChild(mk('td', '', r[k] === null ? '' : String(r[k]))); });
+        tr.appendChild(mk('td', 'l notes', r.notes));
+        el.rows.appendChild(tr);
+      }
+      el.foot.textContent = longDate(day) + ' · ' + st + ' · routes and roster are re-read every 5 minutes from 8:30 to 8:45 ' + cfg.zone + '; reductions at ' + cfg.reductions + '.';
+    }
+
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'mc-status' + (bad ? ' bad' : ''); }
+
+    /* ---------- load ---------- */
+    var seq = 0, busy = false;
+    function load() {
+      var st = station, cfg = STATIONS[st], day = todayIn(cfg.tz), my = ++seq;
+      var url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(st) + '&_=' + Date.now();
+      busy = true; el.refresh.disabled = true; el.refresh.textContent = 'Refreshing…';
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (my !== seq) return;
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv');
+          render(toRecords(parseCsv(text), day), st, day);
+          setStatus('Checked ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' · ' + longDate(day));
+        })
+        .catch(function () {
+          if (my !== seq) return;
+          el.data.hidden = true; el.empty.hidden = true;
+          setStatus('Could not read the Morning Count sheet. Press Refresh to try again.', true);
+        })
+        .then(function () {
+          clearTimeout(timer);
+          if (my === seq) { busy = false; el.refresh.disabled = false; el.refresh.innerHTML = '&#8635; Refresh'; }
+        });
+    }
+    el.refresh.addEventListener('click', function () { load(); });
+
+    function onStationChanged() {
+      var cfg = STATIONS[station];
+      el.st.textContent = station; el.tz.textContent = cfg.zone + ' (' + cfg.tz.replace('_', ' ') + ')'; el.tz2.textContent = cfg.zone;
+      paintOwn();
+      if (view === 'report') { el.data.hidden = true; el.empty.hidden = true; setStatus(''); load(); }
+    }
+
+    /* ---------- routing (hash) ---------- */
+    var view = 'off';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/');
+      var v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'morning-count') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      var changed = v !== view;
+      view = v;
+      el.report.hidden = v !== 'report';
+      if (v === 'report') {
+        root.setAttribute('data-mc-view', 'report');
+        el.launch.hidden = true;
+        parkTile();
+        if (changed) { station = readStation(); onStationChanged(); }
+      } else {
+        if (v === 'off') root.setAttribute('data-mc-view', 'off');
+        placeLaunch();
+      }
+    }
+    window.addEventListener('hashchange', route);
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy) load(); }, AUTO_MS);
+
+    /* ---------- start ---------- */
+    findDash();
+    onStationChanged();
+    route();
+  })();
+  </script>
+</div>

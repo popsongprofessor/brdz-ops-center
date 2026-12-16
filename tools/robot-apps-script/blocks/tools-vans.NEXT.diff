@@ -1,0 +1,234 @@
+--- tools-vans.live.html
++++ tools-vans.NEXT.html
+@@ -213,6 +213,13 @@
+   <tbody class="js-weeks"></tbody>
+ </table></div>
+ 
++<h3>Last 2 weeks <span class="pill t-none">read-only, what actually happened</span></h3>
++<p class="vp-status js-lbnote" style="margin:-4px 0 8px;max-width:1000px"></p>
++<div class="vp-wrap"><table>
++  <thead><tr><th>Week</th><th title="Highest single-day route count across Route Target (Okami), Flex-up Route Target and routes actually completed (sweepers not counted)">Peak day<br>(source)</th><th class="n">Okami<br>max</th><th class="n">Flex-up<br>max</th><th class="n">Actual<br>max</th><th class="n" title="Info only: not used for the peak">Sched.<br>max</th><th class="n">Sweepers</th><th class="n">Spares</th><th class="n">Shop</th><th class="n" title="Peak routes + sweepers + spares + shop">Van<br>need</th><th class="n" title="Amazon's EFR for that week">EFR</th><th class="n" title="max(EFR, most routes actually completed in a day, sweepers not counted)">Paid<br>vans</th><th class="n">Fleet<br>on hand</th><th class="n">Amazon pays</th><th class="n">Rent + LMR</th><th class="n">Insurance</th><th class="n">Made / lost</th></tr></thead>
++  <tbody class="js-lb"></tbody>
++</table></div>
++
+ <h3>How the savings are calculated</h3>
+ <p class="vp-status js-savetext" style="margin:-4px 0 8px;max-width:900px"></p>
+ <div class="vp-wrap"><table>
+@@ -580,6 +587,125 @@
+   /* Running total of net, week by week (rows already in week order). */
+   function runningTotal(rows) { var t = 0; return (rows || []).map(function (r) { t += r.net; return Object.assign({}, r, { running: t }); }); }
+ 
++  /* ===== Look back (new 12/14, Clifford): the two weeks that have just ended, read-only. =====
++     Per week and station: the busiest day across Route Target (Okami), Flex-up Route Target and the routes actually completed, the same van-need
++     formula as the plan (routes + sweepers + spares + shop), Amazon's real EFR for that week, and "paid vans" = max(EFR, the most routes actually
++     completed on one day, sweepers not counted). The money is priced exactly like Fleet history (current rate card, paid vans in place of EFR).
++     Inputs are real reads only: live.weekActuals (the "Week Actuals" tab the Cortex pull writes) or D.pastWeeks (the 12/14 read embedded in the page),
++     and the fleet from live.fleetCounts (a dashboard capture made that week), live.history (Van History) or the embedded Cortex Vehicles export when
++     it was taken within a week after the week ended. A missing piece is reported as missing, never filled in. */
++  var DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
++  function numList(v) {
++    if (Array.isArray(v)) return v.map(function (x) { return blank(x) || x === '-' ? null : num(x, null); });
++    if (blank(v)) return null;
++    return String(v).split(/[,;|]/).map(function (x) { x = x.trim(); return x === '' || x === '-' ? null : num(x, null); });
++  }
++  function actualsFor(D, live, st, weekOf) {
++    var hit = null;
++    ((live && live.weekActuals) || []).forEach(function (r) { if (r.station === st && String(r.weekOf).slice(0, 10) === weekOf && (!hit || String(r.asOf) > String(hit.asOf))) hit = r; });
++    if (hit) return Object.assign({ from: 'live' }, hit);
++    var seed = null; (D.pastWeeks || []).forEach(function (r) { if (r.station === st && r.weekOf === weekOf) seed = r; });
++    return seed ? Object.assign({ from: 'embedded' }, seed) : null;
++  }
++  var COUNT_KEYS = ['rivian', 'std', 'cdv', 'lmr', 'owned', 'budget', 'merchants', 'other', 'leasedBudget', 'leasedMerchants'];
++  function etDay(t) { var d = new Date(t); if (isNaN(d)) return String(t).slice(0, 10); return d.toLocaleDateString('en-CA', { timeZone: 'America/Detroit' }); }
++  function fleetForWeek(D, live, st, weekOf) {
++    var wEnd = addDays(weekOf, 6), cap = null;
++    ((live && live.fleetCounts) || []).forEach(function (r) {
++      if (r.station !== st || String(r.weekOf).slice(0, 10) !== weekOf || ['ok', 'list only'].indexOf(String(r.check || '').toLowerCase()) < 0) return;
++      if (!cap || String(r.asOf) > String(cap.asOf)) cap = r;
++    });
++    if (cap) { var c = {}; COUNT_KEYS.forEach(function (k) { c[k] = num(cap.counts && cap.counts[k], 0); }); return { counts: c, grounded: blank(cap.grounded) ? null : num(cap.grounded, null), source: 'Fleet dashboard capture ' + md(etDay(cap.asOf)) + ' (during the week)' }; }
++    var h = null; ((live && live.history) || []).forEach(function (r) { if (r.station === st && String(r.weekOf).slice(0, 10) === weekOf) h = r; });
++    if (h) { var c2 = {}; COUNT_KEYS.forEach(function (k) { c2[k] = num(h[k], 0); }); return { counts: c2, grounded: null, source: 'Van History: ' + (h.source || 'recorded week') }; }
++    var S = D.stations && D.stations[st], snap = String(D.asOf || '').slice(0, 10);
++    if (S && snap > wEnd && snap <= addDays(wEnd, 7)) {
++      var F = { branded: S.branded, owned: S.owned, cohorts: S.cohorts };
++      return { counts: onHandWeek(F, weekOf), grounded: null, source: 'Cortex Vehicles export ' + md(snap) + ' (vans activated by ' + md(wEnd) + ')' };
++    }
++    return null;
++  }
++  function lookbackWeek(D, live, st, P, weekOf) {
++    var code = weekCode(weekOf), a = actualsFor(D, live, st, weekOf), fl = fleetForWeek(D, live, st, weekOf), missing = [];
++    var row = { station: st, code: code, weekOf: weekOf, end: addDays(weekOf, 6), actuals: a, fleetSource: fl ? fl.source : '', missing: missing };
++    var ok = [], fx = [], dn = [];
++    if (a) { ok = numList(a.okami) || []; fx = numList(a.flexUp) || []; dn = numList(a.completed) || []; }
++    var days = [], peak = null, maxDone = null;
++    for (var i = 0; i < 7; i++) {
++      var d = { date: addDays(weekOf, i), day: DAY[i], okami: blank(ok[i]) ? null : ok[i], flexUp: blank(fx[i]) ? null : fx[i], completed: blank(dn[i]) ? null : dn[i] };
++      d.scheduled = a ? ((numList(a.scheduled) || [])[i]) : null; if (blank(d.scheduled)) d.scheduled = null;
++      days.push(d);
++      [['okami', 'Okami'], ['flexUp', 'Flex-up'], ['completed', 'Actual']].forEach(function (k) { if (d[k[0]] !== null && (peak === null || d[k[0]] > peak)) peak = d[k[0]]; });
++      if (d.completed !== null && (maxDone === null || d.completed > maxDone)) maxDone = d.completed;
++    }
++    row.days = days;
++    if (!a) missing.push('routes (no Cortex read of this week)');
++    if (a && peak === null) missing.push('routes (the Cortex read has no day values)');
++    // which source(s) and day(s) hit the peak
++    var hits = [];
++    days.forEach(function (d) { [['okami', 'Okami'], ['flexUp', 'Flex-up'], ['completed', 'Actual']].forEach(function (k) { if (peak !== null && d[k[0]] === peak) hits.push({ src: k[1], day: d.day, date: d.date }); }); });
++    row.peak = peak; row.peakHits = hits;
++    row.peakSources = hits.map(function (h) { return h.src; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
++    row.peakDays = hits.map(function (h) { return h.date; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
++    row.flexPublished = fx.some(function (x) { return !blank(x); });
++    row.okamiPeak = ok.length ? Math.max.apply(null, ok.filter(function (x) { return !blank(x); }).concat([0])) : null;
++    row.flexPeak = row.flexPublished ? Math.max.apply(null, fx.filter(function (x) { return !blank(x); })) : null;
++    row.actualPeak = maxDone;
++    if (maxDone === null && a && !blank(a.maxExecuted)) { maxDone = num(a.maxExecuted, null); row.actualPeak = maxDone; row.actualFromAmazon = true; }
++    var schedVals = days.map(function (d) { return d.scheduled; }).filter(function (x) { return x !== null; });
++    row.scheduledPeak = schedVals.length ? Math.max.apply(null, schedVals) : null;
++    // van need: the plan's formula, current boxes
++    var r = peak === null ? null : peak;
++    row.sweepers = r === null ? null : Math.ceil(r * Math.max(0, num(P.sweeperPct, 0)) / 100);
++    row.spares = Math.max(0, num(P.spares, 0)); row.shop = num(P.shop, 0);
++    row.need = r === null ? null : r + row.sweepers + row.spares + row.shop;
++    // EFR (Amazon's own number for the week) and paid vans
++    row.efr = a && !blank(a.efr) ? num(a.efr, null) : null;
++    row.efrBase = a && !blank(a.efrBase) ? num(a.efrBase, null) : null; row.allowance = a && !blank(a.allowance) ? num(a.allowance, null) : null; row.supplemental = a && !blank(a.supplemental) ? num(a.supplemental, null) : null;
++    row.efrType = a ? String(a.efrType || '') : '';
++    if (row.efr === null) missing.push('EFR (not read for this week)');
++    row.paidVans = row.efr === null ? null : Math.max(row.efr, maxDone === null ? 0 : maxDone);
++    row.overridden = row.efr !== null && maxDone !== null && maxDone > row.efr;
++    // fleet and money
++    if (!fl) missing.push('fleet on hand (no dashboard capture, Van History row or van export for this week)');
++    if (fl) {
++      var c = fl.counts;
++      row.counts = c; row.grounded = fl.grounded;
++      row.vans = COUNT_KEYS.reduce(function (s, k) { return s + num(c[k], 0); }, 0);
++      row.gap = row.need === null ? null : row.vans - row.need;
++    }
++    if (fl && row.paidVans !== null) {
++      var h = history([Object.assign({ station: st, code: code, weekOf: weekOf, routes: peak, efr: row.paidVans }, fl.counts)], P)[0];
++      row.comp = h.comp; row.paid = h.paid; row.paidRentals = h.paidRentals; row.unpaid = Math.max(0, h.vans - h.paid);
++      row.pay = h.pay; row.rent = h.rent; row.ins = h.ins; row.cost = h.cost; row.net = h.net;
++      // the same week at Amazon's EFR alone, to show what the override was worth
++      var h0 = history([Object.assign({ station: st, code: code, weekOf: weekOf, routes: peak, efr: row.efr }, fl.counts)], P)[0];
++      row.netAtEfr = h0.net; row.overrideWorth = h.net - h0.net;
++    }
++    row.complete = row.net !== undefined && peak !== null;
++    return row;
++  }
++  /* The `n` (default 2) weeks that ended before today's week, oldest first. */
++  function lookback(D, st, live, P, today, n) {
++    n = n || 2; var sun = sundayOf(today), out = [];
++    for (var k = n; k >= 1; k--) out.push(lookbackWeek(D, live, st, P, addDays(sun, -7 * k)));
++    return out;
++  }
++  /* Both stations: per week, sums (only when both stations have the piece; otherwise flagged). */
++  var LB_SUM = ['peak', 'sweepers', 'spares', 'shop', 'need', 'efr', 'paidVans', 'vans', 'paid', 'unpaid', 'pay', 'rent', 'ins', 'cost', 'net', 'netAtEfr', 'overrideWorth'];
++  function combineLookback(lists) {
++    return lists[0].map(function (r0, i) {
++      var row = { code: r0.code, weekOf: r0.weekOf, end: r0.end, by: {}, overridden: false, missing: [], complete: true };
++      LB_SUM.forEach(function (k) { row[k] = 0; });
++      lists.forEach(function (l) {
++        var r = l[i]; row.by[r.station] = r; row.overridden = row.overridden || r.overridden; if (!r.complete) row.complete = false;
++        r.missing.forEach(function (m) { row.missing.push(r.station + ': ' + m); });
++        LB_SUM.forEach(function (k) { if (r[k] === null || r[k] === undefined) row[k] = null; else if (row[k] !== null) row[k] += r[k]; });
++      });
++      return row;
++    });
++  }
++
+   /* Per-van weekly economics: what one more Amazon-paid or unpaid van does to profit. */
+   function perVan(P) {
+     var ins = P.includeInsurance ? insWk(P) : 0, out = [];
+@@ -646,7 +772,7 @@
+   /* Version guard used by the client before overwriting (mirrors the server check). */
+   function canSave(localBase, serverVersion) { return (localBase || 0) === (serverVersion || 0); }
+ 
+-  return { weekCode: weekCode, sundayOf: sundayOf, windowOf: windowOf, PARAMS: PARAMS, SHOP: SHOP, PCS_STATION: PCS_STATION, PCS_CARD: PCS_CARD, WK: WK, defaults: defaults, merge: merge, compute: compute, history: history, combineHistory: combineHistory, runningTotal: runningTotal, onHandWeek: onHandWeek, HISTORY_START: HISTORY_START, repair: repair, perVan: perVan, insWk: insWk, fleetFromRows: fleetFromRows, canSave: canSave, combine: combine,  md: md, addDays: addDays, minusBizDays: minusBizDays, deepMerge: deepMerge };
++  return { weekCode: weekCode, sundayOf: sundayOf, windowOf: windowOf, PARAMS: PARAMS, SHOP: SHOP, PCS_STATION: PCS_STATION, PCS_CARD: PCS_CARD, WK: WK, defaults: defaults, merge: merge, compute: compute, history: history, combineHistory: combineHistory, runningTotal: runningTotal, onHandWeek: onHandWeek, HISTORY_START: HISTORY_START, lookback: lookback, lookbackWeek: lookbackWeek, combineLookback: combineLookback, fleetForWeek: fleetForWeek, numList: numList, repair: repair, perVan: perVan, insWk: insWk, fleetFromRows: fleetFromRows, canSave: canSave, combine: combine,  md: md, addDays: addDays, minusBizDays: minusBizDays, deepMerge: deepMerge };
+ })();
+ /*ENGINE-END*/
+ 
+@@ -655,7 +781,7 @@
+   /* ---- config: paste the existing block's web-app URL and key ---- */
+   var VP_URL = 'REDACTED';
+   var VP_KEY = 'REDACTED';
+-  var DEFAULTS = {"asOf":"2026-12-07","source":"Cortex fleet dashboard Vehicles export + Route Commitments (12/7/2026)","weeks":[{"code":"W50","start":"2026-12-06"},{"code":"W51","start":"2026-12-13"},{"code":"W52","start":"2026-12-20"},{"code":"W53","start":"2026-12-27"},{"code":"W01","start":"2027-01-03"},{"code":"W02","start":"2027-01-10"},{"code":"W03","start":"2027-01-17"},{"code":"W04","start":"2027-01-24"},{"code":"W05","start":"2027-01-31"},{"code":"W06","start":"2027-02-07"},{"code":"W07","start":"2027-02-14"},{"code":"W08","start":"2027-02-21"},{"code":"W09","start":"2027-02-28"},{"code":"W10","start":"2027-03-07"}],"stations":{"DII5":{"branded":{"rivian":35,"std":7,"cdv":2},"owned":1,"cohorts":[{"vendor":"Budget","kind":"rental","end":"2027-01-31","count":2,"starts":["2026-11-05","2026-11-05"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-08","count":1,"starts":["2026-10-08"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-11","count":1,"starts":["2026-12-04"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-29","count":2,"starts":["2026-10-24","2026-10-24"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-30","count":3,"starts":["2025-04-17","2025-05-08","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-31","count":15,"starts":["2026-10-09","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-27","2026-11-30","2026-11-30","2026-11-30","2026-11-30","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-24","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-25","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-31","count":19,"starts":["2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-06","2026-11-09","2026-11-09","2026-11-09","2026-11-09","2026-11-09","2026-11-23","2026-11-28"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-21","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-24","count":1,"starts":["2026-10-24"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-28","count":2,"starts":["2026-11-28","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-23","count":2,"starts":["2026-10-30","2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-24","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-04-28","count":1,"starts":["2026-10-27"]},{"vendor":"Merchants","kind":"rental","end":"2027-06-22","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-12-30","count":3,"starts":["2026-04-23","2026-04-23","2026-04-24"]},{"vendor":"Merchants","kind":"lease","end":"2026-12-31","count":1,"starts":["2026-11-30"]},{"vendor":"Merchants","kind":"lease","end":"2027-01-28","count":1,"starts":["2026-10-28"]},{"vendor":"Merchants","kind":"lease","end":"2027-02-27","count":1,"starts":["2026-10-19"]},{"vendor":"LMR","kind":"lmr","end":"2026-12-24","count":1,"starts":["2026-09-24"]},{"vendor":"LMR","kind":"lmr","end":"2027-01-31","count":1,"starts":["2026-11-04"]}],"grounded":7,"total":107,"routes":[97,100,91,75,76,57,58,56,55,58,56,56,53,null],"authorized":[100,100,100,91,76,57,58,56,55,58,56,56,53,null],"efrAllowance":2},"DII4":{"branded":{"rivian":16,"std":0,"cdv":0},"owned":0,"cohorts":[{"vendor":"Budget","kind":"rental","end":"2026-12-25","count":2,"starts":["2026-10-19","2026-10-19"]},{"vendor":"Budget","kind":"rental","end":"2026-12-31","count":2,"starts":["2026-10-15","2026-11-01"]},{"vendor":"Budget","kind":"rental","end":"2027-01-21","count":2,"starts":["2026-10-21","2026-10-21"]},{"vendor":"Budget","kind":"rental","end":"2027-01-31","count":4,"starts":["2026-11-01","2026-11-01","2026-11-01","2026-11-04"]},{"vendor":"Budget","kind":"rental","end":"2027-02-28","count":1,"starts":["2026-11-24"]},{"vendor":"Budget","kind":"rental","end":"2027-03-01","count":1,"starts":["2026-12-01"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-30","count":1,"starts":["2026-11-29"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-31","count":3,"starts":["2026-10-15","2026-10-30","2026-10-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-03","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-04","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-16","count":1,"starts":["2026-10-16"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-30","count":1,"starts":["2026-10-31"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-31","count":3,"starts":["2026-11-09","2026-11-30","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-07","count":1,"starts":["2026-12-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-31","count":1,"starts":["2026-11-29"]},{"vendor":"Merchants","kind":"rental","end":"2027-12-30","count":1,"starts":["2026-05-21"]},{"vendor":"Budget","kind":"lease","end":"2027-01-28","count":1,"starts":["2026-10-19"]},{"vendor":"Budget","kind":"lease","end":"2027-01-31","count":1,"starts":["2026-11-01"]},{"vendor":"Budget","kind":"lease","end":"2027-02-01","count":1,"starts":["2026-11-01"]},{"vendor":"LMR","kind":"lmr","end":"2027-01-25","count":1,"starts":["2026-10-30"]},{"vendor":"LMR","kind":"lmr","end":"2027-02-16","count":2,"starts":["2026-12-07","2026-12-07"]}],"grounded":3,"total":48,"routes":[38,40,33,24,24,20,19,19,18,19,18,18,18,null],"authorized":[40,40,40,33,24,20,19,19,18,19,18,18,18,null],"efrAllowance":0}}};
++  var DEFAULTS = {"asOf":"2026-12-07","source":"Cortex fleet dashboard Vehicles export + Route Commitments (12/7/2026)","weeks":[{"code":"W50","start":"2026-12-06"},{"code":"W51","start":"2026-12-13"},{"code":"W52","start":"2026-12-20"},{"code":"W53","start":"2026-12-27"},{"code":"W01","start":"2027-01-03"},{"code":"W02","start":"2027-01-10"},{"code":"W03","start":"2027-01-17"},{"code":"W04","start":"2027-01-24"},{"code":"W05","start":"2027-01-31"},{"code":"W06","start":"2027-02-07"},{"code":"W07","start":"2027-02-14"},{"code":"W08","start":"2027-02-21"},{"code":"W09","start":"2027-02-28"},{"code":"W10","start":"2027-03-07"}],"stations":{"DII5":{"branded":{"rivian":35,"std":7,"cdv":2},"owned":1,"cohorts":[{"vendor":"Budget","kind":"rental","end":"2027-01-31","count":2,"starts":["2026-11-05","2026-11-05"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-08","count":1,"starts":["2026-10-08"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-11","count":1,"starts":["2026-12-04"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-29","count":2,"starts":["2026-10-24","2026-10-24"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-30","count":3,"starts":["2025-04-17","2025-05-08","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-31","count":15,"starts":["2026-10-09","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-12","2026-10-27","2026-11-30","2026-11-30","2026-11-30","2026-11-30","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-24","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-25","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-31","count":19,"starts":["2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-03","2026-11-06","2026-11-09","2026-11-09","2026-11-09","2026-11-09","2026-11-09","2026-11-23","2026-11-28"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-21","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-24","count":1,"starts":["2026-10-24"]},{"vendor":"Merchants","kind":"rental","end":"2027-02-28","count":2,"starts":["2026-11-28","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-23","count":2,"starts":["2026-10-30","2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-24","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-04-28","count":1,"starts":["2026-10-27"]},{"vendor":"Merchants","kind":"rental","end":"2027-06-22","count":1,"starts":["2026-11-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-12-30","count":3,"starts":["2026-04-23","2026-04-23","2026-04-24"]},{"vendor":"Merchants","kind":"lease","end":"2026-12-31","count":1,"starts":["2026-11-30"]},{"vendor":"Merchants","kind":"lease","end":"2027-01-28","count":1,"starts":["2026-10-28"]},{"vendor":"Merchants","kind":"lease","end":"2027-02-27","count":1,"starts":["2026-10-19"]},{"vendor":"LMR","kind":"lmr","end":"2026-12-24","count":1,"starts":["2026-09-24"]},{"vendor":"LMR","kind":"lmr","end":"2027-01-31","count":1,"starts":["2026-11-04"]}],"grounded":7,"total":107,"routes":[97,100,91,75,76,57,58,56,55,58,56,56,53,null],"authorized":[100,100,100,91,76,57,58,56,55,58,56,56,53,null],"efrAllowance":2},"DII4":{"branded":{"rivian":16,"std":0,"cdv":0},"owned":0,"cohorts":[{"vendor":"Budget","kind":"rental","end":"2026-12-25","count":2,"starts":["2026-10-19","2026-10-19"]},{"vendor":"Budget","kind":"rental","end":"2026-12-31","count":2,"starts":["2026-10-15","2026-11-01"]},{"vendor":"Budget","kind":"rental","end":"2027-01-21","count":2,"starts":["2026-10-21","2026-10-21"]},{"vendor":"Budget","kind":"rental","end":"2027-01-31","count":4,"starts":["2026-11-01","2026-11-01","2026-11-01","2026-11-04"]},{"vendor":"Budget","kind":"rental","end":"2027-02-28","count":1,"starts":["2026-11-24"]},{"vendor":"Budget","kind":"rental","end":"2027-03-01","count":1,"starts":["2026-12-01"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-30","count":1,"starts":["2026-11-29"]},{"vendor":"Merchants","kind":"rental","end":"2026-12-31","count":3,"starts":["2026-10-15","2026-10-30","2026-10-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-03","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-04","count":1,"starts":["2026-11-03"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-16","count":1,"starts":["2026-10-16"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-30","count":1,"starts":["2026-10-31"]},{"vendor":"Merchants","kind":"rental","end":"2027-01-31","count":3,"starts":["2026-11-09","2026-11-30","2026-11-30"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-07","count":1,"starts":["2026-12-07"]},{"vendor":"Merchants","kind":"rental","end":"2027-03-31","count":1,"starts":["2026-11-29"]},{"vendor":"Merchants","kind":"rental","end":"2027-12-30","count":1,"starts":["2026-05-21"]},{"vendor":"Budget","kind":"lease","end":"2027-01-28","count":1,"starts":["2026-10-19"]},{"vendor":"Budget","kind":"lease","end":"2027-01-31","count":1,"starts":["2026-11-01"]},{"vendor":"Budget","kind":"lease","end":"2027-02-01","count":1,"starts":["2026-11-01"]},{"vendor":"LMR","kind":"lmr","end":"2027-01-25","count":1,"starts":["2026-10-30"]},{"vendor":"LMR","kind":"lmr","end":"2027-02-16","count":2,"starts":["2026-12-07","2026-12-07"]}],"grounded":3,"total":48,"routes":[38,40,33,24,24,20,19,19,18,19,18,18,18,null],"authorized":[40,40,40,33,24,20,19,19,18,19,18,18,18,null],"efrAllowance":0}},"pastWeeks":[{"station":"DII5","code":"W49","weekOf":"2026-11-29","asOf":"2026-12-14T19:40:00Z","okami":[88,96,92,93,93,95,88],"flexUp":null,"scheduled":[97,90,100,93,96,90,95],"completed":[78,85,92,81,85,86,89],"efr":101,"efrBase":100,"allowance":1,"supplemental":0,"efrType":"ADJUSTED","maxExecuted":92,"brandedMax":44,"source":"Cortex planning (weekly-summary) + Fleet dashboard EFR, read 12/14/2026; Flex-up not published for this week"},{"station":"DII5","code":"W50","weekOf":"2026-12-06","asOf":"2026-12-14T19:40:00Z","okami":[88,97,94,95,96,97,89],"flexUp":null,"scheduled":[87,91,93,94,95,94,97],"completed":[83,88,89,87,88,90,86],"efr":102,"efrBase":100,"allowance":2,"supplemental":0,"efrType":"PLANNED","maxExecuted":90,"brandedMax":44,"source":"Cortex planning (weekly-summary) + Fleet dashboard EFR, read 12/14/2026; Flex-up not published for this week"},{"station":"DII4","code":"W49","weekOf":"2026-11-29","asOf":"2026-12-14T19:40:00Z","okami":[35,36,36,37,36,36,36],"flexUp":null,"scheduled":[36,37,40,37,41,37,37],"completed":[33,36,35,35,36,35,34],"efr":40,"efrBase":40,"allowance":0,"supplemental":0,"efrType":"ADJUSTED","maxExecuted":36,"brandedMax":16,"source":"Cortex planning (weekly-summary) + Fleet dashboard EFR, read 12/14/2026; Flex-up not published for this week"},{"station":"DII4","code":"W50","weekOf":"2026-12-06","asOf":"2026-12-14T19:40:00Z","okami":[36,38,37,38,37,37,37],"flexUp":null,"scheduled":[37,41,40,40,43,43,41],"completed":[35,38,37,38,37,37,37],"efr":40,"efrBase":40,"allowance":0,"supplemental":0,"efrType":"PLANNED","maxExecuted":38,"brandedMax":17,"source":"Cortex planning (weekly-summary) + Fleet dashboard EFR, read 12/14/2026; Flex-up not published for this week"}]};
+ 
+   var root = document.getElementById('vp-root');
+   if (!root || typeof VP === 'undefined') return;
+@@ -772,7 +898,7 @@
+       return '<div><b>' + g.week + ' (' + VP.md(g.start) + ')</b> — ' + retLine(g) + '</div>';
+     }).join('') : '<div class="vp-status">No returns: no van is above both van need and what Amazon pays for.</div>';
+     renderSavings(res, res2, st, other, P);
+-    renderRepair(P); renderParams(P, o); renderFleet(inp, o); renderPL(res, res2, st); renderHistory(st); renderNotes(st); renderFoot(inp);
++    renderRepair(P); renderParams(P, o); renderFleet(inp, o); renderPL(res, res2, st); renderHistory(st); renderLookback(st); renderNotes(st); renderFoot(inp);
+   }
+   function retLine(g, stn) {
+     var ends = g.ends.length ? ' · end dates ' + uniq(g.ends).map(VP.md).join(', ') : '';
+@@ -827,7 +953,7 @@
+         gs.map(function (g) { return '<div style="margin-top:4px">' + retLine(g, g.station) + '</div>'; }).join('') + '</div>';
+     }).join('') : '<div class="vp-status">No returns at either station: no van is above both van need and what Amazon pays for.</div>';
+     renderSavings(r5, r4, 'DII5', 'DII4', i5.params, i4.params);
+-    renderPL(C, null, 'both stations'); renderHistory('BOTH');
++    renderPL(C, null, 'both stations'); renderHistory('BOTH'); renderLookback('BOTH');
+     var P5 = i5.params, P4 = i4.params, rowsR = [
+       ['Amazon-owned Rivian / Standard / CDV, per month', '$' + P5.pcs.rivian + ' / $' + P5.pcs.std + ' / $' + P5.pcs.cdv, '$' + P4.pcs.rivian + ' / $' + P4.pcs.std + ' / $' + P4.pcs.cdv],
+       ['LMR, per month', '$' + P5.pcs.lmr, '$' + P4.pcs.lmr],
+@@ -901,6 +1027,36 @@
+   }
+ 
+   /* Fleet history: finished weeks recorded in the Van History tab (counts only), priced here with the same rate card as the forecast. */
++
++  /* ---- Last 2 weeks (read-only) ---- */
++  function lbRowHtml(r, label, cls) {
++    var n = function (v) { return v === null || v === undefined ? '<span class="sub" title="not available">n/a</span>' : v; };
++    var E = '<span class="sub"></span>', peakTxt = r.combined ? '<b>' + r.peak + '</b> <span class="sub">sum of the two stations</span>' : r.peak === null ? '<span class="sub">n/a</span>' : '<b>' + r.peak + '</b> <span class="sub">' + r.peakHits.map(function (h) { return esc(h.src + ' ' + h.day + ' ' + VP.md(h.date)); }).join(', ') + '</span>';
++    var flex = r.flexPeak === null || r.flexPeak === undefined ? (r.actuals === null ? '<span class="sub">n/a</span>' : '<span class="sub" title="Cortex does not keep Flex-up Route Target for past weeks and it was not captured">not captured</span>') : r.flexPeak;
++    var paid = r.paidVans === null ? n(null) : r.paidVans + (r.overridden ? ' <span class="pill t-yellow" title="Actual routes in a day beat Amazon\'s EFR, so they set the paid vans">routes &gt; EFR</span>' : '');
++    var money = function (v) { return v === undefined || v === null ? '<span class="sub">n/a</span>' : $f(v); };
++    return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label + '</td><td>' + peakTxt + '</td>' + (r.combined ? '<td></td><td></td><td></td><td></td>' : '<td class="n">' + n(r.okamiPeak) + '</td><td class="n">' + flex + '</td><td class="n">' + n(r.actualPeak) + '</td><td class="n">' + n(r.scheduledPeak) + '</td>') + '<td class="n">' + n(r.sweepers) + '</td><td class="n">' + n(r.spares) + '</td><td class="n">' + n(r.shop) + '</td><td class="n">' + n(r.need) + '</td><td class="n">' + n(r.efr) + '</td><td class="n">' + paid + '</td><td class="n">' + n(r.vans === undefined ? null : r.vans) + '</td><td class="n">' + money(r.pay) + '</td><td class="n">' + money(r.rent) + '</td><td class="n">' + money(r.ins) + '</td><td class="n ' + (r.net === undefined || r.net === null ? '' : sgn(r.net)) + '">' + money(r.net) + '</td></tr>';
++  }
++  function renderLookback(st) {
++    var today = todayET(), both = st === 'BOTH', html = '', notes = [];
++    var lists = (both ? ['DII5', 'DII4'] : [st]).map(function (s5) { var inp = inputsFor(s5); return VP.lookback(DEFAULTS, s5, live, inp.params, today, 2); });
++    lists[0].forEach(function (r0, i) {
++      lists.forEach(function (l) {
++        var r = l[i];
++        html += lbRowHtml(r, esc(r.code) + ' <span class="sub">' + esc(VP.md(r.weekOf) + '–' + VP.md(r.end)) + '</span>' + (both ? ' · ' + esc(r.station) : ''), '');
++        r.missing.forEach(function (m) { notes.push(r.code + ' ' + r.station + ': ' + m); });
++        if (r.fleetSource) notes.push(r.code + ' ' + r.station + ' fleet: ' + r.fleetSource);
++      });
++      if (both) {
++        var c = VP.combineLookback(lists)[i];
++        html += lbRowHtml({ combined: true, peak: c.peak, peakHits: [], okamiPeak: null, flexPeak: null, actualPeak: null, scheduledPeak: null, sweepers: c.sweepers, spares: c.spares, shop: c.shop, need: c.need, efr: c.efr, paidVans: c.paidVans, overridden: c.overridden, vans: c.vans, pay: c.pay, rent: c.rent, ins: c.ins, net: c.net }, '<b>' + esc(c.code) + ' both</b>', 'tot');
++      }
++    });
++    $('.js-lb').innerHTML = html;
++    var p0 = inputsFor(both ? 'DII5' : st).params;
++    $('.js-lbnote').innerHTML = 'The two weeks that just ended. <b>Peak day</b> = highest single day across Route Target (Okami), Flex-up Route Target and routes actually completed (sweepers not counted); Scheduled is shown for information only. Van need uses today\'s boxes (' + p0.sweeperPct + '% sweepers, ' + p0.spares + ' spares, ' + (both ? 'DII5 ' + inputsFor('DII5').params.shop + ' / DII4 ' + inputsFor('DII4').params.shop : p0.shop) + ' shop). <b>Paid vans</b> = the higher of Amazon\'s EFR and the most routes actually completed in one day; a yellow tag means actual routes beat EFR. Money uses the same rate card as Fleet history (EFR slots filled branded, LMR, DSP owned, rentals; rent; insurance $' + p0.insurancePerDay + '/van/day). Vans cannot be added or returned in past weeks, so there are no controls here. ' +
++      (notes.length ? '<br><b>Sources and gaps:</b> ' + notes.map(esc).join(' · ') : '');
++  }
+   function renderHistory(st) {
+     var rows = live.history || [], html = '', note;
+     function forStation(s5) { var inp = inputsFor(s5); return VP.history(rows.filter(function (r) { return r.station === s5; }), inp.params); }
+@@ -1031,8 +1187,8 @@
+       pulling = false;
+       if (j.state !== 'done' && j.state !== 'failed') { pullMsg('The Cortex pull is not running (state: ' + (j.state || 'unknown') + '). Try again in a minute.'); return; }
+       if (j.state === 'failed') { pullMsg('The Cortex pull failed: ' + (j.error || 'no reason given') + ' The page still shows the last saved data.'); return; }
+-      pullMsg('Cortex pull finished' + (j.summary ? ' (' + j.summary + ')' : '') + (j.commitmentsNote ? '. ' + j.commitmentsNote : '') + (j.fleetNote ? '. ' + j.fleetNote : '') + '. Reloading…');
+-      reloadNow().then(function () { setTimeout(function () { pullMsg('Cortex pull finished' + (j.summary ? ' (' + j.summary + ')' : '') + (j.fleetNote ? '. ' + j.fleetNote : '') + '. Page reloaded with the new weeks.'); }, 600); });
++      pullMsg('Cortex pull finished' + (j.summary ? ' (' + j.summary + ')' : '') + (j.commitmentsNote ? '. ' + j.commitmentsNote : '') + (j.fleetNote ? '. ' + j.fleetNote : '') + (j.pastNote ? '. ' + j.pastNote : '') + '. Reloading…');
++      reloadNow().then(function () { setTimeout(function () { pullMsg('Cortex pull finished' + (j.summary ? ' (' + j.summary + ')' : '') + (j.fleetNote ? '. ' + j.fleetNote : '') + (j.pastNote ? '. ' + j.pastNote : '') + '. Page reloaded with the new weeks.'); }, 600); });
+     }).catch(function (e) { pulling = false; pullMsg('Could not check the Cortex pull: ' + e.message); });
+   }
+   function startPull() {
+@@ -1166,7 +1322,6 @@
+   route();
+ })();
+ </script>
+-
+ <script>
+ (function () {
+   var scope = document.documentElement.getAttribute('data-scope') || '';

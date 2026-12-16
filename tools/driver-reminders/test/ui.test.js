@@ -1,0 +1,143 @@
+/* Headless Chrome test of the code block next to the existing Operations Center block + Morning Count block.
+   Fixtures: real Dec 11 DII5 routes/stops/TBAs with FAKE names and last-4 digits; every Google request is answered locally; nothing leaves the box. */
+'use strict';
+const puppeteer = require('puppeteer-core');
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const D = __dirname, ROOT = path.join(D, '..'), SHOTS = path.join(ROOT, 'site/samples');
+cp.execSync('node build.js', { cwd: ROOT });
+const C = require('../src/core.js');
+const existing = fs.readFileSync('/workspace/ops-center-backup/operations-center-codeblock.html', 'utf8');
+const mc = fs.readFileSync('/workspace/ops-center-build/morning-count-codeblock.html', 'utf8');
+const mine = fs.readFileSync(path.join(ROOT, 'site/pickup-cdf-codeblock.html'), 'utf8');
+const html = '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"></head><body><div class="page-section"><div class="content-wrapper"><div class="sqs-row"><div class="sqs-col-12"><div class="sqs-block-code">' + existing + '</div><div class="sqs-block-code">' + mc + '</div><div class="sqs-block-code">' + mine + '</div></div></div></div></div></body></html>';
+const today = st => C.dayIn(Date.now(), C.STATIONS[st].tz);
+const snaps = {}; ['DII5', 'DII4'].forEach(st => { const s = JSON.parse(fs.readFileSync(path.join(D, 'fixtures/snap-' + st + '.json'), 'utf8')); s.date = today(st); s.compiledAt = Date.now() - 20 * 60000; s.sources.cdf.latestPostAt = s.sources.cdf.checkedAt = Date.now() - 50 * 60000; snaps[st] = s; });
+const csvq = v => '"' + String(v).replace(/"/g, '""') + '"';
+function remCsv() { return ['station,date,compiledAt,status,parts,json1,json2,json3,json4'].concat(['DII5', 'DII4'].map(st => { const s = snaps[st]; return [st, s.date, s.compiledAt, 'ok', 1, JSON.stringify(s), '', '', ''].map(csvq).join(','); })).join('\n'); }
+const cx290 = snaps.DII5.entries.find(e => e.route === 'CX290');
+let sendRows = [['M0', 'DII5', today('DII5'), 'CX290', 'sent', new Date(Date.now() - 5 * 60000).toISOString(), JSON.stringify({ last4: cx290.last4, keys: cx290.reasons.map(C.reasonKey) })]];
+function sendsCsv() { return ['request_id,station,date,route,status,status_at_iso,detail'].concat(sendRows.map(r => r.map(csvq).join(','))).join('\n'); }
+const results = []; function check(n, ok, x) { results.push({ n, ok: !!ok }); console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n + (x ? ' :: ' + x : '')); }
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1366, height: 900 });
+  await page.setRequestInterception(true);
+  const posts = [], blocked = [];
+  page.on('request', req => {
+    const u = req.url().split('#')[0], cors = { 'access-control-allow-origin': '*' };
+    if (u === 'http://test.local/') return req.respond({ status: 200, contentType: 'text/html', body: html });
+    if (/docs\.google\.com\/forms\/.*formResponse/.test(u)) { posts.push(Object.fromEntries(new URLSearchParams(req.postData() || ''))); return req.respond({ status: 200, headers: cors, body: 'ok' }); }
+    const m = u.match(/spreadsheets\/d\/([^/]+)\/gviz/);
+    if (m) { const sheet = new URL(u).searchParams.get('sheet'); const body = m[1] === '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg' ? (sheet === 'Reminders' ? remCsv() : sheet === 'ReminderSends' ? sendsCsv() : '') : ''; return req.respond({ status: 200, headers: cors, contentType: 'text/csv', body }); }
+    if (u.startsWith('http://test.local') || u.startsWith('data:')) return req.continue();
+    blocked.push(u); req.abort();
+  });
+  const errs = []; page.on('pageerror', e => errs.push(String(e)));
+  const consoleErr = []; page.on('console', m => { if (m.type() === 'error' && !/net::ERR_FAILED|Failed to load resource/.test(m.text())) consoleErr.push(m.text()); });
+  page.on('dialog', d => d.accept());
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const vis = sel => page.$eval(sel, e => { const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 0 && r.height > 0; }).catch(() => false);
+  const go = async h => { await page.evaluate(x => { location.hash = x; }, h); await sleep(900); };
+  const setSt = async x => { await page.evaluate(x => { localStorage.setItem('brdzStation', x); const d = document.getElementById('brdz-dash'); if (d) d.setAttribute('data-station', x); }, x); await sleep(1500); };
+  await page.goto('http://test.local/#/', { waitUntil: 'load' });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('brdzStation', 'DII5'); });
+  await page.goto('http://test.local/#/', { waitUntil: 'load' }); await sleep(800);
+  check('home: tool hidden', !(await vis('#pr-root [data-pr="report"]')));
+  await go('#/dispatch');
+  check('dispatch: Driver Reminders tile visible', await vis('a.pr-tile'));
+  const inGrid = await page.evaluate(() => { const t = document.querySelector('a.pr-tile'); const g = document.querySelector('[data-mc-tools="1"]') || document.querySelector('#mc-root .mc-grid'); return !!(t && g && g.contains(t)); });
+  check('dispatch: tile sits in the live Dispatch grid', inGrid);
+  await page.click('a.pr-tile'); await sleep(1500);
+  check('tile opens #/dispatch/reminders', (await page.evaluate(() => location.hash)) === '#/dispatch/reminders');
+  await setSt('DII5');
+  check('report visible, breadcrumb Home › Dispatch › Driver Reminders, no password field', (await vis('#pr-root [data-pr="report"]')) && /Home › Dispatch › Driver Reminders/.test(await page.$eval('.pr-crumbs', e => e.innerText)) && !(await page.$('#pr-root input[type=password]')));
+  check('other blocks hidden while the tool is open', !(await vis('#mc-root')) || !(await page.$('#mc-root')));
+  const n5 = await page.$$eval('#pr-root tbody tr[data-route]', t => t.length);
+  check('DII5: one row per driver (13)', n5 === 13, n5 + ' rows');
+  check('practice-mode banner shown', await vis('#pr-root [data-pr="practice"]'));
+  const status = await page.$eval('[data-pr="status"]', e => e.textContent);
+  check('status line: compiled time, routes read, CDF post time, practice', /Compiled .* ET · 76 CX routes read · CDF post .* ET · texting practice/.test(status), status);
+  const phones = await page.$$eval('#pr-root tbody tr[data-route] td:nth-child(4)', t => t.map(x => x.textContent));
+  check('personal cells masked •••-•••-XXXX (or No phone on file)', phones.every(p => /^\u2022\u2022\u2022-\u2022\u2022\u2022-\d{4}$/.test(p) || p === 'No phone on file'), phones.slice(0, 3).join(' | '));
+  const bodyTxt = await page.$eval('#pr-root', e => e.innerText);
+  check('no full phone number anywhere in the tool', !/\d{3}[-. ]\d{3}[-. ]\d{4}/.test(bodyTxt.replace('(555) 555-0100', '')));
+  const r300 = await page.$eval('tr[data-route="CX300"]', e => e.innerText);
+  check('CX300 chips: pickups + High-risk CDF with last 6 digits (844867), not the full TBA', /Pickup · stop 3/.test(r300) && /High-risk CDF · stop 27 · 844867/.test(r300) && !/TBA337418844867/.test(r300), r300.replace(/\s+/g, ' ').slice(0, 220));
+  const r398 = await page.$eval('tr[data-route="CX398"]', e => e.innerText);
+  check('CX398: First-leg/hub chips tagged "Already done in Cortex", row not selectable', /First-leg\/hub · stop 2/.test(r398) && /Already done in Cortex/.test(r398) && await page.$eval('tr[data-route="CX398"] input', e => e.disabled));
+  check('CX290 (texted 5 min ago) shows Sent and cannot be selected', /Sent/.test(await page.$eval('tr[data-route="CX290"]', e => e.innerText)) && await page.$eval('tr[data-route="CX290"] input', e => e.disabled));
+  check('CX304 (no phone) shows No phone on file and cannot be selected', /No phone on file/.test(await page.$eval('tr[data-route="CX304"]', e => e.innerText)) && await page.$eval('tr[data-route="CX304"] input', e => e.disabled));
+  await page.screenshot({ path: path.join(SHOTS, 'reminders-DII5.png'), fullPage: true });
+  await page.click('[data-pr="all"]'); await sleep(300);
+  const selN = await page.$$eval('#pr-root tbody tr[data-route] input:checked', t => t.length);
+  check('Select All ticks only the 10 textable rows (not sent / no phone / done)', selN === 10, selN + ' ticked');
+  check('button reads "Text selected drivers (practice, 10)"', /\(practice, 10\)/.test(await page.$eval('[data-pr="send"]', e => e.textContent)));
+  await page.click('[data-pr="all"]'); await sleep(300);
+  check('Select All again clears', (await page.$$eval('#pr-root tbody input:checked', t => t.length)) === 0 && await page.$eval('[data-pr="send"]', e => e.disabled));
+  await page.click('tr[data-route="CX300"] [data-pr="prev"]'); await sleep(300);
+  const sms = await page.$eval('#pr-root .pr-sms', e => e.textContent).catch(() => '');
+  check('SMS preview: combined text with pickups + CDF wording + last 6', /^BRDZ Dispatch - CX300 reminders for today:/.test(sms) && /Pickup at stop 3/.test(sms) && /High-risk CDF at stop 27 \(pkgs ending 844867, 752383, 266522, 848778\): handle with care, make sure it goes to the right address, and follow all customer notes while respecting the property\./.test(sms) && /Questions\? Call dispatch\.$/.test(sms), sms.slice(0, 120));
+  check('preview shows characters / segments / from Quo Operations', /characters · \d+ text segments? · from Quo Operations \(616\) 333-4085/.test(await page.$eval('#pr-root tr.prev .pr-smsmeta', e => e.textContent)));
+  for (const r of ['CX300', 'CX301', 'CX311']) await page.click('tr[data-route="' + r + '"] input');
+  await sleep(200);
+  await page.click('[data-pr="send"]'); await sleep(400);
+  const conf = await page.$eval('[data-pr="confirm"]', e => e.innerText).catch(() => '');
+  check('confirm panel lists the 3 drivers with masked cells before anything is sent', (await vis('[data-pr="confirm"]')) && /Record 3 practice texts\?/.test(conf) && /CX300 · Example Driver .* · \u2022\u2022\u2022-\u2022\u2022\u2022-\d{4}/.test(conf) && posts.length === 0, conf.replace(/\s+/g, ' ').slice(0, 160));
+  await page.screenshot({ path: path.join(SHOTS, 'reminders-DII5-confirm.png') });
+  await page.click('[data-pr="cancel"]'); await sleep(200);
+  check('Cancel closes the panel, nothing sent', !(await vis('[data-pr="confirm"]')) && posts.length === 0);
+  await page.click('[data-pr="send"]'); await sleep(300);
+  await page.evaluate(() => { const b = document.querySelector('[data-pr="go"]'); b.click(); b.click(); b.click(); });
+  await sleep(1500);
+  check('double-press guard: three fast clicks -> exactly one Form request', posts.length === 1, posts.length + ' posts');
+  const p0 = posts[0] || {};
+  check('Form request: type=remind, station DII5, route_code CX300,CX301,CX311, no phone in it', p0['entry.1652042874'] === 'remind' && p0['entry.491494939'] === 'DII5' && p0['entry.899486395'] === 'CX300,CX301,CX311' && Object.keys(p0).filter(k => k !== 'entry.693955874' && k !== 'entry.979747064').every(k => !/\d{7,}/.test(p0[k])), JSON.stringify(p0).slice(0, 200));
+  const q = await page.$$eval('tr[data-route] ', t => t.filter(r => ['CX300', 'CX301', 'CX311'].includes(r.dataset.route)).map(r => r.innerText.includes('Queued') && r.querySelector('input').disabled));
+  check('pressed rows show Queued and are locked', q.length === 3 && q.every(Boolean));
+  check('request-sent note shown', /Request sent for CX300, CX301, CX311/.test(await page.$eval('[data-pr="notes"]', e => e.innerText)));
+  await page.reload({ waitUntil: 'load' }); await sleep(2500);
+  check('after a reload the pressed rows stay Queued (no double text from a second browser press)', /Queued/.test(await page.$eval('tr[data-route="CX300"]', e => e.innerText)));
+  // server answers: CX300 practice
+  sendRows.push([p0['entry.1354800079'], 'DII5', today('DII5'), 'CX301', 'practice', new Date(Date.now() + 1000).toISOString(), JSON.stringify({ last4: '1037', keys: [], why: 'texting is in practice mode' })]);
+  await page.click('[data-pr="reload"]'); await sleep(1500);
+  check('server status shows per driver (CX301 Practice (not sent))', /Practice \(not sent\)/.test(await page.$eval('tr[data-route="CX301"]', e => e.innerText)));
+  // Re-check CDF button
+  snaps.DII5.sources.cdf.status = 'no-post-yet'; snaps.DII5.sources.cdf.posts = 0;
+  await page.click('[data-pr="reload"]'); await sleep(1500);
+  check('Re-check CDF button appears when no CDF post has arrived', await vis('[data-pr="recheck"]'));
+  await page.click('[data-pr="recheck"]'); await sleep(800);
+  check('Re-check sends one remind-refresh request', posts.length === 2 && posts[1]['entry.1652042874'] === 'remind-refresh' && posts[1]['entry.491494939'] === 'DII5');
+  snaps.DII5.sources.cdf.status = 'ok';
+  // DII4
+  await setSt('DII4'); await sleep(800);
+  const t4 = await page.$eval('[data-pr="st"]', e => e.textContent);
+  const n4 = await page.$$eval('#pr-root tbody tr[data-route]', t => t.length);
+  check('header toggle to DII4 switches the list (2 rows)', t4 === 'DII4' && n4 === 2, t4 + ' ' + n4);
+  const r180 = await page.$eval('tr[data-route="CX180"]', e => e.innerText);
+  check('DII4 CDF chip shows the entire TBA', /TBA337447147012/.test(r180), r180.replace(/\s+/g, ' '));
+  check('DII4 has no Re-check button', !(await vis('[data-pr="recheck"]')));
+  await page.click('tr[data-route="CX180"] [data-pr="prev"]'); await sleep(300);
+  check('DII4 preview text carries the full TBA', /pkg TBA337447147012/.test(await page.$eval('#pr-root .pr-sms', e => e.textContent)));
+  await page.screenshot({ path: path.join(SHOTS, 'reminders-DII4.png'), fullPage: true });
+  await setSt('DII5');
+  check('back to DII5', (await page.$$eval('#pr-root tbody tr[data-route]', t => t.length)) === 13);
+  // mobile
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await sleep(800);
+  const overflow = await page.evaluate(() => ({ sw: document.querySelector('#pr-root').scrollWidth, w: document.querySelector('#pr-root').clientWidth, tw: document.querySelector('#pr-root .pr-tablewrap').scrollWidth, tc: document.querySelector('#pr-root .pr-tablewrap').clientWidth }));
+  check('mobile: no horizontal scroll inside the tool (root and table)', overflow.sw <= overflow.w + 1 && overflow.tw <= overflow.tc + 1, JSON.stringify(overflow));
+  check('mobile: Select all still reachable', await vis('[data-pr="all"]'));
+  await page.screenshot({ path: path.join(SHOTS, 'reminders-mobile.png'), fullPage: true });
+  await page.setViewport({ width: 1366, height: 900 }); await go('#/dispatch'); await sleep(500);
+  await page.screenshot({ path: path.join(SHOTS, 'dispatch-tile.png') });
+  await go('#/');
+  check('leaving the tool hides it again', !(await vis('#pr-root [data-pr="report"]')));
+  const ours = errs.concat(consoleErr).filter(e => /pr-|PRCore|reminder/i.test(e) || true);
+  check('0 page errors / console errors', ours.length === 0, ours.slice(0, 3).join(' | '));
+  check('no request left the box', blocked.filter(u => !/fonts|squarespace|static1|favicon|unpkg|jsdelivr|script\.google\.com/.test(u)).length === 0, blocked.filter(u => !/script\.google\.com/.test(u)).slice(0, 3).join(' '));
+  await browser.close();
+  const fails = results.filter(r => !r.ok).length;
+  console.log('\n' + (results.length - fails) + '/' + results.length + ' passed');
+  fs.writeFileSync(path.join(D, 'ui-results.json'), JSON.stringify({ passed: results.length - fails, total: results.length, results, blockedOtherHosts: blocked.map(x => x.split('?')[0]) }, null, 1));
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

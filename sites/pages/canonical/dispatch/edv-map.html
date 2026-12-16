@@ -1,0 +1,717 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ) — EDV MILEAGE MAP + CHARGE CHECK  (Dispatch tool)
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode), placed BELOW the existing
+     Operations Center code block (and below the Morning Count block, if installed) on the same page.
+     It does not touch or edit any other block. It only:
+       - reads the existing block's station toggle (data-station on #brdz-dash) — read-only,
+       - adds an "EDV Mileage Map" tile on Dispatch (#/dispatch). The tile is parked in
+         Morning Count's fallback grid (#mc-root [data-mc="launch"] .mc-grid) so Morning
+         Count can adopt it into the live Dispatch grid ([data-mc-tools="1"]) and put it
+         back when the existing block rebuilds that grid. Without Morning Count, it uses
+         its own launch grid.
+       - shows today's start-of-day report at #/dispatch/edv-map.
+     Data: Google Sheet "BRDZ EDV Data" (tabs DII5, DII4), read as CSV (gviz). Map: Leaflet + OpenStreetMap.
+     Shows route codes, planned miles, route center points, van names, VIN last 4 and charge readings.
+     Never shows driver names, transporter IDs or van/driver GPS.
+     Refresh buttons (on demand only). While today's report is still missing, the page re-checks the sheet by itself
+     every 5 minutes (read-only, never requests anything); once today's report is loaded, that auto-recheck stops and
+     dispatchers use the Refresh buttons when they want an update:
+       - Refresh charge status: reloads the sheet and asks Lucy to re-read Rivian FleetOS only (charge + van picks).
+         With no report for today yet, it is a plain read-only "Reload".
+       - Refresh map: fail-safe, ONLY if the scheduled morning pull failed. Asks Lucy to rebuild the whole map and charge,
+         also when today's map is missing. It has a visible caption "Only if the scheduled pull failed".
+     Requests go through the same anonymous Google Form as Late RTS "Update now" (type edv-refresh, mode charge|full); no key, no Apps Script.
+     ============================================================ -->
+<div id="edv-root" class="edv-root" data-edv-view="off">
+  <style>
+    body:has(#edv-root[data-edv-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#edv-root[data-edv-view="report"]) #brdz-dash,
+    body:has(#edv-root[data-edv-view="launch"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#edv-root[data-edv-view="report"]) .page-section:has(#brdz-dash),
+    body:has(#edv-root[data-edv-view="launch"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#edv-root[data-edv-view="report"]) #mc-root,
+    body:has(#edv-root[data-edv-view="report"]) #dv-root,
+    body:has(#edv-root[data-edv-view="report"]) #lr-root { display: none !important; }
+
+    .edv-root {
+      --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7; --org-bg: #FFEDD5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink); background: var(--bg); width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px;
+    }
+    .edv-root[data-edv-view="off"] { display: none !important; }
+    .edv-root[data-edv-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .edv-root *, .edv-root *::before, .edv-root *::after { box-sizing: border-box; }
+    .edv-root [hidden] { display: none !important; }
+    .edv-root h2, .edv-root h3, .edv-root p, .edv-root ul { margin: 0; }
+
+    .edv-root .edv-launch { padding: 0 32px 28px; }
+    .edv-root .edv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    a.edv-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    a.edv-tile:hover, a.edv-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.edv-tile .edv-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.edv-tile .edv-icon svg { width: 34px; height: 34px; }
+    a.edv-tile .edv-name { font-size: 20px; font-weight: 700; }
+    a.edv-tile .edv-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+
+    .edv-root .edv-body { padding: 28px 32px; }
+    .edv-root .edv-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .edv-root .edv-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .edv-root .edv-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .edv-root h2.edv-h { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .edv-root .edv-lede { color: var(--muted); margin-bottom: 14px; max-width: 780px; }
+    .edv-root .edv-btn { font: inherit; font-weight: 700; border: 1px solid var(--red); background: var(--red); color: #fff; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .edv-root .edv-btn[disabled] { opacity: .6; cursor: wait; }
+    .edv-root .edv-btn.alt { background: #fff; color: var(--red); }
+    .edv-root .edv-actions { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: flex-start; }
+    .edv-root .edv-failsafe { display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 100%; }
+    .edv-root .edv-failsafe .edv-btn { width: 100%; }
+    .edv-root .edv-failnote { font-size: 11px; font-weight: 700; line-height: 1.25; color: #92400E; text-align: center; }
+    .edv-root .edv-req { font-size: 14px; font-weight: 600; margin: -8px 0 14px; padding: 8px 12px; border-radius: 8px; background: #EFF6FF; color: #1E3A8A; }
+    .edv-root .edv-req.good { background: var(--good-bg); color: var(--good); }
+    .edv-root .edv-req.bad { background: var(--bad-bg); color: var(--bad); }
+    .edv-root .edv-help { font-size: 12px; color: var(--muted); margin: 0 0 8px; max-width: 780px; }
+    .edv-root .edv-status { font-size: 13px; color: var(--muted); margin: 6px 0 16px; min-height: 18px; }
+    .edv-root .edv-status.bad { color: var(--bad); font-weight: 700; }
+    .edv-root .edv-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .edv-root .edv-own button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .edv-root .edv-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .edv-root .edv-example { background: #FDE68A; border: 2px dashed #B45309; color: #78350F; font-weight: 800; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; letter-spacing: .3px; }
+    .edv-root .edv-empty { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 22px; font-size: 18px; font-weight: 700; }
+    .edv-root .edv-empty small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+    .edv-root .edv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .edv-root .edv-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+    .edv-root .edv-card .k { font-size: 13px; color: var(--muted); }
+    .edv-root .edv-card .v { font-size: 30px; font-weight: 800; margin-top: 2px; line-height: 1.15; }
+    .edv-root .edv-card .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .edv-root .edv-card.hot { border-color: var(--red); } .edv-root .edv-card.hot .v { color: var(--red); }
+
+    .edv-root .edv-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .edv-root .edv-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .edv-root .edv-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .edv-root .edv-mapwrap { position: relative; }
+    .edv-root .edv-map { height: 620px; width: 100%; border-radius: 10px; overflow: hidden; background: #E5E7EB; z-index: 0; }
+    .edv-root .edv-pill { width: 44px; height: 19px; border-radius: 9.5px; border: 1.5px solid #fff; color: #fff; font: bold 11px Arial, sans-serif; line-height: 16px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.35); white-space: nowrap; }
+    .edv-root .edv-legend { background: rgba(255,255,255,.96); padding: 10px 12px; border-radius: 8px; width: 210px; font: 12px Arial, sans-serif; color: #111; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+    .edv-root .edv-legend b { display: block; margin-bottom: 6px; }
+    .edv-root .edv-legend .bar { height: 14px; border-radius: 3px; background: linear-gradient(90deg, rgb(0,96,255), rgb(224,0,0)); }
+    .edv-root .edv-legend .ends { display: flex; justify-content: space-between; margin: 3px 0 6px; font-weight: 700; }
+    .edv-root .edv-legend .note { color: #555; font-size: 11px; }
+    .edv-root .edv-longest { font-size: 14px; margin-top: 10px; }
+    .edv-root .edv-mis { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .edv-root .edv-van { position: relative; display: inline-block; padding-right: 11px; }
+    .edv-root .edv-dot { position: absolute; top: -2px; right: 0; width: 8px; height: 8px; border-radius: 50%; background: #DC2626; box-shadow: 0 0 0 1px #fff; }
+    .edv-root .edv-dot-legend { font-size: 13px; color: var(--muted); margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+    .edv-root .edv-dot-legend .edv-dot { position: static; display: inline-block; flex: none; }
+    .edv-root .edv-shortfall { background: var(--bad-bg); color: var(--bad); font-weight: 700; border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
+
+    .edv-root .edv-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .edv-root .edv-chip { border-radius: 12px; padding: 10px 14px; min-width: 150px; }
+    .edv-root .edv-chip .n { font-size: 26px; font-weight: 800; line-height: 1.1; }
+    .edv-root .edv-chip .l { font-size: 12px; font-weight: 700; }
+    .edv-root .edv-chip.ok { background: var(--good-bg); color: var(--good); }
+    .edv-root .edv-chip.part { background: var(--warn-bg); color: #92400E; }
+    .edv-root .edv-chip.red { background: var(--bad-bg); color: var(--bad); }
+    .edv-root .edv-chip.none { background: #F3F4F6; color: #374151; }
+    .edv-root .edv-tablewrap { overflow-x: auto; margin-bottom: 14px; }
+    .edv-root table.edv-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .edv-root .edv-table th, .edv-root .edv-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    .edv-root .edv-table th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .edv-root .edv-table td.r, .edv-root .edv-table th.r { text-align: right; }
+    .edv-root .edv-table td.none { color: var(--bad); font-weight: 700; white-space: normal; }
+    .edv-root .edv-group { margin: 10px 0; padding: 10px 12px; border-radius: 10px; border-left: 5px solid; }
+    .edv-root .edv-group h4 { margin: 0 0 4px; font-size: 14px; }
+    .edv-root .edv-group ul { list-style: none; padding: 0; font-size: 14px; }
+    .edv-root .edv-group li { padding: 2px 0; }
+    .edv-root .edv-group.red { border-color: #DC2626; background: #FEF2F2; }
+    .edv-root .edv-group.orange { border-color: #EA580C; background: #FFF7ED; }
+    .edv-root .edv-group.yellow { border-color: #CA8A04; background: #FEFCE8; }
+    .edv-root .edv-group.noreading { border-color: #9CA3AF; background: #F9FAFB; }
+    .edv-root .edv-group.ok { border-color: #16A34A; background: #F0FDF4; }
+    .edv-root .edv-vin { color: var(--muted); font-size: 12px; margin-left: 4px; }
+    .edv-root .edv-warn { font-size: 13px; color: #92400E; margin-top: 10px; }
+    .edv-root .edv-foot { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    @media (max-width: 640px) { .edv-root .edv-body, .edv-root .edv-launch { padding-left: 14px; padding-right: 14px; } .edv-root .edv-map { height: 460px; } }
+  </style>
+
+  <div class="edv-launch" data-edv="launch" hidden>
+    <div class="edv-grid" data-edv="grid">
+      <a class="bd-tile edv-tile" data-edv="tile" href="#/dispatch/edv-map">
+        <div class="edv-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+        <div><div class="edv-name">EDV Mileage Map</div><div class="edv-desc">Today's EDV routes by planned miles, van charge and long-route picks</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="edv-body" data-edv="report" hidden>
+    <div class="edv-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › EDV Mileage Map</div>
+    <div class="edv-own" data-edv="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII4" aria-pressed="false">DII4</button><button type="button" data-st="DII5" aria-pressed="false">DII5</button>
+    </div>
+    <div class="edv-titlerow">
+      <h2 class="edv-h">EDV Mileage Map · <span data-edv="st">DII4</span></h2>
+      <div class="edv-actions">
+        <button type="button" class="edv-btn" data-edv="refresh" title="Reload the sheet and re-read Rivian FleetOS charge (about 2–5 min)">&#8635; Refresh charge status</button>
+        <div class="edv-failsafe" data-edv="failsafewrap">
+          <button type="button" class="edv-btn alt" data-edv="full" aria-describedby="edv-failnote" title="Only if the scheduled pull failed: rebuilds the whole map and charge from Slack, Cortex and FleetOS (about 5–15 min)">&#10227; Refresh map</button>
+          <span class="edv-failnote" id="edv-failnote" data-edv="failnote">Only if the scheduled pull failed</span>
+        </div>
+      </div>
+    </div>
+    <p class="edv-lede">Start-of-day planning report for today's electric (Rivian) routes. Built each morning from Amazon's miles file, Cortex route centers and Rivian FleetOS charge readings. <b>Refresh charge status</b> re-reads FleetOS only. <b>Refresh map</b> is only for when the scheduled morning pull failed; it rebuilds the whole map and charge. Times are <span data-edv="tz">CT</span>.</p>
+    <div class="edv-status" data-edv="status"></div>
+    <div class="edv-req" data-edv="req" role="status" aria-live="polite" hidden></div>
+    <p class="edv-help" data-edv="help">Refresh charge status: fresh van charge numbers and long-route picks, usually 2–5 min. Refresh map: only if the scheduled pull failed at the time it was supposed to run. It rebuilds the whole map and charge, and builds today's map if it is missing, usually 5–15 min. While today's report is still missing, the page re-checks the sheet by itself every 5 minutes; once today's report is loaded, it stops, so press Refresh charge status when you want an update. Only these buttons ask for new FleetOS readings.</p>
+    <div class="edv-example" data-edv="example" hidden>EXAMPLE DATA — test sample only, not real routes or vans.</div>
+    <div class="edv-empty" data-edv="empty" hidden></div>
+
+    <div data-edv="data" hidden>
+      <div class="edv-cards" data-edv="cards"></div>
+      <div class="edv-panel">
+        <h3 data-edv="maptitle">EDV routes by planned miles</h3>
+        <div class="hint">Labels sit at each route's center. Blue = fewest planned miles, red = most. Lines point to the true spot where a label was moved to stay readable.</div>
+        <div class="edv-mapwrap"><div class="edv-map" data-edv="map"></div></div>
+        <div class="edv-longest" data-edv="longest"></div>
+        <div class="edv-mis" data-edv="mis"></div>
+      </div>
+      <div class="edv-panel" data-edv="charge"></div>
+      <div class="edv-foot" data-edv="foot"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('edv-root');
+    if (!root || root.__edvInit) return; root.__edvInit = true;
+
+    /* ---------- settings (filled in at install; see INSTALL.md) ---------- */
+    var SHEET_ID = '1OWj66o14FNO5c2Gy5Gjiq-GyNlM1ZMpIK7kfK5qrDSw';   // "BRDZ EDV Data" (tabs DII5, DII4); needs Anyone-with-the-link Viewer
+    var LEAFLET_JS  = { src: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',  sri: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=' };
+    var LEAFLET_CSS = { src: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', sri: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=' };
+    var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET', ready: 'about 9:00 AM ET' }, DII4: { tz: 'America/Chicago', zone: 'CT', ready: 'shortly after 8:40 AM CT' } };
+    var AUTO_MS = 300000, FETCH_TIMEOUT_MS = 20000;
+    /* On-demand refresh requests: the same anonymous Google Form + link-shared Requests sheet as Late RTS "Update now" (no key, no Apps Script).
+       Rows land as type edv-refresh, station, mode charge|full. Lucy's watcher answers on the "RefreshStatus" tab of the data sheet. */
+    var REQ_SHEET_ID = '1Q8Yq62M2EEbccarESWzQDESq3jKbDBNkqfHDCOPvshk'; // "BRDZ Late RTS Requests": Form responses, link-shared Viewer (read only here)
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var POLL_MS = 20000, CONFIRM_MS = 24000, TIMEOUT_MS = { charge: 12 * 60000, full: 25 * 60000 };
+    var writesOn = !!FORM_URL && !!REQ_SHEET_ID && Object.keys(ENTRY).every(function (k) { return !!ENTRY[k]; });
+
+    function q(n) { return root.querySelector('[data-edv="' + n + '"]'); }
+    var el = { launch: q('launch'), report: q('report'), st: q('st'), tz: q('tz'), own: q('own'), refresh: q('refresh'), full: q('full'), failsafewrap: q('failsafewrap'), req: q('req'), status: q('status'),
+               example: q('example'), empty: q('empty'), data: q('data'), cards: q('cards'), map: q('map'), maptitle: q('maptitle'),
+               longest: q('longest'), mis: q('mis'), charge: q('charge'), foot: q('foot'), tile: q('tile'), grid: q('grid') };
+
+    /* ---------- station: follow the existing block's toggle (read-only) ---------- */
+    var station = 'DII4', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() {
+      var s = dash && dash.getAttribute('data-station');
+      if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} }
+      if (!valid(s)) { var m = location.search.match(/[?&]station=(DII4|DII5)/i); s = m && m[1].toUpperCase(); }
+      return valid(s) ? s : station;
+    }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownButtons = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownButtons.length; i++) ownButtons[i].setAttribute('aria-pressed', ownButtons[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownButtons.length; i++) ownButtons[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250);
+      else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- helpers ---------- */
+    function todayIn(tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+    function timeIn(iso, tz) { var t = Date.parse(iso); if (isNaN(t)) return ''; return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(t)); }
+    function seenIn(iso, tz) { var t = Date.parse(iso); if (isNaN(t)) return 'unknown'; return new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(t)); }
+    function dayLabel(iso) { var p = iso.split('-'); return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'numeric', day: 'numeric' }).format(new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12))).replace(',', ''); }
+    function md(iso) { var p = iso.split('-'); return (+p[1]) + '/' + (+p[2]); }
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; return n; }
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'edv-status' + (bad ? ' bad' : ''); }
+    function color(mi, lo, hi) {
+      var t = hi > lo ? Math.max(0, Math.min(1, (mi - lo) / (hi - lo))) : 0.5;
+      return 'rgb(' + Math.round(0 + 224 * t) + ',' + Math.round(96 - 96 * t) + ',' + Math.round(255 - 255 * t) + ')';
+    }
+    function vinTxt(v) { return 'VIN …' + v.last4; }
+    function vanNameEl(v) {
+      var wrap = mk('b', 'edv-van');
+      wrap.appendChild(document.createTextNode(v.name));
+      if (v.inMaintenance) {
+        var dot = mk('span', 'edv-dot');
+        dot.title = 'In maintenance';
+        dot.setAttribute('aria-label', 'In maintenance');
+        wrap.appendChild(dot);
+      }
+      return wrap;
+    }
+    function noRouteDay(iso) {
+      var p = String(iso).split('-'), y = +p[0], m = +p[1], d = +p[2];
+      if (m === 7 && d === 4) return 'Independence Day';
+      if (m === 12 && d === 25) return 'Christmas Day';
+      if (m === 12 && d === 26) return 'the day after Christmas';
+      if (m === 1 && d === 1) return "New Year's Day";
+      if (m === 11) { var f = new Date(Date.UTC(y, 10, 1)).getUTCDay(); if (d === 1 + ((4 - f + 7) % 7) + 21) return 'Thanksgiving Day'; }
+      return '';
+    }
+    function normDate(s) {
+      s = String(s || '').trim();
+      var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+      return '';
+    }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    /* One row per update; the portal uses today's row with the highest revision (then latest builtAt). */
+    function latestFromCsv(rows, wantDate) {
+      if (!rows.length) return null;
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      var iDate = head.indexOf('date'), iJson = head.indexOf('json'), iRev = head.indexOf('revision'), iBuilt = head.indexOf('builtat');
+      if (iDate < 0 || iJson < 0) return null;
+      var best = null, bestRev = -1, bestBuilt = '';
+      for (var r = 1; r < rows.length; r++) {
+        if (normDate(rows[r][iDate]) !== wantDate) continue;
+        var rev = iRev >= 0 ? Number(rows[r][iRev]) || 0 : 0;
+        var built = iBuilt >= 0 ? String(rows[r][iBuilt] || '') : '';
+        if (!best || rev > bestRev || (rev === bestRev && built > bestBuilt)) {
+          try { best = JSON.parse(rows[r][iJson]); bestRev = rev; bestBuilt = built; } catch (e) {}
+        }
+      }
+      return best;
+    }
+
+    /* ---------- Leaflet (loaded on first use, pinned version + SRI) ---------- */
+    var leafletP = null;
+    function loadLeaflet() {
+      if (window.L && window.L.map) return Promise.resolve(window.L);
+      if (leafletP) return leafletP;
+      leafletP = new Promise(function (res, rej) {
+        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = LEAFLET_CSS.src; css.integrity = LEAFLET_CSS.sri; css.crossOrigin = 'anonymous'; document.head.appendChild(css);
+        var s = document.createElement('script'); s.src = LEAFLET_JS.src; s.integrity = LEAFLET_JS.sri; s.crossOrigin = 'anonymous';
+        s.onload = function () { window.L ? res(window.L) : rej(new Error('no L')); };
+        s.onerror = function () { leafletP = null; rej(new Error('Leaflet failed to load')); };
+        document.head.appendChild(s);
+      });
+      return leafletP;
+    }
+
+    /* ---------- label spreading (same rules as the Slack map: 44x19 pills, 4px gap, weak pull, zero overlaps) ---------- */
+    var PW = 44, PH = 19, GAP = 4;
+    function spread(pts, W, H, avoid) {
+      var L = pts.map(function (p) { return { x: p.x, y: p.y, tx: p.x, ty: p.y }; });
+      var minX = 26, maxX = W - 26, minY = 14, maxY = H - 14;
+      function clamp(a) { a.x = Math.max(minX, Math.min(maxX, a.x)); a.y = Math.max(minY, Math.min(maxY, a.y)); }
+      function sep(a, b) {
+        var dx = b.x - a.x, dy = b.y - a.y, ox = PW + GAP - Math.abs(dx), oy = PH + GAP - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) return false;
+        if (ox < oy) { var sx = (dx === 0 ? (Math.random() < .5 ? -1 : 1) : (dx > 0 ? 1 : -1)) * ox / 2; a.x -= sx; b.x += sx; }
+        else { var sy = (dy === 0 ? (Math.random() < .5 ? -1 : 1) : (dy > 0 ? 1 : -1)) * oy / 2; a.y -= sy; b.y += sy; }
+        return true;
+      }
+      function pushOut(a) {                       // keep labels off the legend box
+        if (!avoid) return;
+        var cx = Math.max(avoid.x, Math.min(avoid.x + avoid.w, a.x)), cy = Math.max(avoid.y, Math.min(avoid.y + avoid.h, a.y));
+        var inX = a.x > avoid.x - PW / 2 - GAP && a.x < avoid.x + avoid.w + PW / 2 + GAP, inY = a.y > avoid.y - PH / 2 - GAP && a.y < avoid.y + avoid.h + PH / 2 + GAP;
+        if (!(inX && inY)) return;
+        var dl = a.x - (avoid.x - PW / 2 - GAP), dr = (avoid.x + avoid.w + PW / 2 + GAP) - a.x, dt = a.y - (avoid.y - PH / 2 - GAP), db = (avoid.y + avoid.h + PH / 2 + GAP) - a.y;
+        var m = Math.min(dl, dr, dt, db);
+        if (m === dl) a.x -= dl; else if (m === dr) a.x += dr; else if (m === dt) a.y -= dt; else a.y += db;
+        void cx; void cy;
+      }
+      for (var r = 0; r < 3000; r++) {
+        var moved = false;
+        for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (sep(L[i], L[j])) moved = true;
+        for (var k = 0; k < L.length; k++) { var a = L[k]; a.x += (a.tx - a.x) * 0.02; a.y += (a.ty - a.y) * 0.02; pushOut(a); clamp(a); }
+        if (!moved && r > 50) break;
+      }
+      for (var f = 0; f < 400; f++) {           // final pure separation
+        var any = false;
+        for (var i2 = 0; i2 < L.length; i2++) for (var j2 = i2 + 1; j2 < L.length; j2++) if (sep(L[i2], L[j2])) any = true;
+        for (var k2 = 0; k2 < L.length; k2++) { pushOut(L[k2]); clamp(L[k2]); }
+        if (!any) break;
+      }
+      var overlaps = 0;
+      for (var a1 = 0; a1 < L.length; a1++) for (var b1 = a1 + 1; b1 < L.length; b1++)
+        if (Math.abs(L[a1].x - L[b1].x) < PW && Math.abs(L[a1].y - L[b1].y) < PH) overlaps++;
+      return { labels: L, overlaps: overlaps };
+    }
+
+    /* ---------- map ---------- */
+    var map = null, layer = null, legendCtl = null, current = null;
+    function destroyMap() { if (map) { map.remove(); map = null; layer = null; legendCtl = null; } }
+    function drawMap(snap) {
+      return loadLeaflet().then(function (L) {
+        destroyMap();
+        var st = snap.stats;
+        map = L.map(el.map, { zoomSnap: 0.25, scrollWheelZoom: false, attributionControl: true });
+        L.tileLayer(TILES, { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+        legendCtl = L.control({ position: 'bottomleft' });
+        legendCtl.onAdd = function () {
+          var d = mk('div', 'edv-legend');
+          d.appendChild(mk('b', '', snap.station + ' BRDZ · ' + dayLabel(snap.date) + ' · EDV routes by planned miles'));
+          d.appendChild(mk('div', 'bar'));
+          var ends = mk('div', 'ends'); ends.appendChild(mk('span', '', st.lo + ' mi')); ends.appendChild(mk('span', '', st.hi + ' mi')); d.appendChild(ends);
+          d.appendChild(mk('div', 'note', st.n + ' EDV (Rivian) routes, labels at each route\'s center. Gas vans not shown. Lines point to the true spot where a label was moved to stay readable. Miles: ' + (snap.station === 'DII5' ? 'BRDZ Sendout' : 'Wave Sheet') + ' ' + md(snap.date) + '.'));
+          return d;
+        };
+        legendCtl.addTo(map);
+        layer = L.layerGroup().addTo(map);
+        var bounds = L.latLngBounds(snap.routes.map(function (r) { return [r.lat, r.lng]; }));
+        map.fitBounds(bounds, { padding: [60, 70], maxZoom: 12, animate: false });
+        var relayout = function () { placeLabels(L, snap); };
+        map.on('zoomend', relayout); map.on('resize', relayout);
+        relayout();
+      });
+    }
+    function placeLabels(L, snap) {
+      if (!map || !layer) return;
+      layer.clearLayers();
+      var size = map.getSize(), st = snap.stats;
+      var legEl = legendCtl && legendCtl.getContainer(), avoid = null;
+      if (legEl) { var mr = el.map.getBoundingClientRect(), lr = legEl.getBoundingClientRect(); avoid = { x: lr.left - mr.left, y: lr.top - mr.top, w: lr.width, h: lr.height }; }
+      var rs = snap.routes.slice().sort(function (a, b) { return a.miles - b.miles; });   // lowest first so highest sits on top
+      var pts = rs.map(function (r) { return map.latLngToContainerPoint([r.lat, r.lng]); });
+      var res = spread(pts, size.x, size.y, avoid);
+      el.map.setAttribute('data-overlaps', String(res.overlaps));
+      el.map.setAttribute('data-labels', String(res.labels.length));
+      rs.forEach(function (r, i) {
+        var lab = res.labels[i], c = color(r.miles, st.lo, st.hi);
+        var at = map.containerPointToLatLng([lab.x, lab.y]);
+        if (Math.hypot(lab.x - lab.tx, lab.y - lab.ty) > 6) {
+          L.polyline([[r.lat, r.lng], at], { color: '#333', weight: 1.5, interactive: false }).addTo(layer);
+          L.circleMarker([r.lat, r.lng], { radius: 3.5, color: c, fillColor: c, fillOpacity: 1, weight: 0, interactive: false }).addTo(layer);
+        }
+        var icon = L.divIcon({ className: '', iconSize: [PW, PH], iconAnchor: [PW / 2, PH / 2],
+          html: '<div class="edv-pill" style="background:' + c + '" title="' + r.code + ' · ' + Math.round(r.miles) + ' planned mi">' + r.code + '</div>' });
+        L.marker(at, { icon: icon, keyboard: false, zIndexOffset: i * 10 }).addTo(layer);
+      });
+    }
+
+    /* ---------- render ---------- */
+    function card(k, v, s, hot) { var c = mk('div', 'edv-card' + (hot ? ' hot' : '')); c.appendChild(mk('div', 'k', k)); c.appendChild(mk('div', 'v', v)); if (s) c.appendChild(mk('div', 's', s)); return c; }
+    function render(resp) {
+      var cfg = STATIONS[station], snap = resp.snapshot;
+      if (resp.noRouteDay) { showEmpty('No routes today (' + resp.noRouteDay + ').', 'The EDV map is not built on no-route days.'); return Promise.resolve(); }
+      if (!snap || snap.status !== 'ok' || snap.date !== todayIn(cfg.tz) || snap.station !== station) {
+        showEmpty('No EDV map yet for today.', 'It is built each morning once Amazon posts the miles file (' + station + ': ready ' + cfg.ready + '). If it is missing by then, Clifford is notified. If the scheduled pull failed, you can press Refresh map to build it now.');
+        return Promise.resolve();
+      }
+      current = snap;
+      el.empty.hidden = true; el.data.hidden = false; el.example.hidden = !snap.example;
+      var st = snap.stats;
+      clear(el.cards);
+      el.cards.appendChild(card('EDV routes', String(st.n), dayLabel(snap.date), true));
+      el.cards.appendChild(card('Planned miles', st.lo + '–' + st.hi, 'lowest – highest'));
+      el.cards.appendChild(card('Average', st.avg + ' mi', 'per EDV route'));
+      var ch = snap.charge || {};
+      if (ch.status === 'ok') {
+        el.cards.appendChild(card('Charged', String(ch.charged), 'fine for any route today'));
+        el.cards.appendChild(card('Need charge', String(ch.uncharged + ch.partly), ch.uncharged + ' charge first · ' + ch.partly + ' limited'));
+      }
+      el.maptitle.textContent = snap.station + ' BRDZ · ' + dayLabel(snap.date) + ' · EDV routes by planned miles';
+      var lr = snap.longRoutes || [];
+      el.longest.textContent = lr.length
+        ? ('Routes of 100+ planned miles (' + lr.length + '): ' + lr.map(function (r) { return r.code + ' ' + r.miles + ' mi'; }).join(', '))
+        : 'No routes of 100 planned miles or more today.';
+      var mm = snap.mismatches || {}, parts = [];
+      if (mm.fileOnly && mm.fileOnly.length) parts.push('in the miles file but not in Cortex: ' + mm.fileOnly.join(', '));
+      if (mm.cortexOnly && mm.cortexOnly.length) parts.push('in Cortex but not in the miles file: ' + mm.cortexOnly.join(', '));
+      el.mis.textContent = parts.length ? 'Left off the map (' + parts.join('; ') + ').' : '';
+      renderCharge(snap, cfg);
+      var f = 'Today only · Miles: ' + snap.miles.file + (snap.miles.postedAt ? ' (posted ' + timeIn(snap.miles.postedAt, cfg.tz) + ' ' + cfg.zone + ')' : '') +
+              ' · Route centers: Cortex' + (snap.cortexReadAt ? ' ' + timeIn(snap.cortexReadAt, cfg.tz) + ' ' + cfg.zone : '') +
+              ' · Built ' + timeIn(snap.builtAt, cfg.tz) + ' ' + cfg.zone + (snap.revision > 1 ? ' · Update ' + snap.revision + ' (Amazon posted a revised file)' : '') +
+              (snap.chargeRefresh && snap.chargeRefresh.at ? ' · Charge refreshed on request ' + timeIn(snap.chargeRefresh.at, cfg.tz) + ' ' + cfg.zone + ' (' + snap.chargeRefresh.n + ')' : '');
+      el.foot.textContent = f;
+      return drawMap(snap).catch(function () { el.map.textContent = 'The map could not load (map library blocked or offline). Route list: ' + snap.routes.map(function (r) { return r.code + ' ' + Math.round(r.miles); }).join(', '); });
+    }
+    function renderCharge(snap, cfg) {
+      var box = el.charge, ch = snap.charge || {}, st = snap.stats;
+      clear(box);
+      box.appendChild(mk('h3', '', 'EDV charge check'));
+      if (ch.status !== 'ok') { box.appendChild(mk('div', 'edv-status bad', 'EDV charge check unavailable: ' + (ch.reason || 'Rivian FleetOS could not be read') + '.')); return; }
+      box.appendChild(mk('div', 'hint', 'Rivian FleetOS read ' + timeIn(ch.readAt, cfg.tz) + ' ' + cfg.zone + ' · margin = route +10% +15 mi left at return · safe miles = (Distance to Empty − 15) ÷ 1.1'));
+      var chips = mk('div', 'edv-chips');
+      [['ok', ch.counts.ok, 'Charged · fine for any route'], ['part', ch.partly, 'Partly charged · limits'], ['red', ch.counts.red, 'Uncharged · charge first'], ['none', ch.counts.noreading, 'No reading']].forEach(function (c) {
+        var d = mk('div', 'edv-chip ' + c[0]); d.appendChild(mk('div', 'n', String(c[1]))); d.appendChild(mk('div', 'l', c[2])); chips.appendChild(d);
+      });
+      box.appendChild(chips);
+      if (ch.maintenance) {
+        var leg = mk('div', 'edv-dot-legend');
+        leg.appendChild(mk('span', 'edv-dot'));
+        leg.appendChild(document.createTextNode('A red dot on a van name means that van is in maintenance. Maintenance vans stay in these counts and are not suggested for long routes.'));
+        box.appendChild(leg);
+      }
+
+      var rec = snap.recommend || {};
+      if (rec.status === 'ok' && rec.picks && rec.picks.length) {
+        box.appendChild(mk('h3', '', 'Recommended vans for routes of 100+ planned miles'));
+        box.appendChild(mk('div', 'hint', 'Best range goes to the longest of these routes; each van is suggested once. Vans in maintenance are not suggested. A suggestion only, assign in Cortex as usual.'));
+        if (rec.uncovered) box.appendChild(mk('div', 'edv-shortfall', rec.uncovered + ' of ' + rec.long + ' routes of 100+ mi have no charged van with enough range.'));
+        var wrap = mk('div', 'edv-tablewrap'), t = mk('table', 'edv-table'), th = mk('thead'), hr = mk('tr');
+        ['Route', 'Planned mi', 'Suggested van', 'VIN last 4', 'Safe range', 'Spare'].forEach(function (h, i) { hr.appendChild(mk('th', i === 1 || i >= 4 ? 'r' : '', h)); });
+        th.appendChild(hr); t.appendChild(th);
+        var tb = mk('tbody');
+        rec.picks.forEach(function (p) {
+          var tr = mk('tr'); tr.appendChild(mk('td', '', p.code)); tr.appendChild(mk('td', 'r', String(Math.round(p.miles))));
+          if (p.van) { tr.appendChild(mk('td', '', p.van.name)); tr.appendChild(mk('td', '', p.van.last4)); tr.appendChild(mk('td', 'r', p.van.safe + ' mi')); tr.appendChild(mk('td', 'r', '+' + Math.round(p.margin) + ' mi')); }
+          else { var td = mk('td', 'none', p.note || 'No charged van has enough range'); td.colSpan = 4; tr.appendChild(td); }
+          tb.appendChild(tr);
+        });
+        t.appendChild(tb); wrap.appendChild(t); box.appendChild(wrap);
+      }
+
+      var groups = [
+        ['red', 'Uncharged · Charge first'],
+        ['orange', 'Short routes only (avg route today ' + st.avg + ' mi)'],
+        ['yellow', 'Keep off the longest routes (longest today ' + st.hi + ' mi)'],
+        ['noreading', 'No reading'],
+        ['ok', 'Charged · fine for any route today']
+      ];
+      groups.forEach(function (g) {
+        var vs = ch.vans.filter(function (v) { return v.flag === g[0]; });
+        if (!vs.length) return;
+        var d = mk('div', 'edv-group ' + g[0]); d.appendChild(mk('h4', '', g[1] + ' (' + vs.length + ')'));
+        var ul = mk('ul');
+        vs.forEach(function (v) {
+          var li = mk('li'); li.appendChild(vanNameEl(v)); li.appendChild(mk('span', 'edv-vin', vinTxt(v)));
+          var s = '';
+          if (g[0] === 'noreading') s = ' (last seen ' + seenIn(v.lastContact, cfg.tz) + ')';
+          else {
+            s = ' ' + v.dte + ' mi / ' + (v.soc === null ? '?' : v.soc) + '%' + (v.chargingLabel ? ' (' + v.chargingLabel + ')' : '');
+            if (g[0] === 'orange' || g[0] === 'yellow') s += ', ok up to ~' + v.safe + ' mi';
+          }
+          li.appendChild(document.createTextNode(s)); ul.appendChild(li);
+        });
+        d.appendChild(ul); box.appendChild(d);
+      });
+      var sig = ch.vans.filter(function (v) { return v.matchedBy === 'signout'; }).length;
+      box.appendChild(mk('div', 'edv-foot', ch.vans.length + ' ' + snap.station + ' EDVs · names from Cortex Fleet matched by VIN' + (sig ? ' (' + sig + ' from the sign-out sheet)' : '') + (ch.ambiguous ? ' · ' + ch.ambiguous + ' van(s) skipped: VIN match was ambiguous' : '') + '.'));
+      box.appendChild(mk('div', 'edv-warn', '⚠ Reminder: keep Service Type Compliance at 95% or higher, even if we have to swap vans.'));
+    }
+    function showEmpty(big, small) {
+      current = null; destroyMap();
+      el.data.hidden = true; el.example.hidden = true; el.empty.hidden = false; clear(el.empty);
+      el.empty.appendChild(document.createTextNode(big)); el.empty.appendChild(mk('small', '', small));
+    }
+
+    /* ---------- load (read-only: reads the sheet, never asks for anything) ---------- */
+    var seq = 0, busy = false, loadedAt = 0, submitting = false;
+    function configured() { return /^[a-zA-Z0-9_-]{20,}$/.test(SHEET_ID) && SHEET_ID.indexOf('PASTE_') !== 0; }
+    function clockIn(ms, cfg) { return new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) + ' ' + cfg.zone; }
+    function sheetUrl(id, tab) { return 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(tab) + '&_=' + Date.now(); }
+    function fetchText(url) {
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { clearTimeout(timer); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }, function (e) { clearTimeout(timer); throw e; })
+        .then(function (text) { if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv'); return text; });
+    }
+    /* Two facts, never mixed up: when THIS PAGE last read the sheet, and when Rivian FleetOS charge was last READ (from the sheet's data). */
+    function paintStatus() {
+      var cfg = STATIONS[station];
+      if (!loadedAt) { setStatus(''); return; }
+      var s = 'Sheet loaded ' + clockIn(loadedAt, cfg);
+      if (current) { var ch = current.charge || {}; s += (ch.status === 'ok' && ch.readAt) ? ' · FleetOS charge ' + clockIn(Date.parse(ch.readAt), cfg) : ' · FleetOS charge unavailable'; }
+      setStatus(s);
+    }
+    function paintButtons() {
+      if (busy) return;
+      el.refresh.innerHTML = current ? '&#8635; Refresh charge status' : '&#8635; Reload';
+      el.refresh.title = current ? 'Reload the sheet and re-read Rivian FleetOS charge (about 2–5 min)' : 'Reload the sheet';
+      el.failsafewrap.hidden = !writesOn;
+    }
+    function load(opts) {
+      opts = opts || {};
+      var st = station, cfg = STATIONS[st], day = todayIn(cfg.tz), my = ++seq;
+      if (!configured()) { showEmpty('Not connected yet.', 'The EDV data sheet has not been added to this block (see INSTALL.md).'); setStatus(''); return Promise.resolve(); }
+      var holiday = noRouteDay(day);
+      if (holiday) { showEmpty('No routes today (' + holiday + ').', 'The EDV map is not built on no-route days.'); loadedAt = Date.now(); paintStatus(); paintButtons(); return Promise.resolve(); }
+      if (!opts.quiet) { busy = true; el.refresh.disabled = true; el.refresh.textContent = 'Refreshing…'; }
+      return fetchText(sheetUrl(SHEET_ID, st))
+        .then(function (text) {
+          if (my !== seq) return;
+          var p = render({ ok: true, station: st, date: day, noRouteDay: '', snapshot: latestFromCsv(parseCsv(text), day) });
+          loadedAt = Date.now(); paintStatus();
+          return p;
+        })
+        .catch(function () {
+          if (my !== seq) return;
+          showEmpty('Could not read the EDV map data.', 'Press Refresh to try again.');
+          setStatus('Could not read the EDV map data. Press Refresh to try again.', true);
+        })
+        .then(function () { if (my === seq) { busy = false; el.refresh.disabled = false; paintButtons(); } });
+    }
+
+    /* ---------- on-demand refresh: queue a request, then follow its answer (sheet reads only) ---------- */
+    var pending = null, pollTimer = null, reqKey = function (st) { return 'edvRefreshReq-' + st; };
+    function modeName(m) { return m === 'full' ? 'Refresh map' : 'Charge refresh'; }
+    function setReq(msg, kind) { el.req.hidden = !msg; el.req.textContent = msg || ''; el.req.className = 'edv-req' + (kind ? ' ' + kind : ''); }
+    function savePending() { try { if (pending) localStorage.setItem(reqKey(pending.station), JSON.stringify(pending)); } catch (e) {} }
+    function dropSaved(st) { try { localStorage.removeItem(reqKey(st)); } catch (e) {} }
+    function newId() { return 'edv' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function objects(rows) {
+      if (!rows || !rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      return rows.slice(1).map(function (r) { var o = {}; head.forEach(function (k, j) { o[k] = r[j] === undefined ? '' : r[j]; }); return o; });
+    }
+    function submitRequest(fields) {
+      if (!writesOn) return Promise.reject(new Error('not connected'));
+      var body = new URLSearchParams();
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(function () { return confirmSeen(fields.request_id, CONFIRM_MS); });
+    }
+    function confirmSeen(id, maxMs) {
+      var end = Date.now() + maxMs;
+      function once() {
+        return fetchText(sheetUrl(REQ_SHEET_ID, 'Requests')).then(function (t) { return objects(parseCsv(t)).some(function (r) { return r.request_id === id; }); }, function () { return false; })
+          .then(function (ok) { if (ok) return true; if (Date.now() >= end) throw new Error('The request could not be confirmed in the queue'); return new Promise(function (r) { setTimeout(r, 1000); }).then(once); });
+      }
+      return new Promise(function (r) { setTimeout(r, 400); }).then(once);
+    }
+    function snapTimes(snap) {
+      return { charge: snap && snap.charge && snap.charge.readAt ? (Date.parse(snap.charge.readAt) || 0) : 0, built: snap ? (Date.parse(snap.builtAt) || 0) : 0 };
+    }
+    function showPending(status) {
+      var p = pending; if (!p) return; var cfg = STATIONS[p.station];
+      var at = clockIn(p.at, cfg);
+      if (status === 'running') setReq(p.mode === 'full' ? 'Refresh map running: rebuilding the map and charge now — usually done in 5–15 min.' : 'Charge refresh running: reading Rivian FleetOS now — usually done in 2–5 min.');
+      else setReq((p.mode === 'full' ? 'Refresh map requested ' + at + ' — rebuilding the map and charge usually takes 5–15 min.' : 'Charge refresh requested ' + at + ' — usually updates in 2–5 min.') + (p.dup ? ' Already requested — still waiting.' : ''));
+    }
+    function finishPending(kind, detail) {
+      var p = pending; if (!p) return; var cfg = STATIONS[p.station], t = snapTimes(current);
+      pending = null; clearTimeout(pollTimer); dropSaved(p.station);
+      if (kind === 'done') {
+        if (p.mode === 'full') setReq('Refresh map finished — map built ' + clockIn(t.built, cfg) + (t.charge ? ', FleetOS charge ' + clockIn(t.charge, cfg) : '') + '.', 'good');
+        else setReq('Charge updated — FleetOS read ' + clockIn(t.charge || t.built, cfg) + '.', 'good');
+      } else if (kind === 'timeout') {
+        setReq('No update yet after ' + Math.round(TIMEOUT_MS[p.mode] / 60000) + ' min — the ' + modeName(p.mode).toLowerCase() + ' may still be waiting for its turn.' + (p.mode === 'charge' ? ' If the scheduled pull failed, press Refresh map.' : ' Try again in a few minutes.'), 'bad');
+      } else {
+        setReq(modeName(p.mode) + ' did not go through' + (detail ? ': ' + detail : '') + '.' + (p.mode === 'charge' ? ' If the scheduled pull failed, press Refresh map.' : ' Try again in a few minutes.'), 'bad');
+      }
+    }
+    function schedulePoll(ms) { clearTimeout(pollTimer); if (pending) pollTimer = setTimeout(pollOnce, ms === undefined ? POLL_MS : ms); }
+    function pollOnce() {
+      var p = pending; if (!p || p !== pending) return;
+      if (p.station !== station) return;
+      if (Date.now() - p.at > TIMEOUT_MS[p.mode]) { finishPending('timeout'); return; }
+      Promise.all([load({ quiet: true }), fetchText(sheetUrl(SHEET_ID, 'RefreshStatus')).then(function (t) { return objects(parseCsv(t)); }, function () { return []; })])
+        .then(function (res) {
+          if (pending !== p || station !== p.station) return;
+          var t = snapTimes(current), advanced = false;
+          if (current) advanced = p.mode === 'full' ? (!p.hadRow || t.built > p.baseBuilt) : (t.charge > p.baseCharge || t.built > p.baseBuilt);
+          var mine = null; res[1].forEach(function (r) { if (r.request_id === p.id) mine = r; });
+          var status = mine ? String(mine.status) : 'queued';
+          if (advanced || status === 'done') { finishPending('done'); return; }
+          if (status === 'failed' || status === 'rejected' || status === 'expired') { finishPending('failed', String(mine.detail || '').slice(0, 160)); return; }
+          if (status === 'merged') { p.mode = 'full'; savePending(); }
+          showPending(status); schedulePoll();
+        });
+    }
+    function resumePending() {
+      var st = station, cfg = STATIONS[st], raw = null, p = null;
+      try { raw = localStorage.getItem(reqKey(st)); p = raw ? JSON.parse(raw) : null; } catch (e) { p = null; }
+      var sameDay = p && new Intl.DateTimeFormat('en-CA', { timeZone: cfg.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(p.at)) === todayIn(cfg.tz);
+      if (!p || p.station !== st || !TIMEOUT_MS[p.mode] || !sameDay || Date.now() - p.at > TIMEOUT_MS[p.mode]) { if (p) dropSaved(st); return; }
+      pending = p; showPending('queued'); schedulePoll(1500);
+    }
+    function requestRefresh(mode) {
+      var st = station, cfg = STATIONS[st];
+      if (submitting) return load();     // a request is already being sent: just reload the sheet
+      if (!writesOn) { setReq('Refresh requests are not connected on this page yet. The sheet was reloaded.', 'bad'); return load(); }
+      if (pending && pending.station === st && (pending.mode === mode || pending.mode === 'full')) {
+        pending.dup = true; showPending(el.req.textContent.indexOf('running') >= 0 ? 'running' : 'queued');
+        return load({ quiet: true });
+      }
+      submitting = true; el.full.disabled = true; el.refresh.disabled = true;
+      setReq(modeName(mode) + ': sending the request…');
+      return load().then(function () {
+        if (station !== st) return;
+        var t = snapTimes(current), id = newId();
+        var p = { id: id, station: st, mode: mode, at: Date.now(), baseCharge: t.charge, baseBuilt: t.built, hadRow: !!current };
+        return submitRequest({ request_id: id, type: 'edv-refresh', station: st, route_code: '', status: '', rescuer: '', mode: mode, requested_by: '', client_epoch: p.at })
+          .then(function () { pending = p; savePending(); showPending('queued'); schedulePoll(); },
+                function () { setReq(modeName(mode) + ' could not be sent. The sheet was reloaded' + (mode === 'charge' ? '; if the scheduled pull failed, try Refresh map, or press again.' : '; press again in a minute.'), 'bad'); });
+      }).then(function () { submitting = false; el.full.disabled = false; el.refresh.disabled = busy; });
+    }
+    el.refresh.addEventListener('click', function () { if (current) requestRefresh('charge'); else load(); });
+    el.full.addEventListener('click', function () { requestRefresh('full'); });
+
+    function onStationChanged() {
+      el.st.textContent = station; el.tz.textContent = STATIONS[station].zone; paintOwn();
+      clearTimeout(pollTimer); pending = null; loadedAt = 0; setReq('');
+      if (view === 'report') { destroyMap(); el.data.hidden = true; el.empty.hidden = true; el.example.hidden = true; setStatus(''); load().then(resumePending); }
+    }
+
+    /* ---------- tile placement ----------
+       Park in Morning Count's fallback grid (#mc-root [data-mc="launch"] .mc-grid,
+       also [data-mc-tools="fallback"]). Morning Count then adopts companions into
+       the live Dispatch grid ([data-mc-tools="1"]), before "More tools", and puts
+       them back when the existing block rebuilds that grid (hashchange, shared-copy
+       pull, and the 1.5s Onboarding Checklist refresh — all call renderDept, which
+       replaces .bd-grid via innerHTML).
+       Do not append directly to [data-mc-tools="1"]: that skips adoption, so a
+       rebuild drops the tile. DVIC and Late RTS use this same fallback park.
+       Without Morning Count, use our own launch grid. */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid')
+        || document.querySelector('#mc-root [data-mc-tools="fallback"]');
+      if (g && el.tile) {
+        if (el.tile.parentNode !== g) g.appendChild(el.tile);
+        tileInMc = true;
+        applyView();
+        return;
+      }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-edv-view', (view === 'launch' && tileInMc) ? 'off' : view);
+      if (view !== 'report') destroyMap();
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'edv-map') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) { applyView(); return; }
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); onStationChanged(); }
+    }
+    window.addEventListener('hashchange', route);
+    /* Auto-recheck the sheet every 5 min ONLY while waiting for today's first successful report (!current).
+       Once today's report is on screen it stops; dispatchers use the Refresh buttons. The 20 s polling of an active
+       manual refresh request (pollOnce) is separate and unchanged. */
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy && !current) load(); }, AUTO_MS);
+
+    findDash(); placeTile(); station = readStation(); el.st.textContent = station; route();
+  })();
+  </script>
+</div>

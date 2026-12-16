@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MOCKUP – BRDZ HR Write-Ups: unsigned filter, driver texting, decision context</title>
+<meta name="viewport" content="width=1280">
+<style>
+  /* ===== Copied from the live HR code block (/workspace/brdz-hr-tools/codeblock/hr-codeblock.html v1.2.0) ===== */
+
+
+    .hr-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .hr-root[data-hr-view="off"], .hr-root[data-hr-view="launch"] .hr-app { display: none !important; }
+    .hr-root[data-hr-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .hr-root *, .hr-root *::before, .hr-root *::after { box-sizing: border-box; margin: 0; }
+    .hr-root [hidden] { display: none !important; }
+    .hr-root a { color: var(--red); }
+    /* tiles (fallback grid only; on the live HR page the tiles use the existing block's .bd-tile look) */
+    .hr-launch { padding: 0 32px 28px; }
+    .hr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .hr-grid .hr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .hr-grid .hr-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .hr-grid .hr-tile .bd-icon svg { width: 34px; height: 34px; }
+    .hr-grid .hr-tile .bd-name { font-size: 20px; font-weight: 700; } .hr-grid .hr-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .hr-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+    .hr-badge.soon { background: #9CA3AF; }
+
+    .hr-body { padding: 28px 32px; max-width: 1180px; }
+    .hr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .hr-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .hr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .hr-h { font-size: 22px; font-weight: 800; }
+    .hr-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .hr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .hr-btn.primary, .hr-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .hr-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .hr-btn.deny { background: #fff; border-color: var(--bad); color: var(--bad) !important; }
+    .hr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .hr-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .hr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hr-who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .hr-who input { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; width: 180px; }
+    .hr-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .hr-status.bad { color: var(--bad); font-weight: 700; }
+    .hr-tabs { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 6px 0 16px; }
+    .hr-tabs a { text-decoration: none !important; color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 999px; font-size: 14px; }
+    .hr-tabs a[aria-current="true"] { background: var(--red); color: #fff; }
+    .hr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .hr-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .hr-hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .hr-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .hr-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .hr-item.rec-approve { border-left-color: var(--good); } .hr-item.rec-caution { border-left-color: #D97706; }
+    .hr-item.rec-deny { border-left-color: var(--bad); } .hr-item.rec-unclear { border-left-color: #9CA3AF; }
+    .hr-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .hr-item .what { font-size: 17px; font-weight: 800; }
+    .hr-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .hr-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .hr-pill.green { background: var(--good-bg); color: var(--good); } .hr-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .hr-pill.amber { background: var(--warn-bg); color: var(--warn); } .hr-pill.blue { background: var(--blue-bg); color: var(--blue); }
+    .hr-checks { list-style: none; padding: 0; margin: 10px 0 4px; font-size: 14px; }
+    .hr-checks li { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+    .hr-checks .ic { width: 18px; flex: none; font-weight: 900; text-align: center; }
+    .hr-checks .block .ic, .hr-checks .deny .ic { color: var(--bad); } .hr-checks .caution .ic { color: #D97706; }
+    .hr-checks .manual .ic { color: var(--blue); } .hr-checks .ok .ic { color: var(--good); } .hr-checks .unclear .ic { color: #6B7280; }
+    .hr-checks .block { font-weight: 700; color: var(--bad); }
+    .hr-root details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .hr-req { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+    .hr-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    .hr-act input[type=text], .hr-root select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-act input[type=text] { flex: 1 1 220px; min-width: 160px; }
+    .hr-stop { font-size: 13px; color: var(--bad); font-weight: 700; }
+    .hr-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .hr-grid2 .k { font-size: 12px; color: var(--muted); }
+    .hr-hist { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; }
+    .hr-hist th, .hr-hist td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .hr-hist th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .hr-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+    .hr-login { max-width: 420px; margin: 40px auto; }
+    .hr-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-form input { width: 100%; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .hr-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .hr-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .hr-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .hr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .hr-filters { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; }
+    .hr-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .hr-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    .hr-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .hr-msg.fnote { background: var(--blue-bg); }
+    .hr-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .hr-item.flag-New { border-left-color: var(--red); } .hr-item.flag-Review { border-left-color: #D97706; }
+    .hr-item.flag-Resolved { border-left-color: var(--good); } .hr-item.flag-Dismissed { border-left-color: #9CA3AF; }
+    .hr-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .hr-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .hr-rev select, .hr-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    @media (max-width: 760px) { .hr-rev { grid-template-columns: 1fr 1fr; } .hr-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .hr-body { padding: 16px; } .hr-launch { padding: 0 16px 16px; }
+      .hr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .hr-grid .hr-tile { padding: 14px; border-radius: 12px; } .hr-grid .hr-tile .bd-icon { width: 44px; height: 44px; } .hr-grid .hr-tile .bd-name { font-size: 16px; }
+      .hr-item { padding: 14px; } .hr-item .what { font-size: 15px; }
+      .hr-act .hr-btn { flex: 1 1 auto; text-align: center; }
+      .hr-hist th:nth-child(n+5), .hr-hist td:nth-child(n+5) { display: none; }
+    }
+  
+  /* ===== Header copied from the live main dashboard block (block-01) ===== */
+  body { margin: 0; background: #F7F7F8; }
+  .bd-header { background: #C8102E; color: #fff; padding: 20px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .bd-title { font-size: 24px; font-weight: 800; letter-spacing: .5px; color: #fff; }
+  .bd-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+  .bd-toggle { display: inline-flex; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 4px; }
+  .bd-station { border: 0; background: transparent; color: #fff; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: .5px; padding: 8px 22px; border-radius: 999px; }
+  .bd-station.on { background: #fff; color: #C8102E; }
+
+  /* ===== MOCKUP-ONLY additions (proposed feature) ===== */
+  .mk-banner { background: #FEF3C7; color: #92400E; border-bottom: 1px solid #F3D98B; font: 700 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 7px 32px; display: flex; gap: 10px; align-items: center; }
+  .mk-banner .tag { background: #92400E; color: #fff; border-radius: 999px; padding: 1px 9px; font-size: 12px; letter-spacing: .3px; }
+  .mk-banner .sub { font-weight: 500; }
+  .hr-tabs a .new { font-size: 11px; font-weight: 800; background: #FEF3C7; color: #92400E; border-radius: 999px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+  .hr-tabs a[aria-current="true"] .new { background: rgba(255,255,255,.25); color: #fff; }
+  .mk-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .mk-sort { font-size: 13px; color: var(--muted); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 16px; }
+  .mk-sort select { font-weight: 600; }
+  .hr-filters { margin: 6px 0 16px; }
+
+  .hr-item.sig-unsigned { border-left-color: #D97706; }
+  .hr-item.sig-overdue { border-left-color: var(--bad); }
+  .mk-pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .mk-age { font-weight: 800; }
+  .mk-phone { font-variant-numeric: tabular-nums; }
+  .mk-phone .src { display: block; font-size: 12px; color: var(--muted); }
+  .mk-textbtn { display: inline-flex; align-items: center; gap: 8px; }
+  .mk-textbtn .cnt { background: #F3F4F6; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 800; color: #374151; }
+  .mk-textbtn.open .cnt { background: rgba(255,255,255,.22); color: #fff; }
+  .mk-last { font-size: 13px; color: var(--muted); }
+  .mk-ico { width: 16px; height: 16px; }
+
+  /* texting panel */
+  .mk-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: #FAFAFA; padding: 16px; }
+  .mk-panel .ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .mk-panel h3 { font-size: 16px; font-weight: 800; }
+  .mk-panel .to { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .mk-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+  .mk-lbl { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 6px; }
+  .mk-opt { display: flex; gap: 10px; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+  .mk-opt.sel { border-color: var(--red); box-shadow: 0 0 0 2px rgba(200,16,46,.12); }
+  .mk-opt .radio { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9CA3AF; flex: none; margin-top: 2px; position: relative; }
+  .mk-opt.sel .radio { border-color: var(--red); }
+  .mk-opt.sel .radio::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--red); }
+  .mk-opt .t { font-weight: 800; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .mk-opt .d { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .mk-preview { background: #fff; border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 12px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+  .mk-prevmeta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .mk-sendrow { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .mk-sendrow .hr-hint { margin: 0; }
+  .mk-hist { margin-top: 16px; }
+  .mk-hist table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .mk-hist th, .mk-hist td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .mk-hist th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+  .mk-hist tr:last-child td { border-bottom: 0; }
+
+  /* decision context on pending cards */
+  .mk-ctx { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; margin-top: 12px; }
+  .mk-ctx .sec { background: #FAFAFA; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  .mk-ctx .sec.wide { grid-column: 1 / -1; }
+  .mk-ctx .sec .k { font-size: 12px; color: var(--muted); font-weight: 800; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+  .mk-ctx .sec .k .n { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: #fff; font-size: 11px; align-items: center; justify-content: center; }
+  .mk-quote { background: #F3F4F6; border-left: 3px solid #9CA3AF; border-radius: 6px; padding: 6px 10px; font-style: italic; }
+  .mk-quote .src { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .mk-kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; }
+  .mk-kv .kk { color: var(--muted); }
+  .mk-new { font-size: 10px; font-weight: 800; background: var(--blue-bg); color: var(--blue); border-radius: 999px; padding: 0 6px; letter-spacing: .3px; }
+  .mk-lines { list-style: none; padding: 0; margin: 0; }
+  .mk-lines li { display: flex; gap: 8px; padding: 2px 0; align-items: baseline; }
+  .mk-lines .ic { width: 16px; flex: none; font-weight: 900; text-align: center; }
+  .mk-lines .ok .ic { color: var(--good); } .mk-lines .warn .ic { color: #D97706; } .mk-lines .info .ic { color: var(--blue); }
+  .mk-legend { font-size: 12px; color: var(--muted); margin: -4px 0 12px; }
+</style>
+</head>
+<body>
+<div class="bd-header">
+  <div><div class="bd-title">BIG RED OPERATIONS CENTER</div><div class="bd-sub">Big Red Logistics · BRDZ · DII5</div></div>
+  <div class="bd-toggle"><span class="bd-station">DII4</span><span class="bd-station on">DII5</span></div>
+</div>
+<div class="mk-banner"><span class="tag">MOCKUP – EXAMPLE DATA</span><span class="sub" id="mk-banner-sub">Proposed feature, not built or deployed. All driver names, phone numbers and dates below are invented examples.</span></div>
+
+<div id="hr-root" class="hr-root" data-hr-view="app">
+  <div class="hr-app"><div class="hr-body"><div data-hr="main" id="main"></div></div></div>
+</div>
+
+<script>
+(function () {
+  var MSG1 = 'Hi {first}, this is BRDZ HR. You have a write-up waiting for your signature in 9MO. Please log in to 9MO and sign it at your earliest convenience. Thank you. ~BRDZ HR';
+  var MSG2 = 'Hi {first}, this is BRDZ HR. Our records show you have not signed your write-up in 9MO. If you do not sign or respond within 72 hours, it could lead to lost shifts. Please sign it or contact HR with any questions. ~BRDZ HR';
+  var SMS_ICON = '<svg class="mk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+
+  function crumbs() { return '<div class="hr-crumbs"><a href="#">Home</a> › <a href="#">Human Resources</a> › Write-Ups</div>'; }
+  function titlerow() { return '<div class="hr-titlerow"><h2 class="hr-h">Write-Ups · DII5</h2><div class="hr-row"><button class="hr-btn sm" type="button">Refresh</button><a href="#" class="hr-btn sm">Sign out</a></div></div>'; }
+
+  /* ---------------- (a)/(b) Signatures tab ---------------- */
+  var SIG = [
+    { first: 'Avery', name: 'Avery Testdriver', viol: 'Late Call-out', inc: 'Thu 12/3', level: '2-Point Infraction', issued: 'Fri 12/4 11:04 PM ET', days: 6, phone: '4821', texts: [], overdue: true },
+    { first: 'Jordan', name: 'Jordan Fakesmith', viol: 'No-Call-No-Show', inc: 'Sat 12/5', level: '2-Point Infraction', issued: 'Mon 12/7 11:02 PM ET', days: 3, phone: '0173',
+      texts: [ { when: 'Tue 12/8 9:14 AM ET', msg: 'Reminder', by: 'Samantha Hill', st: 'Delivered' }, { when: 'Wed 12/9 4:40 PM ET', msg: '72-hour notice', by: 'Samantha Hill', st: 'Delivered' } ] },
+    { first: 'Casey', name: 'Casey Mockford', viol: 'Early Call-out', inc: 'Mon 12/7', level: '1-Point Infraction', issued: 'Mon 12/7 11:02 PM ET', days: 3, phone: '6640',
+      texts: [ { when: 'Tue 12/8 9:10 AM ET', msg: 'Reminder', by: 'Samantha Hill', st: 'Delivered' } ] },
+    { first: 'Riley', name: 'Riley Notaperson', viol: 'Walked off Job', inc: 'Tue 12/8', level: '2-Point Infraction', issued: 'Tue 12/8 11:05 PM ET', days: 2, phone: '2295', texts: [] }
+  ];
+
+  function textBtn(c, open) {
+    var n = c.texts.length;
+    return '<button class="hr-btn mk-textbtn' + (open ? ' red open' : '') + '" type="button">' + SMS_ICON + 'Text driver <span class="cnt">texted ' + n + '×</span></button>';
+  }
+  function sigCard(c, open) {
+    var n = c.texts.length, last = n ? c.texts[n - 1] : null;
+    var pill = c.overdue ? '<span class="hr-pill red mk-age">Unsigned · ' + c.days + ' days</span>' : '<span class="hr-pill amber mk-age">Unsigned · ' + c.days + ' days</span>';
+    var h = '<div class="hr-item ' + (c.overdue ? 'sig-overdue' : 'sig-unsigned') + '">' +
+      '<div class="top"><div><div class="what">' + c.name + ' – ' + c.viol + ' ' + c.inc + '</div>' +
+      '<div class="meta">Issued in 9mo ' + c.issued + ' · DII5 · ' + c.level + '</div></div>' +
+      '<div class="mk-pills">' + pill + '</div></div>' +
+      '<div class="hr-grid2">' +
+        '<div><div class="k">Signature (9mo)</div>Not signed yet</div>' +
+        '<div><div class="k">Unsigned for</div>' + c.days + ' days (since ' + c.issued.replace(/ \d+:\d+ [AP]M ET/, '') + ')' + '</div>' +
+        '<div><div class="k">Personal phone</div><span class="mk-phone">(•••) •••-' + c.phone + '<span class="src">Cortex › Administration › Associates</span></span></div>' +
+        '<div><div class="k">Last texted</div>' + (last ? last.when + ' · ' + last.msg : 'Never') + '</div>' +
+      '</div>' +
+      '<div class="hr-act">' + textBtn(c, open) + '<span class="mk-last">' + (n ? 'Texted ' + n + ' time' + (n > 1 ? 's' : '') + ' so far' : 'Not texted yet') + '</span>' +
+      '<a href="#" style="margin-left:auto;font-size:13px">Open in 9mo ↗</a></div>';
+    if (open) h += panel(c);
+    return h + '</div>';
+  }
+  function panel(c) {
+    var p2 = MSG2.replace('{first}', c.first);
+    var opts = '<div class="mk-opt"><span class="radio"></span><div><div class="t">1 · Reminder <span class="hr-pill">sent 1×</span></div><div class="d">Friendly reminder that a write-up is waiting for their signature in 9MO.</div></div></div>' +
+      '<div class="mk-opt sel"><span class="radio"></span><div><div class="t">2 · 72-hour notice</div><div class="d">Says that not signing or responding within 72 hours could lead to lost shifts.</div></div></div>';
+    var hist = c.texts.map(function (t) { return '<tr><td>' + t.when + '</td><td>' + t.msg + '</td><td>' + t.by + '</td><td><span class="hr-pill green">' + t.st + '</span></td></tr>'; }).join('');
+    return '<div class="mk-panel">' +
+      '<div class="ph"><div><h3>Text ' + c.name + ' about this write-up</h3><div class="to">To <b class="mk-phone">(•••) •••-' + c.phone + '</b> · personal number from Cortex › Administration › Associates · sent with Quo</div></div>' +
+      '<button class="hr-btn sm" type="button">Close</button></div>' +
+      '<div class="mk-cols"><div><div class="mk-lbl">Choose a message</div>' + opts +
+        '<div class="mk-lbl" style="margin-top:12px">Send history (' + c.texts.length + ')</div>' +
+        '<div class="mk-hist"><table><thead><tr><th>Sent</th><th>Message</th><th>Sent by</th><th>Status</th></tr></thead><tbody>' + hist + '</tbody></table></div>' +
+      '</div>' +
+      '<div><div class="mk-lbl">Preview · exactly what ' + c.first + ' will receive</div><div class="mk-preview">' + p2 + '</div>' +
+        '<div class="mk-prevmeta"><span>From the BRDZ Quo number</span><span>' + p2.length + ' characters · 2 SMS parts</span></div>' +
+        '<div class="hr-note" style="margin:12px 0 0">The 72-hour notice is a warning. Nothing changes a driver’s shifts automatically. Any lost shifts stay a manual HR decision.</div>' +
+        '<div class="mk-sendrow"><button class="hr-btn red" type="button">Send 72-hour notice</button><button class="hr-btn" type="button">Cancel</button></div>' +
+        '<div class="mk-sendrow"><span class="hr-hint">Recorded as sent by Samantha Hill (HR PIN session).</span></div>' +
+      '</div></div></div>';
+  }
+  function signatures(openIdx) {
+    var chip = function (label, on) { return '<button type="button" aria-pressed="' + on + '">' + label + '</button>'; };
+    var h = crumbs() + titlerow() +
+      '<p class="hr-lede">Write-ups already issued in 9mo and whether the driver has signed them. Unsigned write-ups can be followed up with a text to the driver’s personal number.</p>' +
+      '<div class="hr-tabs"><a href="#">Pending (3)</a><a href="#">History</a><a href="#" aria-current="true">Signatures (6) <span class="new">NEW</span></a></div>' +
+      '<div class="mk-toolbar"><div class="hr-filters">' + chip('Unsigned (4)', true) + chip('Signed (2)', false) + chip('All issued (6)', false) + '</div>' +
+      '<label class="mk-sort">Sort by <select><option>Longest unsigned first</option><option>Most recently issued</option><option>Fewest texts sent</option></select></label></div>' +
+      '<div class="hr-status"></div>';
+    h += SIG.map(function (c, i) { return sigCard(c, i === openIdx); }).join('');
+    return h;
+  }
+
+  /* ---------------- (c) pending card with decision context ---------------- */
+  function pending() {
+    var h = crumbs() + titlerow() +
+      '<p class="hr-lede">Call-outs found in the Cortex schedule (dispatch note decides the type), checked against 9mo. Approved writeups go out in 9mo that night with Samantha Hill as Coached By. Early call-out = 1-Point; late call-out, NCNS and walked off = 2-Point.</p>' +
+      '<div class="hr-tabs"><a href="#" aria-current="true">Pending (3)</a><a href="#">History</a><a href="#">Signatures (6) <span class="new">NEW</span></a></div>' +
+      '<div class="hr-row" style="margin-bottom:12px"><button class="hr-btn primary">Approve all 2 with a recommendation</button><span class="hr-hint" style="margin:0">Items with no recommendation need a violation and level first.</span></div>' +
+      '<div class="mk-legend"><span class="mk-new">NEW</span> marks information the card does not show today.</div>';
+
+    // Card 1: late call-out with full context
+    h += '<div class="hr-item rec-approve">' +
+      '<div class="top"><div><div class="what">Jordan Fakesmith – Late Call-out Sat 12/5</div><div class="meta">CALL OUT: late call out</div></div>' +
+      '<span class="hr-pill blue">2-Point Infraction – Late Call-out</span></div>' +
+      '<div class="mk-ctx">' +
+        '<div class="sec"><div class="k"><span class="n">1</span>Why this write-up</div>Jordan was scheduled to work Sat 12/5 but called out, and Dispatch recorded it as a <b>late call-out</b>.</div>' +
+        '<div class="sec"><div class="k"><span class="n">2</span>Original note</div>' +
+          '<div class="mk-quote">“CALL OUT: late call out”<span class="src">Cortex schedule note written by Dispatch</span></div>' +
+          '<div class="mk-quote" style="margin-top:6px">“Hey, sorry, my car won’t start. I can’t make it in today.”<span class="src">Driver’s message to Dispatch Chat, Sat 12/5 9:12 AM <span class="mk-new">NEW</span></span></div></div>' +
+        '<div class="sec"><div class="k"><span class="n">3</span>When it was earned</div><div class="mk-kv">' +
+          '<span class="kk">Incident</span><span>Sat 12/5/2026 · <b>DII5</b></span>' +
+          '<span class="kk">Shift <span class="mk-new">NEW</span></span><span>Driver 10:05 AM (10 h)</span>' +
+          '<span class="kk">Called out <span class="mk-new">NEW</span></span><span>Sat 12/5 9:12 AM, 53 min before shift start, after the 8:30 AM cutoff</span>' +
+        '</div></div>' +
+        '<div class="sec"><div class="k"><span class="n">4</span>Reasoning <span class="mk-new">NEW</span></div>' +
+          'BRDZ Attendance Policy – Late call-out (insufficient notice before scheduled shift).<br>' +
+          'Policy: call-outs <b>after 8:30 AM</b> are a two-point write-up. No documentation of a legitimate emergency is on file, so no downgrade.<br>' +
+          '<b>2-Point Infraction = 2 points.</b></div>' +
+        '<div class="sec wide"><div class="k"><span class="n">5</span>Other relevant information</div>' +
+          '<ul class="mk-lines">' +
+          '<li><span class="ic">•</span><span>Prior attendance write-ups in 9mo (last 90 days): <b>1</b> — 11/14/26 Late Call-out (2-Point Infraction)</span></li>' +
+          '<li class="warn"><span class="ic">⚠</span><span>Points if approved <span class="mk-new">NEW</span>: <b>2 + 2 = 4 of 5</b>. At 5 points an employee is let go (BRDZ 5-point system).</span></li>' +
+          '<li class="ok"><span class="ic">✓</span><span>Similar record already in 9mo for this incident date? <b>No</b> (checked by the collector on Mon 12/7). <span class="mk-new">NEW detail</span></span></li>' +
+          '<li class="warn"><span class="ic">⚠</span><span>Repeat: 2nd call-out this week</span></li>' +
+          '<li><span class="ic">•</span><span>Prior coaching (6 months): 11/14/26 — Late Call-out (2-Point Infraction)</span></li>' +
+          '</ul></div>' +
+      '</div>' +
+      '<div class="hr-act"><select aria-label="Violation"><option>Late Call-out</option></select><select aria-label="Level"><option>2-Point Infraction</option></select></div>' +
+      '<div class="hr-act"><input type="text" placeholder="Note (optional, e.g. documentation provided)">' +
+      '<button class="hr-btn approve">Approve</button><button class="hr-btn deny">Decline</button><button class="hr-btn">Hold</button></div></div>';
+
+    // Card 2: type unclear, shows the same structure
+    h += '<div class="hr-item rec-unclear">' +
+      '<div class="top"><div><div class="what">Sky Testcase – Call out Sun 12/6</div><div class="meta">CALL OUT: (no note)</div></div>' +
+      '<span class="hr-pill">No recommendation (type unclear)</span></div>' +
+      '<div class="mk-ctx">' +
+        '<div class="sec"><div class="k"><span class="n">1</span>Why this write-up</div>Sky was scheduled to work Sun 12/6 and is marked CALL OUT, but Dispatch left no note saying which kind.</div>' +
+        '<div class="sec"><div class="k"><span class="n">2</span>Original note</div><div class="mk-quote">No note in Cortex.<span class="src">Cortex schedule note written by Dispatch</span></div></div>' +
+      '</div>' +
+      '<div class="hr-act"><select aria-label="Violation"><option>Violation…</option></select><select aria-label="Level"><option>Level…</option></select></div>' +
+      '<div class="hr-act"><input type="text" placeholder="Note (optional, e.g. documentation provided)">' +
+      '<button class="hr-btn approve">Approve</button><button class="hr-btn deny">Decline</button><button class="hr-btn">Hold</button></div></div>';
+    return h;
+  }
+
+  var v = (location.search.match(/[?&]view=([a-z]+)/) || [])[1] || 'list';
+  var main = document.getElementById('main');
+  if (v === 'panel') main.innerHTML = signatures(1);
+  else if (v === 'context') main.innerHTML = pending();
+  else main.innerHTML = signatures(-1);
+})();
+</script>
+</body>
+</html>

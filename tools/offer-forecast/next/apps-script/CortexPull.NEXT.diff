@@ -1,0 +1,119 @@
+--- /workspace/brdz-robot-script/paste/CortexPull.gs.txt	2026-12-11 00:17:44.824124899 -0500
++++ apps-script/CortexPull.NEXT.gs.txt	2026-12-14 14:47:12.554342605 -0500
+@@ -4,7 +4,7 @@
+  *   POST {type:'cortexPullRequest'}     -> Refresh button: starts a pull by POSTing the webhook of the "Cortex route pull (on demand)" routine
+  *   POST {type:'cortexPullReport'}      -> the box job reports running / done / partial / failed + a snapshot of what it wrote
+  * The route numbers are NOT written here. The box job writes them to the Offer Forecast through the EXISTING Offer Forecast web app
+- * (type:'routes', the call the Chrome extension already makes) so Data!A1 and the Weekly Routes tab stay consistent. This file only keeps
++ * (type:'routes', the existing Offer Forecast write call) so Data!A1 and the Weekly Routes tab stay consistent. This file only keeps
+  * the status record, an audit snapshot tab ("Cortex Routes") and a log tab ("Cortex Pull Log") in BRDZ Ops Center Data.
+  *
+  * Script Properties (Project Settings):
+@@ -23,7 +23,7 @@
+ 
+ function cpState_() {
+   var s = {}; try { s = JSON.parse(PropertiesService.getScriptProperties().getProperty(CP_STATE_PROP) || '{}'); } catch (e) {}
+-  var base = { state: 'idle', requestId: '', trigger: '', requestedAt: '', startedAt: '', finishedAt: '', asOf: '', summary: '', error: '', problems: [] };
++  var base = { commitmentsNote: '', fleetNote: '', pastNote: '', historyNote: '', state: 'idle', requestId: '', trigger: '', requestedAt: '', startedAt: '', finishedAt: '', asOf: '', summary: '', error: '', problems: [], lastWeek: {}, flexWeeks: {} };
+   s = Object.assign(base, s);
+   var t = s.startedAt || s.requestedAt;
+   if ((s.state === 'requested' || s.state === 'running') && t && (Date.now() - new Date(t).getTime()) > CP_STALE_MIN * 60000) {
+@@ -40,7 +40,7 @@
+   } catch (e) { /* logging must never break a pull */ }
+ }
+ function cpWithLock_(fn) { var lock = LockService.getScriptLock(); lock.waitLock(15000); try { return fn(); } finally { lock.releaseLock(); } }
+-function cpPublic_(s) { return { state: s.state, requestId: s.requestId, trigger: s.trigger, requestedAt: s.requestedAt, startedAt: s.startedAt, finishedAt: s.finishedAt, asOf: s.asOf, summary: s.summary, error: s.error, problems: s.problems }; }
++function cpPublic_(s) { return { state: s.state, requestId: s.requestId, trigger: s.trigger, requestedAt: s.requestedAt, startedAt: s.startedAt, finishedAt: s.finishedAt, asOf: s.asOf, summary: s.summary, error: s.error, problems: s.problems, lastWeek: s.lastWeek || {}, flexWeeks: s.flexWeeks || {}, commitmentsNote: s.commitmentsNote || '', fleetNote: s.fleetNote || '', pastNote: s.pastNote || '', historyNote: s.historyNote || '' }; }
+ 
+ function cortexPullGet_(e) { return rsJson_(Object.assign({ ok: true, serverTime: new Date().toISOString() }, cpPublic_(cpState_()))); }
+ 
+@@ -84,7 +84,21 @@
+       s.state = 'done'; s.finishedAt = nowIso; s.asOf = String(body.asOf || nowIso).slice(0, 40); s.summary = String(body.summary || '').slice(0, 300);
+       s.problems = (body.problems || []).slice(0, 12).map(function (x) { return String(x).slice(0, 200); });
+       s.error = st === 'partial' ? 'Only part of Cortex could be written. See the notes.' : '';
++      // NEXT 12/10: rolling window + flex-up flags for the page. lastWeek = {DII4:'YYYY-MM-DD',DII5:…} (last week Cortex published);
++      // flexWeeks = {DII4:[weeks where Flex-up Route Target was the highest], DII5:[…]}. Only well-formed dates are kept.
++      var isDay = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x)); };
++      var lw = {}; ['DII4', 'DII5'].forEach(function (st2) { if (body.lastWeek && isDay(body.lastWeek[st2])) lw[st2] = String(body.lastWeek[st2]); });
++      var fw = { DII4: [], DII5: [] };
++      (body.weeks || []).forEach(function (w) { if (fw[w.station] && /flex-up highest/.test(String(w.flag || '')) && isDay(w.week)) fw[w.station].push(String(w.week)); });
++      s.lastWeek = lw; s.flexWeeks = fw;
+       cpWriteSnapshot_(body.weeks || [], s.asOf);
++      try { s.commitmentsNote = cpWriteCommitments_(body.weeks || [], s.asOf); } catch (e) { s.commitmentsNote = 'Route Commitments not updated: ' + String(e.message || e).slice(0, 120); cpLog_('commitments-failed', e); }
++      // Round 4: the Amazon Fleet dashboard read (vans + counts) sent by the box: writes the Van List and Fleet Counts tabs (VanTool.gs). A failed read only leaves a note.
++      try { s.fleetNote = typeof vtFleetCapture_ === 'function' ? vtFleetCapture_(body.fleet || null, (body.problems || []).filter(function (x) { return /^Fleet dashboard read failed/.test(String(x)); }).map(function (x) { return String(x).replace(/^Fleet dashboard read failed: /, ''); })[0] || '') : ''; } catch (e3) { s.fleetNote = 'Fleet dashboard not recorded: ' + String(e3.message || e3).slice(0, 120); }
++      // Round 5: the two finished weeks (Okami, Flex-up, Scheduled, Completed per day + Amazon's EFR) sent by the box: writes the Week Actuals tab (VanTool.gs). A failed read only leaves a note.
++      try { s.pastNote = typeof vtPastCapture_ === 'function' ? vtPastCapture_(body.past || null) : ''; } catch (e4) { s.pastNote = 'Week Actuals not recorded: ' + String(e4.message || e4).slice(0, 120); }
++      // Van Planning fleet history: record any week that has now ended (VanTool.gs, same project). Locked rows are never changed. Never breaks the pull.
++      try { if (typeof vtHistoryCapture_ === 'function') s.historyNote = vtHistoryCapture_(); } catch (e2) { s.historyNote = 'Van History not updated: ' + String(e2.message || e2).slice(0, 120); }
+     }
+     cpSave_(s); cpLog_(st, (body.summary || body.error || '') + (body.trigger ? ' [' + body.trigger + ']' : ''));
+     return rsJson_(Object.assign({ ok: true }, cpPublic_(s)));
+@@ -92,7 +106,7 @@
+ }
+ function cpWriteSnapshot_(weeks, asOf) {
+   var ss = SpreadsheetApp.openById(CP_DATA_ID), sh = ss.getSheetByName('Cortex Routes') || ss.insertSheet('Cortex Routes');
+-  var rows = [['Station', 'Week of (Sun)', 'Route Target (Okami)', 'Flex Up', 'Scheduled routes', 'Routes written (higher of target+flex, scheduled)', 'Flag', 'As of']];
++  var rows = [['Station', 'Week of (Sun)', 'Route Target (Okami)', 'Flex-up Route Target', 'Scheduled routes', 'Routes written (highest of Flex-up Route Target, Route Target, Scheduled)', 'Flag', 'As of']];
+   weeks.forEach(function (w) {
+     rows.push([String(w.station), String(w.week), w.target == null ? '' : +w.target, w.flexUp == null ? '' : +w.flexUp, w.scheduled == null ? '' : +w.scheduled, +w.routes, String(w.flag || ''), asOf]);
+   });
+@@ -100,6 +114,58 @@
+   sh.getRange(2, 2, Math.max(1, rows.length - 1), 1).setNumberFormat('@');   // week stays text (avoids the date-as-number problem seen on Weekly Routes)
+ }
+ 
++/* ROUND 3 (Van Planning): the same pull also fills the "Route Commitments" tab that VanTool.gs reads. One row per station and Sunday week, rolling:
++ * the tab is rewritten with exactly the weeks this pull returned (past weeks drop off, newly published weeks appear).
++ *   Station | Week (W50 ...) | Week of (Sun) | Routes | Authorized | Allowance | Supplemental | Source | As of
++ * Routes = the PEAK-DAY number: the highest of Flex-up Route Target, Route Target (Okami) and Scheduled routes, each taken on its busiest day
++ *          (the Offer Forecast uses the weekly totals of the same three rows with the same highest-of-three rule). A week with no peak-day number is left out.
++ * Authorized / Allowance / Supplemental are NOT read by the Cortex pull. Whatever is already typed in those columns for the same station + week is kept;
++ * otherwise they are left blank and Van Planning carries its last known values. */
++function cpAmzWeek_(iso) {   // Amazon week: Sunday start, W1 holds the year's first Thursday (12/28/25 = W1, 12/6/26 = W50, 12/27/26 = W53, 1/3/27 = W1)
++  var p = String(iso).split('-'), sun = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
++  sun.setUTCDate(sun.getUTCDate() - sun.getUTCDay());
++  var thu = new Date(sun.getTime()); thu.setUTCDate(thu.getUTCDate() + 4);
++  var jan1 = new Date(Date.UTC(thu.getUTCFullYear(), 0, 1)), ft = new Date(jan1.getTime()); ft.setUTCDate(1 + ((4 - jan1.getUTCDay() + 7) % 7));
++  var w1 = new Date(ft.getTime()); w1.setUTCDate(w1.getUTCDate() - w1.getUTCDay());
++  var n = Math.round((sun - w1) / (7 * 864e5)) + 1;
++  return 'W' + (n < 10 ? '0' : '') + n;
++}
++function cpCommitmentRows_(weeks, prevRows, asOf) {   // pure (Node-tested): rows for the tab, keeping manual Authorized/Allowance/Supplemental
++  var keep = {};
++  (prevRows || []).forEach(function (r) { keep[String(r.station) + '|' + String(r.weekOf)] = r; });
++  var rows = [];
++  (weeks || []).filter(function (w) { return w && w.peak != null && +w.peak > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(w.week)); })
++    .sort(function (a, b) { return a.station < b.station ? -1 : a.station > b.station ? 1 : (a.week < b.week ? -1 : 1); })
++    .forEach(function (w) {
++      var k = keep[String(w.station) + '|' + String(w.week)] || {};
++      rows.push([String(w.station), cpAmzWeek_(w.week), String(w.week), +w.peak, k.authorized === undefined ? '' : k.authorized, k.allowance === undefined ? '' : k.allowance, k.supplemental === undefined ? '' : k.supplemental, 'Cortex pull (peak day, highest of three)', asOf]);
++    });
++  return rows;
++}
++function cpWriteCommitments_(weeks, asOf) {
++  var ss = SpreadsheetApp.openById(CP_DATA_ID), sh = ss.getSheetByName('Route Commitments') || ss.insertSheet('Route Commitments');
++  var head = ['Station', 'Week', 'Week of', 'Routes', 'Authorized', 'Allowance', 'Supplemental', 'Source', 'As of'];
++  var prev = [];
++  if (sh.getLastRow() > 1) {   // read the existing rows by header name so a hand-typed tab with the old 6 columns still works
++    var vals = sh.getDataRange().getValues(), hd = vals[0].map(function (h) { return String(h).trim().toLowerCase(); });
++    var ix = function (n) { return hd.indexOf(n); };
++    vals.slice(1).forEach(function (r) {
++      var wo = ix('week of') >= 0 ? r[ix('week of')] : '';
++      if (wo instanceof Date) wo = Utilities.formatDate(wo, Session.getScriptTimeZone(), 'yyyy-MM-dd');
++      var blank = function (v) { return v === '' || v === null || v === undefined; };
++      var item = { station: String(r[ix('station')] || '').trim(), weekOf: String(wo || '').slice(0, 10) };
++      ['authorized', 'allowance', 'supplemental'].forEach(function (k) { if (ix(k) >= 0 && !blank(r[ix(k)])) item[k] = r[ix(k)]; });
++      prev.push(item);
++    });
++  }
++  var rows = cpCommitmentRows_(weeks, prev, asOf);
++  if (!rows.length) return 'Route Commitments not updated: this pull had no peak-day numbers (older box script?).';
++  sh.clearContents(); sh.getRange(1, 1, rows.length + 1, head.length).setValues([head].concat(rows)); sh.setFrozenRows(1);
++  sh.getRange(2, 3, rows.length, 1).setNumberFormat('@');     // "Week of" stays text, like on Cortex Routes
++  return 'Route Commitments: ' + rows.length + ' rows written (' + rows.map(function (r) { return r[0]; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ') + ')';
++}
++if (typeof module !== 'undefined') module.exports = { cpAmzWeek_: cpAmzWeek_, cpCommitmentRows_: cpCommitmentRows_ };
++
+ /** Read-only check from the editor (Run → selfTestCortex). Sends nothing; only reports which properties are set. */
+ function selfTestCortex() {
+   var p = PropertiesService.getScriptProperties();

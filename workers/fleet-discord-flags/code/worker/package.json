@@ -1,0 +1,13 @@
+{
+  "type": "module",
+  "name": "brdz-discord-flags",
+  "private": true,
+  "description": "Big Red Delivery: Discord 'Flag for HR' and 'Flag Vehicle Issue' message commands -> Google Sheets (DiscordFlags / VehicleFlags tabs)",
+  "scripts": {
+    "test": "node --test test/flags.test.mjs test/vehicle.test.mjs test/vehicle-appsscript.test.mjs",
+    "register": "node scripts/register-command.mjs",
+    "deploy": "wrangler deploy",
+    "dryrun": "wrangler deploy --dry-run --outdir .wrangler-dryrun"
+  },
+  "devDependencies": { "wrangler": "^4" }
+}

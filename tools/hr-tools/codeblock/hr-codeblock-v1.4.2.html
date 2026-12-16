@@ -1,0 +1,1024 @@
+<!-- ============================================================
+     BRDZ Operations Center · HUMAN RESOURCES tools  (its own Code Block, goes BELOW the existing blocks)
+     Views:  #/hr                    adds tiles to the existing Human Resources page
+             #/hr/shift-swaps        Sam approves / denies matched shift swaps (rule checks + recommendation)
+             #/hr/writeups           Sam approves / declines / holds call-out writeups, can change the level
+             #/hr/discord-flags      HR reviews messages flagged from Discord (Flag for HR app)
+             #/hr/termination        1.3.0: request a Termination Rationale PDF (robot builds it; link here + emailed to the requester)
+                                     1.3.1: driver field is a click-to-open dropdown of every driver at the station (type to narrow)
+     1.4.0 (Clifford, Dec 12 2026): Shift Swaps upgrade — big "↻ Check Discord for new swaps" button (scans DII4 & DII5, 3-min cooldown,
+           wakes BRDZ Robot via the web app's triggerSwapScan), status banner with last check + result (polls while a scan runs),
+           new swap cards (Clean Approve / 6-day Warning / Overrideable Deny with override note / 7-day Hard Block), Sun–Sat week strip,
+           and Approve / Deny wake BRDZ Robot right away (it updates Cortex and tags both drivers in #shift-swaps).
+     1.4.1 (Clifford, Dec 12 2026): Shift Swaps can be viewed for DII4 & DII5 together ("Both" in the Ops Center header):
+           follows data-scope on <html> (or ?scope= in the URL); when BOTH, Shift Swaps asks the web app for station '' (both stations),
+           the heading reads "Shift Swaps · DII4 & DII5" and each card shows a DII4 / DII5 station badge. Swaps are never matched across stations.
+           Write-Ups, Discord Flags and Termination Rationale keep using the concrete station (DII4 or DII5) exactly as before.
+           Trade cards show BOTH drivers' Sun–Sat week strips (weekStrip = [{driver, days}, {driver, days}]); older flat 7-day strips still render.
+     - Follows the existing block's DII4/DII5 toggle (read-only). Never edits any other block.
+     - Talks only to the separate "BRDZ HR Tools" Apps Script web app (HR_URL below).
+     - PIN (Write-Ups, Discord Flags, Termination Rationale) is checked by that script; the page only keeps a 6-hour session token in sessionStorage.
+     - Shift Swaps has no PIN (1.2.0): it opens straight to the queue.
+     1.4.2 (Clifford, Dec 12 2026): Shift Swaps no longer has the "Your name" field at the top. Each pending swap card has its own empty
+           "Your name" input in the action area; Approve / Deny uses the name typed in THAT card (sent as body.who, same payload as before).
+           An empty name blocks the click, focuses that card's input and shows an inline message on that card. Names are never remembered or copied between cards.
+     - Sam decides here; the BRDZ Robot carries out ONLY approved items (Cortex shifts, Discord post, 9mo writeups).
+     ============================================================ -->
+<div id="hr-root" class="hr-root" data-hr-view="off">
+  <style>
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#hr-root[data-hr-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .sqs-block-code { padding: 0 !important; }
+
+    .hr-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .hr-root[data-hr-view="off"], .hr-root[data-hr-view="launch"] .hr-app { display: none !important; }
+    .hr-root[data-hr-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .hr-root *, .hr-root *::before, .hr-root *::after { box-sizing: border-box; margin: 0; }
+    .hr-root [hidden] { display: none !important; }
+    .hr-root a { color: var(--red); }
+    /* tiles (fallback grid only; on the live HR page the tiles use the existing block's .bd-tile look) */
+    .hr-launch { padding: 0 32px 28px; }
+    .hr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .hr-grid .hr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .hr-grid .hr-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .hr-grid .hr-tile .bd-icon svg { width: 34px; height: 34px; }
+    .hr-grid .hr-tile .bd-name { font-size: 20px; font-weight: 700; } .hr-grid .hr-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .hr-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+    .hr-badge.soon { background: #9CA3AF; }
+
+    .hr-body { padding: 28px 32px; max-width: 1180px; }
+    .hr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .hr-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .hr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .hr-h { font-size: 22px; font-weight: 800; }
+    .hr-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .hr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .hr-btn.primary, .hr-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .hr-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .hr-btn.deny { background: #fff; border-color: var(--bad); color: var(--bad) !important; }
+    .hr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .hr-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .hr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hr-who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .hr-who input { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; width: 180px; }
+    .hr-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .hr-status.bad { color: var(--bad); font-weight: 700; }
+    .hr-tabs { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 6px 0 16px; }
+    .hr-tabs a { text-decoration: none !important; color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 999px; font-size: 14px; }
+    .hr-tabs a[aria-current="true"] { background: var(--red); color: #fff; }
+    .hr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .hr-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .hr-hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .hr-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .hr-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .hr-item.rec-approve { border-left-color: var(--good); } .hr-item.rec-caution { border-left-color: #D97706; }
+    .hr-item.rec-deny { border-left-color: var(--bad); } .hr-item.rec-unclear { border-left-color: #9CA3AF; }
+    .hr-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .hr-item .what { font-size: 17px; font-weight: 800; }
+    .hr-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .hr-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .hr-pill.green { background: var(--good-bg); color: var(--good); } .hr-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .hr-pill.amber { background: var(--warn-bg); color: var(--warn); } .hr-pill.blue { background: var(--blue-bg); color: var(--blue); }
+    .hr-checks { list-style: none; padding: 0; margin: 10px 0 4px; font-size: 14px; }
+    .hr-checks li { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+    .hr-checks .ic { width: 18px; flex: none; font-weight: 900; text-align: center; }
+    .hr-checks .block .ic, .hr-checks .deny .ic { color: var(--bad); } .hr-checks .caution .ic { color: #D97706; }
+    .hr-checks .manual .ic { color: var(--blue); } .hr-checks .ok .ic { color: var(--good); } .hr-checks .unclear .ic { color: #6B7280; }
+    .hr-checks .block { font-weight: 700; color: var(--bad); }
+    .hr-root details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .hr-req { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+    .hr-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    .hr-act input[type=text], .hr-root select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-act input[type=text] { flex: 1 1 220px; min-width: 160px; }
+    .hr-stop { font-size: 13px; color: var(--bad); font-weight: 700; }
+    .hr-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .hr-grid2 .k { font-size: 12px; color: var(--muted); }
+    .hr-hist { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; }
+    .hr-hist th, .hr-hist td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .hr-hist th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .hr-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+    .hr-login { max-width: 420px; margin: 40px auto; }
+    .hr-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-form input { width: 100%; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .hr-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .hr-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .hr-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .hr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .hr-filters { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; }
+    .hr-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .hr-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    /* Discord Flags: Sort + Report type controls (v1.3.1 flags sort) */
+    .hr-flagctl { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 14px; font-size: 14px; }
+    .hr-flagctl label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+    .hr-flagctl select { max-width: 100%; }
+    @media (max-width: 760px) { .hr-flagctl label { flex: 1 1 100%; } .hr-flagctl select { flex: 1 1 auto; min-width: 0; } }
+    .hr-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .hr-msg.fnote { background: var(--blue-bg); }
+    .hr-solv { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; font-size: 13px; }
+    .hr-solv .tag { border-radius: 999px; padding: 3px 10px; background: #F3F4F6; color: #374151; font-weight: 600; }
+    .hr-solv .tag.yes { background: #DCFCE7; color: #166534; }
+    .hr-solv .tag.no { background: #FEE2E2; color: #991B1B; }
+    .hr-msg.fwhy { background: #FEF3C7; }
+    .hr-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .hr-item.flag-New { border-left-color: var(--red); } .hr-item.flag-Review { border-left-color: #D97706; }
+    .hr-item.flag-Resolved { border-left-color: var(--good); } .hr-item.flag-Dismissed { border-left-color: #9CA3AF; }
+    .hr-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .hr-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .hr-rev select, .hr-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    /* 1.3.0 Termination Rationale */
+    .hr-tform { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; }
+    .hr-tform .full { grid-column: 1 / -1; }
+    .hr-tform .lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+    .hr-tform input[type=text], .hr-tform input[type=email], .hr-tform input[type=date], .hr-tform textarea { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-tform textarea { min-height: 64px; resize: vertical; }
+    .hr-drv { position: relative; }
+    /* 1.3.1 driver dropdown */
+    .hr-drvbox { position: relative; }
+    .hr-tform .hr-drvbox input[type=text] { padding-right: 40px; cursor: pointer; }
+    .hr-drvcaret { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 36px; border: 0; background: transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .hr-drvcaret::before { content: ''; width: 8px; height: 8px; border-right: 2px solid #6B7280; border-bottom: 2px solid #6B7280; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+    .hr-drvcaret[aria-expanded=true]::before { transform: translateY(2px) rotate(-135deg); }
+    .hr-sugg { max-height: 320px; }
+    .hr-sugg li.hr-sugghead { position: sticky; top: -4px; background: #fff; padding: 5px 10px 4px; margin: 0; font-size: 12px; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--line); }
+    .hr-sugg button.hi, .hr-sugg button[aria-selected=true] { background: #F3F4F6; }
+    .hr-sugg button .hr-pill { font-size: 11px; padding: 2px 8px; }
+    .hr-sugg { list-style: none; padding: 4px; margin: 4px 0 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.08); position: absolute; left: 0; right: 0; z-index: 20; max-height: 260px; overflow-y: auto; }
+    .hr-sugg button { width: 100%; display: flex; justify-content: space-between; gap: 8px; border: 0; background: transparent; font: inherit; font-size: 14px; text-align: left; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+    .hr-sugg button:hover, .hr-sugg button:focus { background: #F3F4F6; outline: none; }
+    .hr-sugg .s { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .hr-chosen { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--good); }
+    .hr-reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+    .hr-reasons label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fff; }
+    .hr-reasons label:has(input:checked) { border-color: var(--red); background: #FFF5F6; }
+    .hr-reasons input { margin-top: 3px; accent-color: #C8102E; width: 16px; height: 16px; flex: none; }
+    .hr-reasons b { display: block; font-size: 15px; } .hr-reasons span.d { display: block; font-size: 12px; color: var(--muted); }
+    .hr-tsub { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .hr-treq td .hr-hint { margin: 2px 0 0; }
+    @media (max-width: 760px) { .hr-tform { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) { .hr-rev { grid-template-columns: 1fr 1fr; } .hr-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .hr-body { padding: 16px; } .hr-launch { padding: 0 16px 16px; }
+      .hr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .hr-grid .hr-tile { padding: 14px; border-radius: 12px; } .hr-grid .hr-tile .bd-icon { width: 44px; height: 44px; } .hr-grid .hr-tile .bd-name { font-size: 16px; }
+      .hr-item { padding: 14px; } .hr-item .what { font-size: 15px; }
+      .hr-act .hr-btn { flex: 1 1 auto; text-align: center; }
+      .hr-hist th:nth-child(n+5), .hr-hist td:nth-child(n+5) { display: none; }
+    }
+    /* ===== 1.4.0 Shift Swaps upgrade (matches mockups/shift-swaps-mockup.html) ===== */
+    .hr-checkbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 2px 0 10px; }
+    .hr-btn.hr-big { font-size: 17px; padding: 14px 26px; border-radius: 10px; background: var(--red); border-color: var(--red); color: #fff !important; box-shadow: 0 2px 6px rgba(200,16,46,.25); display: inline-flex; align-items: center; gap: 10px; }
+    .hr-btn.hr-big .ic { font-size: 20px; line-height: 1; }
+    .hr-btn.hr-big.busy { background: #9F1239; border-color: #9F1239; opacity: .85; }
+    .hr-btn.hr-big.cool { background: #fff; border-color: var(--line); color: var(--muted) !important; box-shadow: none; opacity: 1; }
+    .hr-coolhint { font-size: 13px; color: var(--muted); }
+    .hr-spin { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: hr-spin 1s linear infinite; }
+    @keyframes hr-spin { to { transform: rotate(360deg); } }
+    .hr-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; margin: 0 0 14px; }
+    .hr-banner .ic { font-weight: 900; flex: none; }
+    .hr-banner.neutral { background: #F3F4F6; color: #374151; }
+    .hr-banner.good { background: var(--good-bg); border-color: #BBF7D0; color: #166534; font-weight: 600; }
+    .hr-banner.busy { background: var(--blue-bg); border-color: #BFDBFE; color: #1E40AF; }
+    .hr-banner.bad { background: var(--bad-bg); border-color: #FECACA; color: var(--bad); font-weight: 600; }
+    .hr-banner .sub { font-weight: 400; color: var(--muted); margin-left: auto; font-size: 13px; }
+    .hr-item.rec-block { border-left-color: #7F1D1D; }
+    .hr-sched { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; margin: 10px 0 2px; padding: 8px 10px; background: #FAFAFA; border: 1px solid var(--line); border-radius: 10px; align-items: center; }
+    .hr-sched .nm { font-weight: 700; white-space: nowrap; }
+    .hr-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .hr-day { text-align: center; border-radius: 6px; padding: 3px 2px; font-size: 12px; background: #F3F4F6; color: #4B5563; border: 1px solid transparent; }
+    .hr-day b { display: block; font-size: 11px; font-weight: 700; }
+    .hr-day.on { background: #E5E7EB; color: #111827; }
+    .hr-day.give { background: #FEE2E2; color: #991B1B; }
+    .hr-day.take { background: #DCFCE7; color: #166534; }
+    .hr-day.warn { background: #FEF3C7; color: #92400E; box-shadow: inset 0 0 0 2px #D97706; }
+    .hr-day.block { background: #FEE2E2; color: #991B1B; box-shadow: inset 0 0 0 2px #B91C1C; }
+    .hr-legend { grid-column: 2; font-size: 11px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+    .hr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+    .hr-checks li .tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 8px; border-radius: 999px; vertical-align: 1px; }
+    .hr-checks li.deny .tag { background: #FFEDD5; color: #9A3412; }
+    .hr-checks li.block .tag { background: var(--bad-bg); color: var(--bad); }
+    .hr-checks li.caution .tag { background: var(--warn-bg); color: var(--warn); }
+    .hr-sw .hr-checks li.caution { font-weight: 700; color: var(--warn); }
+    .hr-sw .hr-checks li.deny { font-weight: 700; color: #9A3412; }
+    .hr-sw .hr-checks .deny .ic { color: #C2410C; }
+    .hr-hard { display: flex; gap: 10px; align-items: flex-start; background: #FEE2E2; border: 2px solid #B91C1C; color: #7F1D1D; border-radius: 10px; padding: 10px 12px; margin: 10px 0 2px; font-size: 14px; }
+    .hr-hard b { font-weight: 900; }
+    .hr-disc { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+    .hr-disc .ln { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+    .hr-disc .n { font-weight: 700; }
+    .hr-disc .lnk { display: inline-block; margin-top: 4px; color: var(--red); }
+    .hr-after { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .hr-after.bad { color: var(--bad); font-weight: 700; }
+    .hr-btn.deny.solid { background: var(--bad); border-color: var(--bad); color: #fff !important; }
+    .hr-btn.override { background: #fff; border-color: #C2410C; color: #C2410C !important; }
+    .hr-pill.dark { background: #7F1D1D; color: #fff; }
+    .hr-pill.orange { background: #FFEDD5; color: #9A3412; }
+    /* 1.4.2: per-card "Your name" input on pending Shift Swaps cards */
+    .hr-sw .hr-cardwho { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 700; flex: 0 0 auto; }
+    .hr-sw .hr-act .hr-cardwho input[type=text] { flex: 0 0 auto; width: 170px; min-width: 130px; font-weight: 400; }
+    .hr-sw .hr-act .hr-cardwho input.bad { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-bg); }
+    .hr-sw .hr-whoerr { flex-basis: 100%; font-size: 13px; font-weight: 700; color: var(--bad); margin-top: 2px; }
+    @media (max-width: 600px) { .hr-sw .hr-cardwho { flex: 1 1 100%; } .hr-sw .hr-act .hr-cardwho input[type=text] { flex: 1 1 auto; width: auto; } }
+    /* 1.4.1: station badge on Shift Swaps cards / history when viewing DII4 & DII5 together */
+    .hr-stn { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .5px; padding: 2px 9px; border-radius: 999px; margin-right: 7px; vertical-align: 2px; color: #fff; background: #374151; }
+    .hr-stn.dii4 { background: #1D4ED8; }
+    .hr-stn.dii5 { background: #7F1D1D; }
+    .hr-sched + .hr-sched { margin-top: 6px; }
+    @media (max-width: 600px) { .hr-btn.hr-big { width: 100%; justify-content: center; } .hr-sched { grid-template-columns: 1fr; } .hr-legend { grid-column: 1; } .hr-day { font-size: 11px; } }
+  </style>
+
+  <div class="hr-launch" data-hr="launch" hidden><div class="hr-grid" data-hr="grid"></div></div>
+  <div class="hr-app" data-hr="app">
+    <div class="hr-body">
+      <div class="hr-own" data-hr="own" hidden><button type="button" data-st="DII4">DII4</button><button type="button" data-st="DII5">DII5</button></div>
+      <div data-hr="main"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    /* ====== CONFIG: paste the web app URL of the "BRDZ HR Tools" Apps Script here ====== */
+    var HR_URL = 'https://script.google.com/macros/s/AKfycbzjoLNOBGM5tiRp1xvzSoYh4blPQwnDGWFsE68QMEoVQ_RdlQUuPnamwOA0trKDLoxwxQ/exec';
+    /* ==================================================================================== */
+    var root = document.getElementById('hr-root');
+    if (!root || root.getAttribute('data-hr-ready')) return;
+    root.setAttribute('data-hr-ready', '1');
+    function q(n) { return root.querySelector('[data-hr="' + n + '"]'); }
+    var el = { launch: q('launch'), grid: q('grid'), app: q('app'), main: q('main'), own: q('own') };
+    function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    function fmtDay(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return esc(s); var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return DOW[d.getUTCDay()] + ' ' + (+m[2]) + '/' + (+m[3]); }
+    function fmtWhen(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return esc(s || '');
+      var out = (+m[2]) + '/' + (+m[3]); if (m[4]) { var h = +m[4], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; out += ' ' + h + ':' + m[5] + ' ' + ap + ' ET'; } return out; }
+    function toast(msg, ms) { var t = document.createElement('div'); t.className = 'hr-toast'; t.setAttribute('role', 'status'); t.textContent = msg; root.appendChild(t); setTimeout(function () { t.remove(); }, ms || 2600); }
+    function safeUrl(u) { return /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.com|app\.9mo\.ai|logistics\.amazon\.com)\//.test(String(u || '')) ? String(u) : ''; }
+
+    /* ---------- station: follow the existing block (read-only) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    /* 1.4.1: the Ops Center shell's view scope. "Both" = data-scope="BOTH" on <html> (or ?scope=BOTH in the URL); the concrete station stays in data-station. */
+    var scope = '';
+    function readScope() {
+      var s = document.documentElement.getAttribute('data-scope');
+      if (!s) { var m = (location.search || '').match(/[?&]scope=(DII4|DII5|BOTH)/i); s = m ? m[1] : ''; }
+      s = String(s || '').trim().toUpperCase();
+      return s === 'DII4' || s === 'DII5' || s === 'BOTH' ? s : '';
+    }
+    /* Shift Swaps only: BOTH shows DII4 & DII5 together. Every other view ignores the scope and uses the concrete station. */
+    function swapsBoth() { return sub === 'shift-swaps' && scope === 'BOTH'; }
+    function swapsStation() { return swapsBoth() ? '' : station; }
+    function swapsWhere() { return swapsBoth() ? 'DII4 & DII5' : station; }
+    function swapsAt() { return swapsBoth() ? 'DII4 or DII5' : station; }
+    function stnBadge(st) { st = String(st || station).toUpperCase(); return '<span class="hr-stn' + (st === 'DII4' ? ' dii4' : st === 'DII5' ? ' dii5' : '') + '">' + esc(st) + '</span>'; }
+    function syncStation() { var s = readStation(), sc = readScope(); if (s !== station || sc !== scope) { station = s; scope = sc; paintOwn(); if (view === 'app') render(); } }
+    var ownBtns = el.own.querySelectorAll('button');
+    function paintOwn() { el.own.hidden = !!document.getElementById('brdz-dash'); for (var i = 0; i < ownBtns.length; i++) ownBtns[i].setAttribute('aria-pressed', ownBtns[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    Array.prototype.forEach.call(ownBtns, function (b) { b.addEventListener('click', function () { station = b.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (e) {} paintOwn(); render(); }); });
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- API ---------- */
+    var TOKEN_KEY = 'brdzHrToken', WHO_KEY = 'brdzHrWho';
+    function token() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+    function api(action, body) {
+      var payload = Object.assign({ action: action, token: token() }, body || {});
+      return fetch(HR_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j && j.error === 'auth') { var had = !!token(); try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} if (had || !openView()) render(); var ae = new Error(j.message || 'Please sign in again.'); ae.auth = true; throw ae; }
+          return j;
+        });
+    }
+
+    /* Shift Swaps is open, no PIN (Clifford, Dec 8 2026). Write-Ups and Discord Flags keep the PIN gate. */
+    function openView() { return view === 'app' && sub === 'shift-swaps'; }
+    function swapWho() { try { return (localStorage.getItem(WHO_KEY) || '').trim(); } catch (e) { return ''; } }
+
+    /* ---------- tiles on the existing Human Resources page ---------- */
+    var ICONS = {
+      swaps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+      writeups: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>',
+      flags: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9 8v5"/><path d="M9 8c2-1 3 1 6 0v4c-3 1-4-1-6 0"/></svg>',
+      term: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/><path d="M8 9h2"/></svg>'
+    };
+    var TILES = [
+      { k: 'swaps', name: 'Shift Swaps', desc: 'Approve or deny matched swaps from #shift-swaps', href: '#/hr/shift-swaps' },
+      { k: 'writeups', name: 'Write-Ups', desc: 'Approve call-out writeups before they go out in 9mo', href: '#/hr/writeups' },
+      { k: 'flags', name: 'Discord Flags', desc: 'Messages flagged from Discord for HR review', href: '#/hr/discord-flags' },
+      { k: 'term', name: 'Termination Rationale', desc: 'Evidence PDF for a for-cause termination (unemployment claims)', href: '#/hr/termination' }
+    ];
+    var tileNodes = TILES.map(function (t) {
+      var a = document.createElement('a'); a.className = 'bd-tile hr-tile'; a.href = t.href; a.setAttribute('data-hr-tile', t.k);
+      a.innerHTML = '<div class="bd-icon">' + ICONS[t.k] + '</div><div><div class="bd-name">' + esc(t.name) + (t.soon ? '<span class="hr-badge soon">Soon</span>' : '<span class="hr-badge js-count" hidden></span>') + '</div><div class="bd-desc">' + esc(t.desc) + '</div></div>';
+      el.grid.appendChild(a); return a;
+    });
+    function findHrGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Human Resources') !== 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    var placing = false;
+    function placeTiles() {
+      if (placing) return; placing = true;
+      try {
+        if (view !== 'launch') { tileNodes.forEach(function (n) { if (n.parentNode !== el.grid) el.grid.appendChild(n); }); el.launch.hidden = true; return; }
+        var grid = findHrGrid();
+        if (grid) {
+          var soon = grid.querySelector('.bd-tile.bd-soon'), next = soon || null;
+          for (var i = tileNodes.length - 1; i >= 0; i--) {
+            var n = tileNodes[i];
+            if (n.parentNode !== grid || n.nextSibling !== next) { if (next) grid.insertBefore(n, next); else grid.appendChild(n); }
+            next = n;
+          }
+          var lede = grid.closest('[data-view="dept"]').querySelector('p.bd-lede');
+          if (lede && /No tools here yet/.test(lede.textContent || '')) lede.hidden = true;
+          el.launch.hidden = true; root.setAttribute('data-hr-view', 'off');
+        } else { tileNodes.forEach(function (n) { if (n.parentNode !== el.grid) el.grid.appendChild(n); }); el.launch.hidden = false; root.setAttribute('data-hr-view', 'launch'); }
+      } finally { placing = false; }
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off', sub = '';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].split('/');
+      if (h[0] !== 'hr') view = 'off';
+      else if (!h[1]) view = 'launch';
+      else { view = 'app'; sub = h[1]; }
+      if (view === 'app') { root.setAttribute('data-hr-view', 'app'); el.launch.hidden = true; placeTiles(); station = readStation(); scope = readScope(); paintOwn(); render(); window.scrollTo(0, 0); }
+      else { if (view === 'off') root.setAttribute('data-hr-view', 'off'); placeTiles(); }
+    }
+    function tabParam() { var m = (location.hash.split('?')[1] || '').match(/(?:^|&)tab=([a-z]+)/); return m ? m[1] : 'pending'; }
+
+    /* ---------- render ---------- */
+    var TITLES = { 'shift-swaps': 'Shift Swaps', writeups: 'Write-Ups', 'discord-flags': 'Discord Flags', termination: 'Termination Rationale' };
+    function crumbs(last) { return '<div class="hr-crumbs"><a href="#/">Home</a> › <a href="#/hr">Human Resources</a>' + (last ? ' › ' + esc(last) : '') + '</div>'; }
+    function setMain(h) { el.main.innerHTML = h; }
+    function status(msg, bad) { var s = el.main.querySelector('.js-status'); if (s) { s.textContent = msg || ''; s.className = 'hr-status js-status' + (bad ? ' bad' : ''); } }
+    function render() {
+      if (view !== 'app') return;
+      var title = TITLES[sub];
+      if (!title) { location.hash = '#/hr'; return; }
+      if (!/^https:\/\/script\.google\.com\//.test(HR_URL)) { setMain(crumbs(title) + '<div class="hr-note">This tool isn\'t connected yet: paste the BRDZ HR Tools web app URL into HR_URL at the top of this Code Block.</div>'); return; }
+      if (!token() && !openView()) return renderLogin(title);
+      if (sub === 'discord-flags') return renderFlags();
+      if (sub === 'shift-swaps') return renderSwaps();
+      if (sub === 'writeups') return renderWriteups();
+      if (sub === 'termination') return renderTerm();
+    }
+    function failView(title, err) { if (err && err.auth && !openView()) return;   // a PIN view re-renders to the PIN screen; open Shift Swaps shows the error
+      setMain(crumbs(title) + '<div class="hr-status bad">' + esc(err && err.message || err) + '</div><button class="hr-btn js-retry">Try again</button>'); el.main.querySelector('.js-retry').onclick = render; }
+    function renderLogin(title) {
+      var who = ''; try { who = localStorage.getItem(WHO_KEY) || ''; } catch (e) {}
+      setMain(crumbs(title) + '<div class="hr-panel hr-login"><h3>HR PIN</h3><p class="hr-hint">Write-ups, Discord Flags and Termination Rationale hold discipline records, flagged messages and termination evidence, so they have their own HR PIN. Your name is recorded on every decision.</p>' +
+        '<form class="hr-form js-login"><label>Your name<input name="who" autocomplete="name" value="' + esc(who) + '" required></label>' +
+        '<label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>' +
+        '<button class="hr-btn red" type="submit">Open HR tools</button><div class="hr-status js-status"></div></form></div>');
+      el.main.querySelector('.js-login').onsubmit = function (e) {
+        e.preventDefault(); var f = e.target; status('Checking…');
+        api('login', { who: f.who.value, pin: f.pin.value }).then(function (j) {
+          if (!j.ok) return status(j.message || j.error || 'Could not sign in', true);
+          try { sessionStorage.setItem(TOKEN_KEY, j.token); localStorage.setItem(WHO_KEY, j.who); } catch (e2) {}
+          render();
+        }).catch(function (err) { status(err.message, true); });
+      };
+    }
+    function head(title, lede, count, beforeTabs) {
+      var tab = tabParam(), base = '#/hr/' + sub;
+      return crumbs(title) + '<div class="hr-titlerow"><h2 class="hr-h">' + esc(title) + ' · ' + swapsWhere() + '</h2><div class="hr-row">' + (sub === 'shift-swaps'
+          ? ''   // 1.4.2: no top "Your name" field; each swap card has its own
+          : '<button class="hr-btn sm js-refresh" type="button">Refresh</button><a href="#" class="hr-btn sm js-out">Sign out</a>') + '</div></div>' +
+        '<p class="hr-lede">' + lede + '</p>' + (beforeTabs || '') + '<div class="hr-tabs"><a href="' + base + '" aria-current="' + (tab !== 'history') + '">Pending' + (count != null ? ' (' + count + ')' : '') + '</a><a href="' + base + '?tab=history" aria-current="' + (tab === 'history') + '">History</a></div><div class="hr-status js-status"></div>';
+    }
+    function wireHead() {
+      var rf = el.main.querySelector('.js-refresh'); if (rf) rf.onclick = render;
+      var sw = el.main.querySelector('.js-swho');
+      if (sw) sw.oninput = function () { try { localStorage.setItem(WHO_KEY, sw.value.trim()); } catch (e) {} };
+      var out = el.main.querySelector('.js-out'); if (!out) return;
+      out.onclick = function (e) { e.preventDefault(); api('logout', {}).catch(function () {}); try { sessionStorage.removeItem(TOKEN_KEY); } catch (e2) {} render(); };
+    }
+    function decide(queue, items, btn, cardWho) {
+      var extra = {};
+      if (queue === 'swaps') {   // 1.4.2: no PIN session on Shift Swaps: the name comes from that card's own "Your name" input (cardWho)
+        var name = String(cardWho || '').trim();
+        if (!name) { status('Type your name on the swap card so the decision shows who made it.', true); if (btn) btn.disabled = false; return Promise.resolve(); }
+        extra.who = name;
+      }
+      if (btn) btn.disabled = true; status('Saving…');
+      return api('decide', Object.assign({ queue: queue, items: items }, extra)).then(function (j) {
+        if (!j.ok) { status(j.error || 'Could not save', true); if (btn) btn.disabled = false; return; }
+        if (queue === 'swaps') toast(swapSavedMsg(items, j), 6000);
+        else toast(items.length > 1 ? items.length + ' decisions saved' : 'Saved');
+        render();
+      }).catch(function (err) { if (err.auth) return; status(err.message, true); if (btn) btn.disabled = false; });
+    }
+    function loading(title) { setMain(crumbs(title) + '<div class="hr-status">Loading…</div>'); }
+    function setCount(k, n) { var t = tileNodes.filter(function (x) { return x.getAttribute('data-hr-tile') === k; })[0]; if (!t) return; var b = t.querySelector('.js-count'); if (b) { b.textContent = n; b.hidden = !n; } }
+
+    /* ---------- Shift Swaps ---------- */
+    var SEV = { block: ['✕', "Can't be made"], deny: ['!', 'Deny'], caution: ['⚠', 'Caution'], manual: ['✋', 'Manual'], unclear: ['?', 'Unclear'], ok: ['✓', ''] };
+    function recClass(rec) { rec = String(rec || ''); return /^DENY/.test(rec) ? 'deny' : /CAUTION/.test(rec) ? 'caution' : /^APPROVE/.test(rec) ? 'approve' : 'unclear'; }
+    function recPill(rec) { var c = recClass(rec); return '<span class="hr-pill ' + ({ deny: 'red', caution: 'amber', approve: 'green', unclear: '' }[c]) + '">' + esc(rec ? 'Recommend ' + rec : 'No recommendation') + '</span>'; }
+    function statusPill(s) { var c = /Approved|Done|Issued/.test(s) ? 'green' : /Denied|Declined|Could not/.test(s) ? 'red' : /Held|Pending|Needs/.test(s) ? 'amber' : ''; return '<span class="hr-pill ' + c + '">' + esc(s) + '</span>'; }
+    function swapTitle(it) {
+      if (/trade/i.test(it.Type)) return esc(it.Giver) + ' ↔ ' + esc(it.Receiver) + ': ' + fmtDay(it['Swap Date']) + (it['Trade Date'] ? ' / ' + fmtDay(it['Trade Date']) : '');
+      return esc(it.Receiver) + ' picks up ' + esc(it.Giver) + '’s ' + fmtDay(it['Swap Date']);
+    }
+    var SWAP_TAG = { block: 'Hard block', deny: 'Overrideable', caution: 'Warning' };
+    var SWAP_SEV = { block: "Can't be made", deny: 'Recommend Deny', caution: 'Caution', manual: 'Manual', unclear: 'Unclear' };
+    function checksHtml(checks) {
+      checks = checks || [];
+      var bad = checks.filter(function (c) { return c.severity && c.severity !== 'ok'; }), good = checks.filter(function (c) { return !c.severity || c.severity === 'ok'; });
+      function li(c) { var s = SEV[c.severity] || SEV.ok, lbl = SWAP_SEV[c.severity] || s[1], tag = SWAP_TAG[c.severity];
+        return '<li class="' + esc(c.severity || 'ok') + '"><span class="ic">' + s[0] + '</span><span>' + (lbl ? '<b>' + esc(lbl) + ':</b> ' : '') + esc(String(c.detail || c.label || '').replace(/^CAUTION\s*[–-]\s*/, '')) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</span></li>'; }
+      var pay = good.filter(function (c) { return c.id === 'pay_period'; });   // 1.4.0: the same-pay-period line stays visible
+      return (bad.length || pay.length ? '<ul class="hr-checks">' + bad.map(li).join('') + pay.map(li).join('') + '</ul>' : '') +
+        (good.length ? '<details><summary>' + (bad.length ? '' : '✓ ') + good.length + ' check' + (good.length > 1 ? 's' : '') + ' passed (show)</summary><ul class="hr-checks">' + good.map(li).join('') + '</ul></details>' : '');
+    }
+    /* 1.4.0: Hard Stop may come back as true / "true" / "TRUE" */
+    function isTrue(v) { if (v === true) return true; if (v === false || v == null) return false; v = String(v).trim().toLowerCase(); return v === 'true' || v === 'yes' || v === '1'; }
+    function swapHard(it) { return it.hardStop != null ? isTrue(it.hardStop) : isTrue(it['Hard Stop']); }
+    function swapState(it) { if (swapHard(it)) return 'block'; var c = recClass(it.Recommendation); return c === 'caution' ? 'warning' : c; }
+    function ymd(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null; }
+    function payWeek(s) { var d = ymd(s); if (!d) return ''; var a = new Date(d.getTime() - d.getUTCDay() * 86400000), b = new Date(a.getTime() + 6 * 86400000);
+      return 'Sun ' + (a.getUTCMonth() + 1) + '/' + a.getUTCDate() + ' – Sat ' + (b.getUTCMonth() + 1) + '/' + b.getUTCDate(); }
+    function swapMeta(it) {
+      var p = [esc(it.Type || 'Swap'), esc(it.Station || station)];
+      if (it['Accepted At']) p.push('accepted ' + fmtWhen(it['Accepted At']));
+      var w1 = payWeek(it['Swap Date']), w2 = it['Trade Date'] ? payWeek(it['Trade Date']) : '';
+      if (w1 && (!w2 || w2 === w1)) p.push((w2 ? 'both days in pay period ' : 'pay period ') + w1);
+      if (it.Shift) p.push(esc(it.Shift));
+      return p.join(' · ');
+    }
+    function swapPill(it, st) {
+      if (st === 'block') return '<span class="hr-pill dark">HARD BLOCK · Cannot approve</span>';
+      if (st === 'deny') return '<span class="hr-pill orange">Recommend DENY · Sam can override</span>';
+      if (st === 'warning') { var six = (it.checks || []).some(function (c) { return c.id === 'rolling_6of7' && c.severity === 'caution'; });
+        return '<span class="hr-pill amber">' + (six ? 'Recommend APPROVE · 6-day warning' : esc('Recommend ' + it.Recommendation)) + '</span>'; }
+      return recPill(it.Recommendation);
+    }
+    var DAYCLS = { off: '', work: 'on', pickup: 'take', give: 'give', warn: 'warn', block: 'block' };
+    /* 1.4.1: weekStrip may be the legacy flat 7-day array (one driver, receiver), an array of {driver|name, days} strips
+       (a Trade carries BOTH drivers), or {strips:[...]}. Renders one compact Sun–Sat strip per driver, labeled with the driver's name. */
+    function weekRows(it) {
+      var ws = it.weekStrip; if (!ws) return [];
+      if (!Array.isArray(ws) && Array.isArray(ws.strips)) ws = ws.strips;
+      if (!Array.isArray(ws) || !ws.length) return [];
+      var trade = /trade/i.test(it.Type);
+      if (ws[0] && Array.isArray(ws[0].days)) return ws.filter(function (r) { return r && Array.isArray(r.days) && r.days.length; }).map(function (r) {
+        return { name: r.driver || r.name || it.Receiver, days: r.days, multi: ws.length > 1 };
+      });
+      return [{ name: trade ? it.Receiver : (it.Receiver || it.Giver), days: ws, multi: false }];
+    }
+    function oneStripHtml(it, r, withLegend) {
+      var seen = withLegend.seen, h = '<div class="hr-sched">';
+      var days = r.days.slice(0, 7);
+      h += '<div class="nm">' + esc(r.name) + (r.multi ? ' · Sun–Sat' : '') + '</div><div class="hr-days">' + days.map(function (d) {
+        var st = String(d.state || 'off'); seen[st] = 1;
+        var lbl = d.label || ((d.dow || '') + ' ' + (ymd(d.date) ? ymd(d.date).getUTCDate() : ''));
+        return '<div class="hr-day ' + (DAYCLS[st] != null ? DAYCLS[st] : '') + '" title="' + esc(d.date || '') + '"><b>' + esc(lbl) + '</b>' + esc(d.text || (st === 'off' ? 'Off' : d.hours ? d.hours + 'h' : '')) + '</div>';
+      }).join('') + '</div>';
+      if (!withLegend.last) return h + '</div>';
+      var lg = '<span><i style="background:#E5E7EB"></i>Scheduled</span>';
+      if (seen.give) lg += '<span><i style="background:#FEE2E2"></i>Gives away</span>';
+      if (seen.pickup) lg += '<span><i style="background:#DCFCE7"></i>Picks up</span>';
+      if (seen.warn) lg += '<span><i style="background:#FEF3C7;box-shadow:inset 0 0 0 2px #D97706"></i>Picks up (6th day)</span>';
+      if (seen.block) lg += '<span><i style="background:#FEE2E2;box-shadow:inset 0 0 0 2px #B91C1C"></i>Picks up (breaks a hard limit)</span>';
+      var w = (days[0] || {}).date;
+      if (w) lg += '<span>Pay period ' + payWeek(w) + '</span>';
+      return h + '<div class="hr-legend">' + lg + '</div></div>';
+    }
+    function weekStripHtml(it) {
+      var rows = weekRows(it); if (!rows.length) return '';
+      var ctx = { seen: {}, last: false };
+      return rows.map(function (r, i) { ctx.last = i === rows.length - 1; return oneStripHtml(it, r, ctx); }).join('');
+    }
+    function discHtml(it, link) {
+      var req = String(it.Request || '').trim(); if (!req && !link) return '';
+      var lines = req ? req.split(/\s+\/\s+|\n+/).filter(Boolean) : [];
+      return '<div class="hr-disc">' + lines.map(function (l) { var m = l.match(/^([^:]{1,60}):\s*([\s\S]*)$/);
+        return '<div class="ln"><span>' + (m ? '<span class="n">' + esc(m[1]) + ':</span> ' + esc(m[2]) : esc(l)) + '</span></div>'; }).join('') +
+        (link ? '<a class="lnk" href="' + esc(link) + '" target="_blank" rel="noopener">Open in Discord ↗</a>' : '') + '</div>';
+    }
+    function swapSavedMsg(items, j) {
+      var d = String((items[0] || {}).decision || '').toLowerCase();
+      if (d === 'undo') return 'Moved back to Pending';
+      var res = (j && j.results) || [], woke = res.some(function (r) { return r.wake && r.wake.ok; }), unset = res.some(function (r) { return r.wake && r.wake.notSet; });
+      var base = d === 'approve' ? 'Saved — waking BRDZ Robot to update Cortex & notify drivers' : 'Saved — waking BRDZ Robot to notify drivers';
+      if (!woke && (unset || res.some(function (r) { return r.wake; }))) base += ' (it will pick this up on its next 20-minute run, 4–11 PM ET)';
+      return base;
+    }
+
+    /* ---------- 1.4.0: "Check Discord for new swaps" (scans DII4 & DII5; 3-minute cooldown) ---------- */
+    var SCAN = { ss: null, coolUntil: 0, poll: 0, tick: 0, gen: 0 };
+    function scanStop() { clearTimeout(SCAN.poll); clearInterval(SCAN.tick); SCAN.poll = 0; SCAN.tick = 0; }
+    function scanStations(ss) { var a = (ss && ss.stations && ss.stations.length) ? ss.stations : ['DII4', 'DII5']; return a.map(esc).join(' &amp; '); }
+    function mmss(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
+    function coolLeft() { return Math.max(0, (SCAN.coolUntil - Date.now()) / 1000); }
+    function scanBarHtml() { return '<div class="hr-checkbar"><button class="hr-btn hr-big js-scan" type="button"><span class="ic">↻</span>Check Discord for new swaps</button><span class="hr-coolhint js-scanhint">Scans DII4 &amp; DII5 · 3-minute cooldown between checks</span></div><div class="hr-banner neutral js-scanbanner" role="status" aria-live="polite"></div>'; }
+    function paintScan() {
+      var b = el.main.querySelector('.js-scan'), hint = el.main.querySelector('.js-scanhint'), ban = el.main.querySelector('.js-scanbanner');
+      if (!b || !ban) { scanStop(); return; }
+      var ss = SCAN.ss || {}, running = ss.state === 'running', left = coolLeft();
+      if (running) { b.disabled = true; b.className = 'hr-btn hr-big busy js-scan'; b.innerHTML = '<span class="hr-spin"></span>Checking DII4 &amp; DII5…'; hint.textContent = 'Usually 1–2 minutes'; }
+      else if (left > 0) { b.disabled = true; b.className = 'hr-btn hr-big cool js-scan'; b.innerHTML = '<span class="ic">↻</span>Check again in ' + mmss(left); hint.textContent = 'Cooldown stops double-clicks from stacking scans'; }
+      else { b.disabled = false; b.className = 'hr-btn hr-big js-scan'; b.innerHTML = '<span class="ic">↻</span>Check Discord for new swaps'; hint.innerHTML = 'Scans DII4 &amp; DII5 · 3-minute cooldown between checks'; }
+      var when = ss.completedAt ? fmtWhen(ss.completedAt) : '', sub = left > 0 && !running ? '<span class="sub">You can check again in ' + mmss(left) + '</span>' : '';
+      if (running) { ban.className = 'hr-banner busy js-scanbanner'; ban.innerHTML = '<span class="ic">↻</span><span>Checking DII4 &amp; DII5 — scanning Discord #shift-swaps and Cortex schedules (usually 1–2 min)…</span>' + (ss.startedAt ? '<span class="sub">Started ' + fmtWhen(ss.startedAt) + '</span>' : ''); }
+      else if (ss.state === 'error' && ss.error) { ban.className = 'hr-banner bad js-scanbanner'; ban.innerHTML = '<span class="ic">!</span><span>The last check didn’t finish: ' + esc(ss.error) + '</span>' + (when ? '<span class="sub">' + when + '</span>' : sub); }
+      else if (ss.completedAt && ss.newCount === 0) { ban.className = 'hr-banner good js-scanbanner'; ban.innerHTML = '<span class="ic">✓</span><span>Checked ' + scanStations(ss) + ' — no new matches found.</span><span class="sub">Last checked ' + when + (left > 0 ? ' · check again in ' + mmss(left) : '') + '</span>'; }
+      else if (ss.completedAt) { var n = ss.newCount, p = ss.pendingCount;
+        ban.className = 'hr-banner neutral js-scanbanner'; ban.innerHTML = '<span class="ic">✓</span><span><b>Last checked ' + when + ' (' + scanStations(ss) + ')</b>' + (n != null ? ' · ' + n + ' new swap match' + (n === 1 ? '' : 'es') + ' found' : '') + (p != null ? ' · ' + p + ' waiting for review' : '') + '</span>' + sub; }
+      else { ban.className = 'hr-banner neutral js-scanbanner'; ban.innerHTML = '<span class="ic">↻</span><span>Not checked from this page yet. BRDZ Robot also checks DII4 &amp; DII5 automatically every day at 4:00 PM ET.</span>' + sub; }
+      if (!running && left > 0 && !SCAN.tick) SCAN.tick = setInterval(function () { if (!el.main.querySelector('.js-scan')) return scanStop(); if (coolLeft() <= 0) { clearInterval(SCAN.tick); SCAN.tick = 0; } paintScan(); }, 1000);
+    }
+    function setScan(ss) {
+      SCAN.ss = ss || SCAN.ss || {};
+      if (ss && ss.cooldownRemainingSec > 0) SCAN.coolUntil = Math.max(SCAN.coolUntil, Date.now() + ss.cooldownRemainingSec * 1000);
+      paintScan();
+      if (SCAN.ss.state === 'running') schedulePoll();
+    }
+    function schedulePoll() {
+      clearTimeout(SCAN.poll); var gen = SCAN.gen;
+      SCAN.poll = setTimeout(function () {
+        if (gen !== SCAN.gen || !(view === 'app' && sub === 'shift-swaps')) return;
+        api('list', { queue: 'swaps', station: swapsStation() }).then(function (j) {
+          if (gen !== SCAN.gen || !(view === 'app' && sub === 'shift-swaps') || !j || !j.ok) return;
+          var ss = j.scanStatus || {};
+          if (ss.state === 'running') { setScan(ss); return; }
+          render();   // scan finished: reload the cards and the banner
+        }).catch(function () { if (gen === SCAN.gen) schedulePoll(); });
+      }, 8000);
+    }
+    function wireScan() {
+      var b = el.main.querySelector('.js-scan'); if (!b) return;
+      b.onclick = function () {
+        if (b.disabled) return;
+        var who = swapWho();   // 1.4.2: optional; the web app records "Shift Swaps page" when empty
+        b.disabled = true; SCAN.ss = Object.assign({}, SCAN.ss || {}, { state: 'running', startedAt: '' }); paintScan();
+        api('triggerSwapScan', { who: who }).then(function (r) {
+          if (r && r.ok) { SCAN.coolUntil = Date.now() + (r.cooldownSeconds || 180) * 1000; setScan(Object.assign({}, r.scanStatus || {}, { state: 'running' })); status(''); return; }
+          if (r && r.cooldown) { SCAN.coolUntil = Date.now() + (r.retryAfterSec || 0) * 1000; setScan(r.scanStatus); status('A check just ran — you can check again in ' + mmss(r.retryAfterSec || 0) + '.'); return; }
+          SCAN.ss = (r && r.scanStatus) || {}; if (SCAN.ss.state === 'running') SCAN.ss.state = 'idle';
+          paintScan(); status((r && (r.error || r.message)) || 'Could not start the check.', true);
+        }).catch(function (err) { if (SCAN.ss && SCAN.ss.state === 'running') SCAN.ss.state = 'idle'; paintScan(); status(err.message, true); });
+      };
+    }
+
+    function renderSwaps() {
+      var title = 'Shift Swaps', tab = tabParam(); scanStop(); SCAN.gen++; loading(title);
+      api('list', { queue: 'swaps', station: swapsStation() }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        setCount('swaps', j.pending.length);
+        var lede = 'Matched swaps from #shift-swaps (one driver offers, another agrees), checked against the Cortex schedule. Limits: must be off the day picked up; over 40 h Sun–Sat = recommend deny, Sam can override; different pay periods (Sun–Sat week) = recommend deny, Sam can override; 6 of 7 days = warning; 7 days in a row, 7 of 7 days or over 60 h in any 7 days = hard block. Approve or Deny wakes BRDZ Robot right away to update Cortex and post in #shift-swaps, tagging both drivers.';
+        var h = '<div class="hr-sw">' + head(title, lede, j.pending.length, scanBarHtml());
+        if (tab === 'history') h += historySwaps(j.history);
+        else if (!j.pending.length) h += '<div class="hr-empty">No shift swaps waiting for a decision at ' + swapsAt() + '.</div>';
+        else h += j.pending.map(swapCard).join('');
+        setMain(h + '</div>'); wireHead(); wireScan(); setScan(j.scanStatus || {});
+        el.main.querySelectorAll('[data-act]').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), id = card.getAttribute('data-id'), note = card.querySelector('.js-note');
+            var act = b.getAttribute('data-act'), who;
+            if (act === 'undo') {
+              if (!confirm('Move this back to Pending?')) return;
+              who = (card.getAttribute('data-by') || '').trim() || 'Shift Swaps page';   // 1.4.2: History has no name input; the server needs a name for any swap action
+            } else {
+              var ni = card.querySelector('.js-cardwho'), err = card.querySelector('.js-whoerr');
+              who = ni ? ni.value.trim() : '';
+              if (!who) {   // 1.4.2: no name typed on this card → no API call
+                if (err) { err.textContent = 'Type your name above to approve or deny.'; err.hidden = false; }
+                if (ni) { ni.classList.add('bad'); ni.focus(); }
+                return;
+              }
+              if (err) err.hidden = true; if (ni) ni.classList.remove('bad');
+            }
+            decide('swaps', [{ id: id, decision: act, note: note ? note.value : undefined }], b, who);
+          };
+        });
+      }).catch(function (e) { failView(title, e); });
+    }
+    function swapCard(it) {
+      var st = swapState(it), link = safeUrl(it['Discord Link']), checks = it.checks || [];
+      var blocks = checks.filter(function (c) { return c.severity === 'block' && c.result !== 'pass'; });
+      var hardTxt = blocks.map(function (c) { return c.detail || c.label; }).join(' · ') || it.Reasons || 'it breaks a hard limit';
+      var whoIn = '<label class="hr-cardwho">Your name<input type="text" class="js-cardwho" maxlength="40" autocomplete="off" placeholder="Type your name" value=""></label>';   // 1.4.2: always starts empty
+      var whoErr = '<div class="hr-whoerr js-whoerr" role="alert" hidden></div>';
+      var note = '<input type="text" class="js-note" maxlength="300" placeholder="' + (st === 'deny' ? 'Override note (optional, e.g. why you’re approving anyway)' : 'Note (optional)') + '" value="' + esc(it.Note) + '">';
+      var acts, after;
+      if (st === 'block') {
+        acts = whoIn + note + '<span title="' + esc("Can't approve: " + hardTxt) + '"><button class="hr-btn approve" data-act="approve" disabled>Approve</button></span><button class="hr-btn deny solid" data-act="deny">Deny</button>';
+        after = '<div class="hr-after bad">Approve is off: this breaks a hard limit and can’t be overridden. Denying posts the result in #shift-swaps and tags both drivers.</div>';
+      } else if (st === 'deny') {
+        acts = whoIn + note + '<button class="hr-btn deny solid" data-act="deny">Deny</button><button class="hr-btn override" data-act="approve">Approve anyway (override)</button>';
+        after = '<div class="hr-after">Either choice updates Discord right away: BRDZ Robot posts the result in #shift-swaps and tags both drivers. An override is recorded with your name and note.</div>';
+      } else {
+        acts = whoIn + note + '<button class="hr-btn approve" data-act="approve">Approve</button><button class="hr-btn deny" data-act="deny">Deny</button>';
+        after = '<div class="hr-after">Approving wakes BRDZ Robot to update Cortex &amp; tag both drivers in #shift-swaps right away. Denying posts the result and tags both drivers too.</div>';
+      }
+      return '<div class="hr-item hr-card rec-' + st.replace('warning', 'caution') + '" data-id="' + esc(it['Item ID']) + '" data-state="' + st + '">' +
+        '<div class="top"><div><div class="what">' + (swapsBoth() ? stnBadge(it.Station) : '') + swapTitle(it) + '</div><div class="meta">' + swapMeta(it) + '</div></div>' + swapPill(it, st) + '</div>' +
+        (st === 'block' ? '<div class="hr-hard"><span style="font-weight:900;font-size:18px">✕</span><div><b>Hard block:</b> ' + esc(hardTxt) + ' — this swap can’t be made in Cortex.</div></div>' : '') +
+        weekStripHtml(it) + checksHtml(checks) + discHtml(it, link) +
+        '<div class="hr-act">' + acts + whoErr + '</div>' + after + '</div>';
+    }
+    function historySwaps(rows) {
+      if (!rows.length) return '<div class="hr-empty">No decisions in the last 60 days at ' + swapsAt() + '.</div>';
+      return '<div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Swap</th><th>Status</th><th>Decided</th><th></th><th>Robot</th><th>Note</th></tr></thead><tbody>' + rows.map(function (it) {
+        var canUndo = (it.Status === 'Approved' || it.Status === 'Denied') && !it['Executed At'] && !it['Discord Posted At'];
+        return '<tr data-id="' + esc(it['Item ID']) + '" data-by="' + esc(it['Decided By'] || '') + '"><td>' + (swapsBoth() ? stnBadge(it.Station) : '') + swapTitle(it) + '</td><td>' + statusPill(it.Status) + (it.Override === 'Yes' ? ' <span class="hr-pill orange">Override</span>' : '') + '</td><td>' + esc(it['Decided By']) + '<br><span class="hr-hint">' + fmtWhen(it['Decided At']) + '</span></td>' +
+          '<td>' + (canUndo ? '<button class="hr-btn sm" data-act="undo">Undo</button>' : '') + '</td><td>' + (it['Executed At'] ? fmtWhen(it['Executed At']) + '<br>' : (it.Status === 'Denied' ? '' : 'Waiting<br>')) + '<span class="hr-hint">' + esc(it['Execution Result']) + '</span>' + (it['Discord Posted At'] ? '<br><span class="hr-hint">Posted ' + fmtWhen(it['Discord Posted At']) + '</span>' : (it.Status === 'Denied' ? '<span class="hr-hint">Drivers not notified yet</span>' : '')) + '</td><td>' + esc(it.Note) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+
+    /* ---------- Write-Ups ---------- */
+    var WU = { levels: [], violations: [] };
+    function opt(list, sel, blank) { return (blank ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); }
+    function renderWriteups() {
+      var title = 'Write-Ups', tab = tabParam(); loading(title);
+      api('list', { queue: 'writeups', station: station, older: tab === 'history' && state.older }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        WU.levels = j.levels || []; WU.violations = j.violations || [];
+        setCount('writeups', j.pending.length);
+        var lede = 'Call-outs found in the Cortex schedule (dispatch note decides the type), checked against 9mo. Approved writeups go out in 9mo that night with Samantha Hill as Coached By. Early call-out = 1-Point; late call-out, NCNS and walked off = 2-Point.';
+        var h = head(title, lede, j.pending.length);
+        if (tab === 'history') h += historyWriteups(j.history, j.older);
+        else if (!j.pending.length) h += '<div class="hr-empty">No writeups waiting for a decision at ' + station + '.</div>';
+        else {
+          var recd = j.pending.filter(function (w) { return w['9mo Violation'] && w['9mo Level']; }).length;
+          h += '<div class="hr-row" style="margin-bottom:12px"><button class="hr-btn primary js-all"' + (recd ? '' : ' disabled') + '>Approve all ' + recd + ' with a recommendation</button><span class="hr-hint" style="margin:0">Items with no recommendation need a violation and level first.</span></div>';
+          h += j.pending.map(wuCard).join('');
+        }
+        setMain(h); wireHead();
+        var all = el.main.querySelector('.js-all');
+        if (all) all.onclick = function () {
+          var items = j.pending.filter(function (w) { return w['9mo Violation'] && w['9mo Level']; }).map(function (w) { var c = cardOf(w['Log ID']); return collect(c, 'approve'); });
+          if (confirm('Approve ' + items.length + ' writeup(s) at ' + station + '?')) decide('writeups', items, all);
+        };
+        el.main.querySelectorAll('[data-act]').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), act = b.getAttribute('data-act');
+            if (act === 'undo' && !confirm('Move this back to Pending?')) return;
+            decide('writeups', [act === 'undo' ? { id: card.getAttribute('data-id'), decision: 'undo' } : collect(card, act)], b);
+          };
+        });
+        var older = el.main.querySelector('.js-older'); if (older) older.onclick = function () { state.older = true; render(); };
+      }).catch(function (e) { failView(title, e); });
+    }
+    var state = { older: false };
+    function cardOf(id) { var all = el.main.querySelectorAll('[data-id]'); for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-id') === id) return all[i]; return null; }
+    function collect(card, act) {
+      var o = { id: card.getAttribute('data-id'), decision: act }, v = card.querySelector('.js-viol'), l = card.querySelector('.js-level'), n = card.querySelector('.js-note');
+      if (n) o.note = n.value;
+      if (act === 'approve') { if (v && v.value) o.violation = v.value; if (l && l.value) o.level = l.value; }
+      return o;
+    }
+    function wuCard(w) {
+      var unk = !w['9mo Violation'], rec = unk ? 'No recommendation (type unclear)' : w['9mo Level'] + ' – ' + w['9mo Violation'];
+      return '<div class="hr-item rec-' + (unk ? 'unclear' : 'approve') + '" data-id="' + esc(w['Log ID']) + '">' +
+        '<div class="top"><div><div class="what">' + esc(w.Driver) + ' – ' + esc(unk ? 'Call out' : w['9mo Violation']) + ' ' + fmtDay(w['Incident Date']) + '</div>' +
+        '<div class="meta">' + esc(w['Cortex Event']) + (w.Status !== 'Pending Sam' ? ' · ' + esc(w.Status) : '') + '</div></div><span class="hr-pill ' + (unk ? '' : 'blue') + '">' + esc(rec) + '</span></div>' +
+        '<div class="hr-grid2"><div><div class="k">Points</div>' + esc(w.Points || '—') + '</div><div><div class="k">Prior attendance writeups (9mo, 90 days)</div>' + esc(w['Prior Attendance Writeups (9mo)'] || '0') + '</div>' +
+        (w['Repeat Note'] ? '<div><div class="k">Repeat</div>' + esc(w['Repeat Note']) + '</div>' : '') + (w['Prior Coaching (6 mo)'] ? '<div style="grid-column:1/-1"><div class="k">Prior coaching (6 months)</div>' + esc(w['Prior Coaching (6 mo)']) + '</div>' : '') + '</div>' +
+        '<div class="hr-act"><select class="js-viol" aria-label="Violation">' + opt(WU.violations, w['Final Violation'] || w['9mo Violation'], unk ? 'Violation…' : '') + '</select>' +
+        '<select class="js-level" aria-label="Level">' + opt(WU.levels, w['Final Level'] || w['9mo Level'], unk ? 'Level…' : '') + '</select></div>' +
+        '<div class="hr-act"><input type="text" class="js-note" maxlength="300" placeholder="Note (optional, e.g. documentation provided)" value="' + esc(w["Sam's Note"]) + '">' +
+        '<button class="hr-btn approve" data-act="approve">Approve</button><button class="hr-btn deny" data-act="decline">Decline</button><button class="hr-btn" data-act="hold">Hold</button></div></div>';
+    }
+    function historyWriteups(rows, older) {
+      var h = !rows.length ? '<div class="hr-empty">No decisions in the last 60 days at ' + station + '.</div>' :
+        '<div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Driver / incident</th><th>Status</th><th>Decided</th><th></th><th>Level</th><th>Issued in 9mo</th></tr></thead><tbody>' + rows.map(function (w) {
+          var canUndo = /Approved|Declined|Held/.test(w.Status) && !w['Issued in 9mo (date/time)'];
+          return '<tr data-id="' + esc(w['Log ID']) + '"><td>' + esc(w.Driver) + '<br><span class="hr-hint">' + esc(w['Final Violation'] || w['9mo Violation'] || 'Call out') + ' ' + fmtDay(w['Incident Date']) + '</span></td><td>' + statusPill(w.Status) + '</td><td>' + esc(w['Decided By']) + '<br><span class="hr-hint">' + fmtWhen(w['Decided At']) + '</span></td>' +
+            '<td>' + (canUndo ? '<button class="hr-btn sm" data-act="undo">Undo</button>' : '') + '</td><td>' + esc(w['Final Level'] || w['9mo Level']) + (w["Sam's Note"] ? '<br><span class="hr-hint">' + esc(w["Sam's Note"]) + '</span>' : '') + '</td><td>' + esc(w['Issued in 9mo (date/time)'] || (w.Status === 'Approved' ? 'Tonight ~11 PM' : '')) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+      if (!older) h += '<p style="margin-top:12px"><button class="hr-btn sm js-older">Show older writeups (BRDZ Writeup Log)</button></p>';
+      else if (older.error) h += '<p class="hr-hint" style="margin-top:12px">' + esc(older.error) + '</p>';
+      else h += '<h3 style="margin:18px 0 8px;font-size:16px">Older (BRDZ Writeup Log)</h3><div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Driver / incident</th><th>Status</th><th>Level</th><th>Sam</th><th>Issued in 9mo</th></tr></thead><tbody>' +
+        older.map(function (w) { return '<tr><td>' + esc(w.Driver) + '<br><span class="hr-hint">' + esc(w['9mo Violation'] || 'Call out') + ' ' + fmtDay(w['Incident Date']) + '</span></td><td>' + statusPill(w.Status) + '</td><td>' + esc(w['9mo Level']) + '</td><td>' + esc(w["Sam's Decision"]) + ' ' + esc(w["Sam's Note"]) + '</td><td>' + esc(w['Issued in 9mo (date/time)']) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      return h;
+    }
+
+    /* ---------- Discord Flags (PIN-gated review) ---------- */
+    var flagFilter = 'open';   // open | New | In Review | Resolved | Dismissed | all
+    var flagSort = 'newest';   // newest | author | type | by   (kept across Refresh and Save)
+    var flagType = 'all';      // 'all' or a Reason value
+    var FLAG_NO_TYPE = 'No reason given';
+    /* Name part of the stored "Display Name (@username, id 123)" text. */
+    function flagName(s) { return String(s || '').replace(/\s*\(@[^()]*\)\s*$/, '').trim(); }
+    function flagCmpName(a, b) {
+      a = String(a || ''); b = String(b || '');
+      if (!a !== !b) return a ? -1 : 1;          // empty names last
+      return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+    }
+    function flagTypeOf(f) { return String(f.Reason || '').trim() || FLAG_NO_TYPE; }
+    function flagCompare(a, b) {
+      var c = 0;
+      if (flagSort === 'author') c = flagCmpName(flagName(a['Message Author']), flagName(b['Message Author']));
+      else if (flagSort === 'type') c = flagCmpName(a.Reason ? String(a.Reason).trim() : '', b.Reason ? String(b.Reason).trim() : '');
+      else if (flagSort === 'by') c = flagCmpName(flagName(a.Flagger), flagName(b.Flagger));
+      return c || flagSortKey(b).localeCompare(flagSortKey(a));   // ties (and newest first): newest first
+    }
+    function flagStatusClass(st) { return st === 'In Review' ? 'Review' : String(st || '').replace(/[^A-Za-z]/g, ''); }
+    function flagPill(st) { var c = st === 'New' ? 'red' : st === 'In Review' ? 'amber' : st === 'Resolved' ? 'green' : ''; return '<span class="hr-pill ' + c + '">' + esc(st || 'New') + '</span>'; }
+    function fmtFlagWhen(s) { var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);   // worker sends MM/DD/YYYY HH:mm (Detroit)
+      if (m) { var o = (+m[1]) + '/' + (+m[2]) + '/' + m[3]; if (m[4]) { var h = +m[4]; o += ' ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM'); } return o + ' ET'; }
+      return fmtWhen(s); }
+    function renderFlags() {
+      var title = 'Discord Flags'; loading(title);
+      api('list', { queue: 'flags' }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        var all = (j.pending || []).concat(j.history || []);
+        var statuses = j.flagStatuses || ['New', 'In Review', 'Resolved', 'Dismissed'];
+        var count = function (st) { return all.filter(function (f) { return (f.Status || 'New') === st; }).length; };
+        var openN = count('New') + count('In Review');
+        setCount('flags', count('New'));
+        var shown = all.filter(function (f) { var st = f.Status || 'New'; return flagFilter === 'all' || (flagFilter === 'open' ? (st === 'New' || st === 'In Review') : st === flagFilter); });
+        var statusShown = shown;   // status-filtered list: report-type counts are based on it
+        var typeCounts = {}; statusShown.forEach(function (f) { var t = flagTypeOf(f); typeCounts[t] = (typeCounts[t] || 0) + 1; });
+        var types = Object.keys(typeCounts).sort(function (a, b) { return flagCmpName(a, b); });
+        if (flagType !== 'all' && types.indexOf(flagType) < 0) types.push(flagType);   // keep a chosen type visible even if this status has none
+        if (flagType !== 'all') shown = shown.filter(function (f) { return flagTypeOf(f) === flagType; });
+        shown.sort(flagCompare);
+        var chip = function (k, label, n) { return '<button type="button" data-filter="' + esc(k) + '" aria-pressed="' + (flagFilter === k) + '">' + esc(label) + ' (' + n + ')</button>'; };
+        var h = crumbs(title) + '<div class="hr-titlerow"><h2 class="hr-h">' + title + '</h2><div class="hr-row"><button class="hr-btn sm js-refresh" type="button">Refresh</button><a href="#" class="hr-btn sm js-out">Sign out</a></div></div>' +
+          '<p class="hr-lede">Messages teammates flagged with <b>Apps → Flag for HR</b> in Discord (DMs, group DMs and channels). Set a status, name the reviewer and add review notes. Nothing is posted back to Discord.</p>' +
+          '<div class="hr-filters">' + chip('open', 'Open', openN) + statuses.map(function (st) { return chip(st, st, count(st)); }).join('') + chip('all', 'All', all.length) + '</div>' +
+          '<div class="hr-flagctl"><label>Sort <select class="js-fsort" aria-label="Sort flags">' +
+            [['newest', 'Newest first'], ['author', 'Driver name (message author) A–Z'], ['type', 'Report type'], ['by', 'Submitted by A–Z']].map(function (o) { return '<option value="' + o[0] + '"' + (flagSort === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>' +
+            '<label>Report type <select class="js-ftype" aria-label="Filter by report type"><option value="all"' + (flagType === 'all' ? ' selected' : '') + '>All types (' + statusShown.length + ')</option>' +
+            types.map(function (t) { return '<option value="' + esc(t) + '"' + (flagType === t ? ' selected' : '') + '>' + esc(t) + ' (' + (typeCounts[t] || 0) + ')</option>'; }).join('') + '</select></label></div>' +
+          '<div class="hr-status js-status"></div>';
+        h += shown.length ? shown.map(function (f) { return flagCard(f, statuses); }).join('') : '<div class="hr-empty">No flags' + (flagFilter === 'open' ? ' waiting for review' : flagFilter === 'all' ? ' yet' : ' with status ' + esc(flagFilter)) + (flagType !== 'all' ? ' of type ' + esc(flagType) : '') + '.</div>';
+        setMain(h); wireHead();
+        el.main.querySelectorAll('[data-filter]').forEach(function (b) { b.onclick = function () { flagFilter = b.getAttribute('data-filter'); renderFlags(); }; });
+        var fsort = el.main.querySelector('.js-fsort'); if (fsort) fsort.onchange = function () { flagSort = fsort.value; renderFlags(); };
+        var ftype = el.main.querySelector('.js-ftype'); if (ftype) ftype.onchange = function () { flagType = ftype.value; renderFlags(); };
+        el.main.querySelectorAll('.js-fsave').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), id = card.getAttribute('data-id');
+            b.disabled = true; status('Saving…');
+            api('reviewFlag', { id: id, status: card.querySelector('.js-fstatus').value, reviewer: card.querySelector('.js-freviewer').value.trim(), reviewNotes: card.querySelector('.js-fnotes').value }).then(function (r) {
+              if (!r.ok) { status(r.error || 'Could not save', true); b.disabled = false; return; }
+              toast('Saved'); renderFlags();
+            }).catch(function (e) { if (e.auth) return; status(e.message, true); b.disabled = false; });
+          };
+        });
+      }).catch(function (e) { failView(title, e); });
+    }
+    function flagSortKey(f) { var s = String(f['Flagged At'] || ''), m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) + 'T' + ('0' + (m[4] || '0')).slice(-2) + ':' + (m[5] || '00'); return s; }
+    /* Solvable / solved answers. Prefers the sheet columns; falls back to the "[Solvable by reporter: …]" line the Worker appends to the note. */
+    var SOLV_RE = /\n?\[Solvable by reporter: (Yes|No)(?: · Solved: (Yes|No))?(?: · Why not: ([\s\S]*?))?\]\s*$/;
+    function flagSolv(f) {
+      var o = { solvable: String(f['Solvable By Reporter'] || ''), solved: String(f['Solved By Reporter'] || ''), why: String(f['Why Not Solved'] || ''), note: String(f.Note || '') };
+      var m = o.note.match(SOLV_RE);
+      if (m) {
+        if (!o.solvable) { o.solvable = m[1] || ''; o.solved = m[2] || ''; o.why = m[3] || ''; }
+        o.note = o.note.replace(SOLV_RE, '');       // never show the line twice
+      }
+      return o;
+    }
+    function yn(label, v) { return v ? '<span class="tag ' + (v === 'Yes' ? 'yes' : 'no') + '">' + esc(label) + ': ' + esc(v) + '</span>' : ''; }
+    function flagCard(f, statuses) {
+      var st = f.Status || 'New', link = safeUrl(f['Message Link']);
+      var sv = flagSolv(f);
+      var who = ''; try { who = localStorage.getItem(WHO_KEY) || ''; } catch (e) {}
+      return '<div class="hr-item flag-' + flagStatusClass(st) + '" data-id="' + esc(f['Flag ID']) + '">' +
+        '<div class="top"><div><div class="what">' + esc(f.Reason || 'No reason given') + '</div><div class="meta">' + esc(f['Flag ID']) + ' · flagged ' + fmtFlagWhen(f['Flagged At']) + (f.Context ? ' · ' + esc(f.Context) : '') + '</div></div>' + flagPill(st) + '</div>' +
+        '<div class="hr-grid2"><div><div class="k">Flagged by</div>' + esc(f.Flagger) + '</div><div><div class="k">Message author</div>' + esc(f['Message Author']) + '</div>' +
+        (f.Reviewer || f['Reviewed At'] ? '<div><div class="k">Last reviewed</div>' + esc(f.Reviewer) + (f['Reviewed At'] ? ' · ' + fmtWhen(f['Reviewed At']) : '') + '</div>' : '') + '</div>' +
+        '<div class="hr-msg"><span class="k">Message</span>' + esc(f['Message Text']) + '</div>' +
+        (sv.solvable ? '<div class="hr-solv">' + yn('Solvable by reporter', sv.solvable) + (sv.solvable === 'Yes' ? yn('Solved by reporter', sv.solved) : '') + '</div>' : '') +
+        (sv.note ? '<div class="hr-msg fnote"><span class="k">Flagger’s note</span>' + esc(sv.note) + '</div>' : '') +
+        (sv.why ? '<div class="hr-msg fwhy"><span class="k">Why wasn’t this solved by the reporter?</span>' + esc(sv.why) + '</div>' : '') +
+        (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open message in Discord ↗</a>' : '') +
+        '<div class="hr-rev"><label>Status<select class="js-fstatus">' + statuses.map(function (s) { return '<option' + (s === st ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Reviewer<input type="text" class="js-freviewer" maxlength="80" value="' + esc(f.Reviewer || who) + '"></label>' +
+        '<label class="wide">Review notes<input type="text" class="js-fnotes" maxlength="2000" value="' + esc(f['Review Notes']) + '" placeholder="What HR did / decided"></label>' +
+        '<button class="hr-btn approve js-fsave" type="button">Save</button></div></div>';
+    }
+
+    /* ---------- Termination Rationale (PIN-gated, 1.3.0) ----------
+     * HR picks a driver (best-match suggestions from the Drivers list), ticks reasons, gives an email + optional note.
+     * The request is queued; the BRDZ Robot builds the PDF (Cortex + 9MO, last 6 months). Ready PDFs download here through the
+     * PIN session and are emailed to the requester. Matching below is the same algorithm as hrTermScore_ in Code.gs. */
+    var EMAIL_KEY = 'brdzHrTermEmail';
+    var TERM_REASONS = [
+      { k: 'Safety', d: 'Cortex scorecard safety scores, by week' },
+      { k: 'Quality', d: 'Cortex scorecard quality scores, by week' },
+      { k: 'Pace', d: 'Average pace, plus screenshots of recent routes far behind' },
+      { k: 'Reliability', d: 'Shifts scheduled vs. worked, call-outs and how often' }
+    ];
+    var term = { drivers: [], chosen: null, timer: null, reqs: [] };
+    function tNorm(s) { s = String(s == null ? '' : s).toLowerCase(); if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return s.replace(/[^a-z0-9]+/g, ' ').trim(); }
+    function tLev(a, b) { if (a === b) return 0; if (!a.length) return b.length; if (!b.length) return a.length; var p = [], c, i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+      for (i = 1; i <= a.length; i++) { c = [i]; for (j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1)); p = c; } return p[b.length]; }
+    function tSim(a, b) { var m = Math.max(a.length, b.length); return m ? 1 - tLev(a, b) / m : 1; }
+    function tScore(query, name) {
+      var q = tNorm(query), n = tNorm(name); if (!q || !n) return 0; if (q === n) return 1;
+      var qt = q.split(' '), nt = n.split(' '), srt = function (t) { return t.slice().sort().join(' '); };
+      var best = Math.max(tSim(q, n), tSim(srt(qt), srt(nt))); if (n.indexOf(q) >= 0) best = Math.max(best, 0.8 + 0.15 * q.length / n.length);
+      var tot = 0; qt.forEach(function (a) { var b = 0; nt.forEach(function (c) { b = Math.max(b, c.indexOf(a) === 0 ? 0.85 + 0.15 * a.length / c.length : tSim(a, c)); }); tot += b; });
+      return Math.round(Math.min(Math.max(best, 0.97 * tot / qt.length), 0.99) * 1000) / 1000;
+    }
+    function tMatches(qs) {
+      return term.drivers.map(function (d) { var s = tScore(qs, d.name); String(d.aliases || '').split(/[;,]/).forEach(function (a) { if (a.trim()) s = Math.max(s, tScore(qs, a) - 0.01); }); return { name: d.name, status: d.status, score: s }; })
+        .filter(function (m) { return m.score >= 0.45; }).sort(function (a, b) { return b.score - a.score || a.name.localeCompare(b.name); }).slice(0, 6);
+    }
+    /* 1.3.1: whole-station list for the click-to-open dropdown: Active first, then everyone else, A–Z inside each group. */
+    function tInactive(st) { return !!st && !/^active$/i.test(String(st).trim()); }
+    function tAllDrivers() {
+      return term.drivers.map(function (d) { return { name: d.name, status: d.status, score: 1 }; }).sort(function (a, b) {
+        return (tInactive(a.status) - tInactive(b.status)) || String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }); });
+    }
+    function tFilter(qs) {   // typed filter: names/aliases containing the text or each word of it, plus close misspellings; best match first
+      var q = tNorm(qs), qt = q.split(' ');
+      return term.drivers.map(function (d) { var s = tScore(qs, d.name); String(d.aliases || '').split(/[;,]/).forEach(function (a) { if (a.trim()) s = Math.max(s, tScore(qs, a) - 0.01); }); return { name: d.name, status: d.status, score: s, aliases: d.aliases }; })
+        .filter(function (m) {
+          var names = [m.name].concat(String(m.aliases || '').split(/[;,]/)).map(tNorm).filter(String);
+          return names.some(function (n) { if (n.indexOf(q) >= 0) return true; var nt = n.split(' '); return qt.every(function (w) { return nt.some(function (c) { return c.indexOf(w) === 0; }); }); }) || m.score >= 0.6;
+        }).sort(function (a, b) { return b.score - a.score || String(a.name).localeCompare(String(b.name)); });
+    }
+    function termPill(st) { var c = { Queued: 'blue', Working: 'amber', Ready: 'green', Failed: 'red' }[st] || ''; return '<span class="hr-pill ' + c + '">' + esc(st === 'Working' ? 'Working…' : st) + '</span>'; }
+    function todayIso() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Detroit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+    function emailOk(e) { return /^[^\s@<>(),;:"\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(String(e || '')); }
+    function renderTerm() {
+      var title = 'Termination Rationale'; loading(title);
+      if (term.timer) { clearTimeout(term.timer); term.timer = null; }
+      Promise.all([api('termDrivers', { station: station }), api('termList', { station: station })]).then(function (res) {
+        var dj = res[0], lj = res[1];
+        if (!dj.ok) throw new Error(dj.error || 'Could not load drivers'); if (!lj.ok) throw new Error(lj.error || 'Could not load requests');
+        term.drivers = dj.drivers || []; term.chosen = null; term.reqs = lj.requests || [];
+        var email = ''; try { email = localStorage.getItem(EMAIL_KEY) || ''; } catch (e) {}
+        var drvHint = term.drivers.length ? term.drivers.length + (term.drivers.length === 1 ? ' driver' : ' drivers') + ' in the ' + station + ' list' + (dj.updatedAt ? ', updated ' + fmtWhen(dj.updatedAt) : '') + '. Former drivers are included.'
+          : 'The ' + station + ' driver list hasn’t been loaded by the robot yet. Type the full name exactly as it appears in Cortex.';
+        var h = crumbs(title) + '<div class="hr-titlerow"><h2 class="hr-h">' + title + ' · ' + station + '</h2><div class="hr-row"><button class="hr-btn sm js-refresh" type="button">Refresh</button><a href="#" class="hr-btn sm js-out">Sign out</a></div></div>' +
+          '<p class="hr-lede">Builds a factual PDF of the evidence behind a for-cause termination, for unemployment claims. The BRDZ Robot pulls the last 6 months from Cortex (scorecard, pace, schedule) and every 9MO write-up. When it’s done (usually 10–20 minutes), the PDF shows up below and is emailed to you.</p>' +
+          '<div class="hr-status js-status"></div>' +
+          '<form class="hr-panel js-tform" autocomplete="off"><h3>New request</h3><div class="hr-tform" style="margin-top:12px">' +
+            '<div class="full hr-drv"><label class="lbl" for="hr-tdriver">Driver</label><div class="hr-drvbox"><input type="text" id="hr-tdriver" class="js-tdriver" maxlength="80" placeholder="' + (term.drivers.length ? 'Choose a driver…' : 'Type the driver’s full name…') + '" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hr-tdriver-list" autocomplete="off">' +
+              (term.drivers.length ? '<button type="button" class="hr-drvcaret js-tcaret" tabindex="-1" aria-label="Show the driver list" aria-expanded="false"></button>' : '') + '</div>' +
+              '<ul class="hr-sugg js-tsugg" id="hr-tdriver-list" role="listbox" hidden></ul><div class="js-tchosen"></div><p class="hr-hint" style="margin:6px 0 0">' + esc(drvHint) + '</p></div>' +
+            '<div class="full"><span class="lbl">Reasons to document</span><div class="hr-reasons">' + TERM_REASONS.map(function (r) {
+              return '<label><input type="checkbox" class="js-treason" value="' + r.k + '"><span><b>' + r.k + '</b><span class="d">' + esc(r.d) + '</span></span></label>'; }).join('') + '</div>' +
+              '<p class="hr-hint" style="margin:6px 0 0">9MO write-ups are always included.</p></div>' +
+            '<div><label class="lbl" for="hr-temail">Your email (the PDF is sent here)</label><input type="email" id="hr-temail" class="js-temail" maxlength="254" required value="' + esc(email) + '" placeholder="name@bigreddelivery.com"></div>' +
+            '<div><label class="lbl" for="hr-tdate">Termination date (optional)</label><input type="date" id="hr-tdate" class="js-tdate" max="' + esc(todayIso()) + '">' +
+              '<p class="hr-hint" style="margin:4px 0 0">Ends the 6-month review period. Leave blank to count back 6 months from today.</p></div>' +
+            '<div><label class="lbl" for="hr-tnote">Note (optional)</label><textarea id="hr-tnote" class="js-tnote" maxlength="2000" placeholder="e.g. what was discussed"></textarea></div>' +
+            '<div class="full hr-tsub"><button class="hr-btn red js-tgo" type="submit" disabled>Generate PDF</button><span class="hr-hint js-twhy" style="margin:0"></span></div>' +
+          '</div></form>' +
+          '<div class="hr-titlerow" style="margin-top:22px"><h3 style="font-size:17px">Requests</h3></div><div class="js-tlist"></div>';
+        setMain(h); wireHead(); termList(); termWire();
+      }).catch(function (e) { failView(title, e); });
+    }
+    function termWire() {
+      var f = el.main.querySelector('.js-tform'), inp = f.querySelector('.js-tdriver'), ul = f.querySelector('.js-tsugg'), chosenEl = f.querySelector('.js-tchosen');
+      var go = f.querySelector('.js-tgo'), why = f.querySelector('.js-twhy'), em = f.querySelector('.js-temail');
+      function reasons() { return Array.prototype.filter.call(f.querySelectorAll('.js-treason'), function (c) { return c.checked; }).map(function (c) { return c.value; }); }
+      function check() {
+        var name = term.chosen || (!term.drivers.length && inp.value.trim().length >= 3 ? inp.value.trim() : ''), msg = '';
+        if (!name) msg = term.drivers.length ? 'Pick a driver from the list.' : 'Type the driver’s full name.';
+        else if (!reasons().length) msg = 'Tick at least one reason.';
+        else if (!emailOk(em.value.trim())) msg = 'Enter your email.';
+        go.disabled = !!msg; why.textContent = msg; return name;
+      }
+      var caret = f.querySelector('.js-tcaret'), hi = -1;
+      function setOpen(open) { ul.hidden = !open; inp.setAttribute('aria-expanded', open ? 'true' : 'false'); if (caret) caret.setAttribute('aria-expanded', open ? 'true' : 'false'); if (!open) hi = -1; }
+      function opts() { return Array.prototype.slice.call(ul.querySelectorAll('button[data-name]')); }
+      function highlight(i) {
+        var b = opts(); if (!b.length) { hi = -1; return; }
+        hi = (i + b.length) % b.length; b.forEach(function (x, k) { x.classList.toggle('hi', k === hi); });
+        var el2 = b[hi], top = el2.offsetTop - ul.offsetTop, bot = top + el2.offsetHeight;
+        if (top < ul.scrollTop + 28) ul.scrollTop = Math.max(0, top - 28); else if (bot > ul.scrollTop + ul.clientHeight) ul.scrollTop = bot - ul.clientHeight;
+      }
+      function choose(name) { term.chosen = name; inp.value = name; setOpen(false);
+        var d = term.drivers.filter(function (x) { return x.name === name; })[0], st = d && d.status;
+        chosenEl.innerHTML = '<span class="hr-chosen">✓ ' + esc(name) + '</span>' + (tInactive(st) ? ' <span class="hr-pill">' + esc(st) + '</span>' : ''); check(); }
+      function pill(st) { return tInactive(st) ? '<span class="hr-pill">' + esc(st) + '</span>' : ''; }
+      /* mode: 'all' = every driver at the station, 'filter' = typed matches, 'sugg' = server suggestions (server refusal) */
+      function show(list, mode) {
+        if (!list.length) {
+          ul.innerHTML = '<li class="hr-hint" style="padding:6px 10px;margin:0">' + (mode === 'all' ? 'No drivers in the ' : 'No match in the ') + station + ' list.</li>';
+          setOpen(mode === 'all' || !!inp.value.trim()); return;
+        }
+        var act = list.filter(function (m) { return !tInactive(m.status); }).length;
+        var head = mode === 'all' ? list.length + (list.length === 1 ? ' driver' : ' drivers') + ' · ' + station + (act < list.length ? ' (' + act + ' active, ' + (list.length - act) + ' inactive)' : '') + ' · type to narrow'
+          : list.length + (list.length === 1 ? ' match' : ' matches') + ' for “' + esc(inp.value.trim()) + '”';
+        ul.innerHTML = (mode === 'sugg' ? '' : '<li class="hr-sugghead" role="presentation">' + head + '</li>') + list.map(function (m) {
+          return '<li role="presentation"><button type="button" role="option" aria-selected="' + (m.name === term.chosen ? 'true' : 'false') + '" data-name="' + esc(m.name) + '"><span>' + esc(m.name) + '</span>' + pill(m.status) + '</button></li>'; }).join('');
+        setOpen(true); hi = -1; ul.scrollTop = 0;
+        ul.querySelectorAll('button').forEach(function (b) { b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { choose(b.getAttribute('data-name')); }; });
+        if (mode === 'all' && term.chosen) { var sel = ul.querySelector('button[aria-selected=true]'); if (sel) ul.scrollTop = Math.max(0, sel.offsetTop - ul.offsetTop - 60); }
+      }
+      function suggest(list) { show(list, 'sugg'); }   // used when the server refuses a name and sends suggestions
+      term.suggest = suggest;
+      function openAll() { if (!term.drivers.length) return; show(tAllDrivers(), 'all'); }
+      function openForText() {
+        if (!term.drivers.length) return;
+        var v = inp.value.trim();
+        if (!v || (term.chosen && v === term.chosen)) openAll(); else show(tFilter(v), 'filter');
+      }
+      inp.onfocus = function () { if (ul.hidden) openForText(); };
+      inp.onclick = function () { if (ul.hidden) openForText(); };
+      if (caret) { caret.onmousedown = function (e) { e.preventDefault(); };
+        caret.onclick = function () { if (!ul.hidden) { setOpen(false); return; } inp.focus(); openForText(); }; }
+      inp.oninput = function () {
+        term.chosen = null; chosenEl.innerHTML = '';
+        var v = inp.value.trim();
+        if (!term.drivers.length) { setOpen(false); check(); return; }
+        if (!v) { openAll(); check(); return; }
+        var m = tFilter(v);
+        if (m.length && tNorm(v) === tNorm(m[0].name) && !m.some(function (x, k) { return k > 0 && tNorm(x.name) === tNorm(v); })) { choose(m[0].name); return; }
+        show(m, 'filter'); check();
+      };
+      inp.onkeydown = function (e) {
+        var k = e.key;
+        if (k === 'ArrowDown' || k === 'ArrowUp') {
+          e.preventDefault(); if (ul.hidden) { openForText(); highlight(k === 'ArrowDown' ? 0 : -1); return; }
+          highlight(hi < 0 ? (k === 'ArrowDown' ? 0 : -1) : hi + (k === 'ArrowDown' ? 1 : -1));
+        } else if (k === 'Enter') {
+          if (!ul.hidden) { e.preventDefault(); var b = opts(); var pick = hi >= 0 ? b[hi] : (inp.value.trim() && !(term.chosen && inp.value.trim() === term.chosen) ? b[0] : null); if (pick) pick.click(); }
+        } else if (k === 'Escape') { if (!ul.hidden) { e.preventDefault(); setOpen(false); } }
+        else if (k === 'Tab') { setOpen(false); }
+      };
+      inp.onblur = function () { setTimeout(function () { if (document.activeElement && (ul.contains(document.activeElement) || document.activeElement === caret)) return; setOpen(false); }, 150); };
+      f.addEventListener('mousedown', function (e) { if (!ul.hidden && !ul.contains(e.target) && e.target !== inp && e.target !== caret) setOpen(false); });
+      f.querySelectorAll('.js-treason').forEach(function (c) { c.onchange = check; });
+      em.oninput = check; check();
+      f.onsubmit = function (e) {
+        e.preventDefault(); var name = check(); if (go.disabled) return;
+        var email = em.value.trim(); try { localStorage.setItem(EMAIL_KEY, email); } catch (e2) {}
+        go.disabled = true; status('Queuing…');
+        api('termCreate', { station: station, driver: name, reasons: reasons(), email: email, note: f.querySelector('.js-tnote').value, terminationDate: f.querySelector('.js-tdate').value || '' }).then(function (j) {
+          if (!j.ok) { status(j.error || 'Could not queue', true); if (j.suggestions && j.suggestions.length) { term.chosen = null; chosenEl.innerHTML = ''; suggest(j.suggestions); } check(); return; }
+          toast('Queued for ' + j.request.Driver); status('Queued ' + j.request['Request ID'] + '. The robot will build the PDF and email it to ' + email + '.');
+          term.chosen = null; inp.value = ''; chosenEl.innerHTML = ''; f.querySelector('.js-tnote').value = ''; f.querySelector('.js-tdate').value = '';
+          f.querySelectorAll('.js-treason').forEach(function (c) { c.checked = false; }); check();
+          term.reqs.unshift(j.request); termList();
+        }).catch(function (err) { if (err.auth) return; status(err.message, true); check(); });
+      };
+    }
+    function termList() {
+      var box = el.main.querySelector('.js-tlist'); if (!box) return;
+      var rows = term.reqs;
+      if (!rows.length) { box.innerHTML = '<div class="hr-empty">No termination rationale requests for ' + station + ' yet.</div>'; }
+      else box.innerHTML = '<div class="hr-tablewrap"><table class="hr-hist hr-treq"><thead><tr><th>Requested</th><th>Driver</th><th>Reasons</th><th>Status</th><th>PDF</th></tr></thead><tbody>' + rows.map(function (r) {
+        var st = r.Status || 'Queued', drive = /^https:\/\/drive\.google\.com\//.test(String(r['PDF Link'] || '')) ? r['PDF Link'] : '';
+        var pdf = st === 'Ready' ? '<button class="hr-btn sm approve js-tdl" type="button" data-id="' + esc(r['Request ID']) + '">Download PDF</button>' +
+            (drive ? '<div class="hr-hint"><a href="' + esc(drive) + '" target="_blank" rel="noopener">Open in Drive ↗</a> (owner account)</div>' : '') +
+            (r['Email Result'] ? '<div class="hr-hint">' + esc(/^sent/.test(r['Email Result']) ? 'Emailed ' + fmtWhen(r['Emailed At']) : 'Email ' + r['Email Result']) + '</div>' : '')
+          : st === 'Failed' ? '<span class="hr-hint" style="color:var(--bad)">Not built</span>' : '<span class="hr-hint">Usually 10–20 min</span>';
+        return '<tr data-id="' + esc(r['Request ID']) + '"><td>' + fmtWhen(r['Created At']) + '<div class="hr-hint">' + esc(r['Requested By']) + '</div></td>' +
+          '<td><b>' + esc(r.Driver) + '</b><div class="hr-hint">' + esc(r['Request ID']) + (r['Termination Date'] ? ' · terminated ' + fmtDay(r['Termination Date']) : '') + '</div>' + (r.Note ? '<div class="hr-hint">' + esc(r.Note) + '</div>' : '') + '</td>' +
+          '<td>' + esc((r.reasons || []).join(', ') || r.Reasons) + '</td>' +
+          '<td>' + termPill(st) + (r['Status Notes'] ? '<div class="hr-hint">' + esc(r['Status Notes']) + '</div>' : '') + '</td><td>' + pdf + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+      box.querySelectorAll('.js-tdl').forEach(function (b) { b.onclick = function () { termDownload(b.getAttribute('data-id'), b); }; });
+      if (term.timer) clearTimeout(term.timer);
+      if (rows.some(function (r) { return r.Status === 'Queued' || r.Status === 'Working'; })) term.timer = setTimeout(termPoll, 30000);
+    }
+    function termPoll() {
+      term.timer = null;
+      if (view !== 'app' || sub !== 'termination' || !el.main.querySelector('.js-tlist')) return;
+      api('termList', { station: station }).then(function (j) { if (j.ok && sub === 'termination') { term.reqs = j.requests || []; termList(); } }).catch(function () {});
+    }
+    function termDownload(id, btn) {
+      btn.disabled = true; status('Downloading…');
+      api('termDownload', { id: id }).then(function (j) {
+        btn.disabled = false;
+        if (!j.ok) return status(j.error || 'Could not download', true);
+        var bin = atob(j.base64), bytes = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), a = document.createElement('a');
+        a.href = url; a.download = j.fileName || (id + '.pdf'); document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000); status('');
+      }).catch(function (e) { btn.disabled = false; if (e.auth) return; status(e.message, true); });
+    }
+
+    /* ---------- boot ---------- */
+    function boot() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        new MutationObserver(function () { if (view === 'launch') placeTiles(); }).observe(dash, { childList: true, subtree: true });
+      }
+      new MutationObserver(syncStation).observe(document.documentElement, { attributes: true, attributeFilter: ['data-scope'] });   // 1.4.1: "Both" in the Ops Center header
+      station = readStation(); scope = readScope(); paintOwn();
+      window.addEventListener('hashchange', route);
+      route();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  })();
+  </script>
+</div>

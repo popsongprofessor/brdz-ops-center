@@ -1,0 +1,22 @@
+
+<script>
+(function () {
+  var scope = document.documentElement.getAttribute('data-scope') || '';
+  if (scope === 'BOTH') {
+    var dp = document.querySelector('.js-both');
+    if (dp) dp.checked = true;
+    return;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    var sel = document.querySelector('select.js-scope');
+    if (sel && sel.value !== 'station' && (sel.querySelector('option[value="both"]') || sel.querySelector('option[value="all"]'))) {
+      sel.value = 'station';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (++tries > 25) clearInterval(timer);
+  }, 400);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+--- /workspace/brdz-van-tool/pre-lookback-backup-2026-12-14/VanTool.NEXT.gs	2026-12-14 14:39:06.390257740 -0500
++++ /workspace/brdz-robot-script/VanTool.NEXT.gs	2026-12-14 14:47:30.450345729 -0500
+@@ -101,7 +101,7 @@
+ 
+ /* ---------- sheet reads ---------- */
+ function vtReadInputs_() {
+-  var ss = SpreadsheetApp.openById(VT_DATA_ID), out = { readAt: new Date().toISOString(), weeklyRoutes: [], commitments: [], vanList: [], history: [], fleetCounts: [] };
++  var ss = SpreadsheetApp.openById(VT_DATA_ID), out = { readAt: new Date().toISOString(), weeklyRoutes: [], commitments: [], vanList: [], history: [], fleetCounts: [], weekActuals: [] };
+   var wr = ss.getSheetByName('Weekly Routes');
+   if (wr && wr.getLastRow() > 1) out.weeklyRoutes = vtRowsToObjects_(wr.getDataRange().getValues()).map(function (o) {
+     return { station: String(o['Station'] || '').trim(), weekOf: String(o['Week of'] || '').slice(0, 10), routes: Number(o['Routes']) || 0 };
+@@ -117,6 +117,7 @@
+   if (vl && vl.getLastRow() > 1) out.vanList = vtRowsToObjects_(vl.getDataRange().getValues());
+   out.history = vtReadHistory_();
+   out.fleetCounts = vtReadFleetCounts_();
++  out.weekActuals = vtReadActuals_();
+   return out;
+ }
+ function vtSheet_() {
+@@ -213,6 +214,59 @@
+ }
+ 
+ /* =====================================================================================================================
++ * WEEK ACTUALS (12/14/2026): the two weeks that just ended, for the page's "Last 2 weeks" table. The Cortex pull sends them (body.past) and vtPastCapture_ writes the tab.
++ *   Tab "Week Actuals" = one row per station + week (Sunday): Okami, Flex-up, Scheduled and Completed routes for the 7 days (Sun..Sat, comma separated, blank = not read),
++ *   Amazon's EFR for the week (total, base, allowance, supplemental, type PLANNED|ADJUSTED) and its "max executed routes". A rerun REPLACES the row of the same station + week
++ *   (a week's numbers can still settle until Amazon marks the EFR ADJUSTED), other weeks are left alone. Only real reads are written; nothing is estimated.
++ * ===================================================================================================================== */
++var VT_ACTUALS_TAB = 'Week Actuals';
++var VT_ACTUALS_HEAD = ['Station', 'Week', 'Week of', 'As of', 'Okami (Sun..Sat)', 'Flex-up (Sun..Sat)', 'Scheduled (Sun..Sat)', 'Completed (Sun..Sat)', 'EFR', 'EFR base', 'Allowance', 'Supplemental', 'EFR type', 'Max executed', 'Source'];
++function vtDays7_(a) { return (Array.isArray(a) ? a : []).map(function (x) { return (x === null || x === undefined || x === '' || !isFinite(+x)) ? '' : String(+x); }).join(','); }
++/** Pure (Node-tested). past = [{station, weekOf, okami[], flexUp[], scheduled[], completed[], efr, efrBase, allowance, supplemental, efrType, maxExecuted}], asOfIso. Returns {rows, notes}. */
++function vtPastRows_(past, asOfIso) {
++  var rows = [], notes = [];
++  (past || []).forEach(function (w) {
++    if (!w || ['DII5', 'DII4'].indexOf(w.station) < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(w.weekOf))) { notes.push('a past-week row was skipped (bad station or date)'); return; }
++    if (vtSundayOf_(w.weekOf) !== w.weekOf) { notes.push(w.station + ' ' + w.weekOf + ' is not a Sunday, skipped'); return; }
++    if (!Array.isArray(w.okami) || w.okami.length !== 7 || !Array.isArray(w.completed) || w.completed.length !== 7) { notes.push(w.station + ' ' + w.weekOf + ' has no 7-day read, skipped'); return; }
++    var n = function (v) { return v === null || v === undefined || v === '' || !isFinite(+v) ? '' : +v; };
++    rows.push([w.station, vtWeekCode_(w.weekOf), w.weekOf, asOfIso, vtDays7_(w.okami), vtDays7_(w.flexUp), vtDays7_(w.scheduled), vtDays7_(w.completed), n(w.efr), n(w.efrBase), n(w.allowance), n(w.supplemental), String(w.efrType || '').slice(0, 12), n(w.maxExecuted), 'Cortex planning weekly-summary + Fleet dashboard EFR (afs-summary)']);
++  });
++  return { rows: rows, notes: notes };
++}
++function vtDaysList_(v) { var t = String(v === null || v === undefined ? '' : v).trim(); return t === '' ? [] : t.split(',').map(function (x) { x = x.trim(); return x === '' ? null : +x; }); }
++function vtReadActuals_() {
++  var sh = SpreadsheetApp.openById(VT_DATA_ID).getSheetByName(VT_ACTUALS_TAB);
++  if (!sh || sh.getLastRow() < 2) return [];
++  return vtRowsToObjects_(sh.getDataRange().getValues()).map(function (o) {
++    var wo = o['Week of'] instanceof Date ? vtIso_(o['Week of']) : String(o['Week of'] || '').slice(0, 10);
++    var blankNum = function (v) { return v === '' || v === null || v === undefined ? null : vtNum_(v, null); };
++    return { station: String(o['Station'] || '').trim(), code: String(o['Week'] || ''), weekOf: wo, asOf: String(o['As of'] || '').slice(0, 40), okami: vtDaysList_(o['Okami (Sun..Sat)']), flexUp: vtDaysList_(o['Flex-up (Sun..Sat)']), scheduled: vtDaysList_(o['Scheduled (Sun..Sat)']), completed: vtDaysList_(o['Completed (Sun..Sat)']),
++      efr: blankNum(o['EFR']), efrBase: blankNum(o['EFR base']), allowance: blankNum(o['Allowance']), supplemental: blankNum(o['Supplemental']), efrType: String(o['EFR type'] || ''), maxExecuted: blankNum(o['Max executed']), source: String(o['Source'] || '') };
++  }).filter(function (r) { return r.station && r.weekOf; });
++}
++/** Writes this run's past weeks into the Week Actuals tab (same station + week replaced, others kept). Caller holds the script lock. Never throws: returns a note. */
++function vtPastCapture_(past) {
++  try {
++    if (!past || !past.length) return 'Week Actuals: no read this run (Last 2 weeks not updated)';
++    var cap = vtPastRows_(past, new Date().toISOString());
++    if (!cap.rows.length) return 'Week Actuals not recorded: ' + cap.notes.join('; ');
++    var ss = SpreadsheetApp.openById(VT_DATA_ID), sh = ss.getSheetByName(VT_ACTUALS_TAB), keep = [];
++    if (sh && sh.getLastRow() > 1) {
++      var vals = sh.getDataRange().getValues(), hd = vals[0].map(function (h) { return String(h).trim(); }), iS = hd.indexOf('Station'), iW = hd.indexOf('Week of');
++      vals.slice(1).forEach(function (r) {
++        var wo = r[iW] instanceof Date ? vtIso_(r[iW]) : String(r[iW]).slice(0, 10), mine = false;
++        cap.rows.forEach(function (c) { if (c[0] === String(r[iS]).trim() && c[2] === wo) mine = true; });
++        if (!mine && String(r[iS]).trim()) keep.push(r.map(function (x, i) { return i === iW ? wo : x; }).slice(0, VT_ACTUALS_HEAD.length));
++      });
++    }
++    var all = keep.concat(cap.rows); if (!sh) sh = ss.insertSheet(VT_ACTUALS_TAB);
++    sh.clearContents(); sh.getRange(1, 1, all.length + 1, VT_ACTUALS_HEAD.length).setNumberFormat('@').setValues([VT_ACTUALS_HEAD].concat(all)); sh.setFrozenRows(1);
++    return 'Week Actuals: ' + cap.rows.map(function (r) { return r[0] + ' ' + r[1] + ' EFR ' + (r[8] === '' ? 'n/a' : r[8]); }).join(', ') + (cap.notes.length ? ' · ' + cap.notes.join('; ') : '');
++  } catch (err) { return 'Week Actuals not recorded: ' + String(err && err.message || err).slice(0, 140); }
++}
++
++/* =====================================================================================================================
+  * FLEET HISTORY (12/10/2026): a table of what the fleet actually did in weeks that have ended, kept separate from the forecast.
+  * Tab "Van History" in BRDZ Ops Center Data, one row per station + week (Sunday date), tracking starts with the week of 12/13/2026.
+  * Written by vtHistoryCapture_(): called at the end of every Cortex pull (the scheduled ones and the page's Refresh from Cortex button)
+@@ -329,6 +383,6 @@
+ function vanHistoryRunNow() { var lock = LockService.getScriptLock(); lock.waitLock(20000); try { var n = vtHistoryCapture_(); Logger.log(n); return n; } finally { lock.releaseLock(); } }
+ 
+ /** Run once from the editor to grant permissions and sanity-check the reads (read-only). */
+-function vanToolSelfTest() { var d = vtReadInputs_(); Logger.log('weeklyRoutes %s, commitments %s, vanList %s, history rows %s', d.weeklyRoutes.length, d.commitments.length, d.vanList.length, d.history.length); }
++function vanToolSelfTest() { var d = vtReadInputs_(); Logger.log('weeklyRoutes %s, commitments %s, vanList %s, history rows %s, week actuals %s', d.weeklyRoutes.length, d.commitments.length, d.vanList.length, d.history.length, d.weekActuals.length); }
+ 
+-if (typeof module !== 'undefined') module.exports = { vtFleetCaptureRows_: vtFleetCaptureRows_, vtCaptureFor_: vtCaptureFor_, vtSundayOf_: vtSundayOf_, vtHistoryRows_: vtHistoryRows_, vtOnHand_: vtOnHand_, vtFleetFromRows_: vtFleetFromRows_, vtWeekCode_: vtWeekCode_, vtAdd_: vtAdd_, VT_SNAPSHOT: VT_SNAPSHOT, vtApplySave_: vtApplySave_, vtCleanNote_: vtCleanNote_, vtRowsToObjects_: vtRowsToObjects_, vanToolNotePost_: vanToolNotePost_, vanToolStatePost_: vanToolStatePost_, vanToolStateGet_: vanToolStateGet_ };
++if (typeof module !== 'undefined') module.exports = { vtPastRows_: vtPastRows_, vtDaysList_: vtDaysList_, vtFleetCaptureRows_: vtFleetCaptureRows_, vtCaptureFor_: vtCaptureFor_, vtSundayOf_: vtSundayOf_, vtHistoryRows_: vtHistoryRows_, vtOnHand_: vtOnHand_, vtFleetFromRows_: vtFleetFromRows_, vtWeekCode_: vtWeekCode_, vtAdd_: vtAdd_, VT_SNAPSHOT: VT_SNAPSHOT, vtApplySave_: vtApplySave_, vtCleanNote_: vtCleanNote_, vtRowsToObjects_: vtRowsToObjects_, vanToolNotePost_: vanToolNotePost_, vanToolStatePost_: vanToolStatePost_, vanToolStateGet_: vanToolStateGet_ };

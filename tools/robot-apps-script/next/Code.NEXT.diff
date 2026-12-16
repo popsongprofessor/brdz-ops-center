@@ -1,0 +1,40 @@
+--- Code.gs	2026-12-11 00:17:46.983272808 -0500
++++ next/Code.NEXT.gs	2026-12-11 00:17:47.487103698 -0500
+@@ -14,7 +14,7 @@
+  *   ASANA_PROJECT_GID, ASANA_SECTION_<OWNER>   optional (see README in the driver tool).
+  *
+  * Routes (all need the key):
+- *   GET  ?key=…&action=drivers | driversState | vans | vansState | cortexPull   (ping needs no key and returns no data)
++ *   GET  ?key=…&action=drivers | driversState | driversAsanaTasks | vans | vansState | cortexPull   (ping needs no key and returns no data)
+  *   POST (Content-Type text/plain, JSON body with "key"):
+  *        {type:'driversState'} {type:'driversAsana'} {type:'vansState'} {type:'vansNote'} {type:'cortexPullRequest'} {type:'cortexPullReport'}
+  * Responses are JSON through ContentService. The blocks call this with a plain GET (key in the query string) and a
+@@ -41,6 +41,7 @@
+     switch (p.action) {
+       case 'drivers':      return driverToolGet_(e);
+       case 'driversState': return driverToolStateGet_(e);
++      case 'driversAsanaTasks': return driverToolAsanaTasksGet_(e);   // read-only Asana list (driver tool v4)
+       case 'vans':         return vanToolGet_(e);
+       case 'vansState':    return vanToolStateGet_(e);
+       case 'cortexPull':   return cortexPullGet_(e);
+@@ -74,9 +75,9 @@
+  */
+ function rsSheets_() { return [
+   { id: DT_SCORECARD_ID, name: 'BRDZ Driver Ranking Scorecard', access: 'read',
+-    tabs: ['Drivers', 'Route Days', 'Settings'], optional: ['9mo Detail'] },
++    tabs: ['Drivers', 'Route Days', 'Settings'], optional: ['9mo Detail', 'Reliability Log', 'Awareness Log'] },
+   { id: DT_DATA_ID, name: 'BRDZ Ops Center Data', access: 'edit',
+-    tabs: ['Weekly Routes'], optional: ['Route Commitments', 'Van List'], createdOnFirstSave: ['Driver Tool', 'Driver Tool Log', 'Van Planning'] },
++    tabs: ['Weekly Routes'], optional: ['Route Commitments', 'Van List'], createdOnFirstSave: ['Driver Tool', 'Driver Tool Log', 'Driver Tool History', 'Van Planning'] },
+   { id: VT_FLEET_PL_ID, name: 'Fleet P&L', access: 'read', tabs: [], optional: ['DII5 P&L', 'DII4 P&L'] }
+ ]; }
+ /* (a function, not a top-level var: Apps Script runs the project files in order, and the IDs live in DriverTool.gs / VanTool.gs) */
+@@ -106,7 +107,7 @@
+     var sc = SpreadsheetApp.openById(DT_SCORECARD_ID);
+     function vals(n) { var sh = sc.getSheetByName(n); return sh ? sh.getDataRange().getValues() : null; }
+     var d = dtCompute({ drivers: vals('Drivers'), routeDays: vals('Route Days'), settings: vals('Settings'), nineDetail: vals('9mo Detail') }, { now: new Date() });
+-    var listed = d.drivers.filter(function (x) { return x.suggested.length; }).length;
++    var listed = d.drivers.filter(function (x) { return x.severity || (x.suggested && x.suggested.length); }).length;
+     Logger.log('✓ Driver tool dry run: window ' + d.window.start + ' – ' + d.window.end + ', ' + d.drivers.length + ' active drivers, ' + listed + ' on the list, 9mo detail loaded: ' + d.nineDetailLoaded + ', excluded (not Active): ' + JSON.stringify(d.excludedNotOnRoster));
+   } catch (err) { problems++; Logger.log('✗ Driver tool dry run failed: ' + (err && err.message || err)); }
+   try {

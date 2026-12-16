@@ -1,0 +1,349 @@
+--- ../block/offer-forecast-block.READY-TO-PASTE.html	2026-12-11 00:17:47.335154452 -0500
++++ block/offer-forecast-block.NEXT.html	2026-12-12 21:30:45.387960704 -0500
+@@ -6,7 +6,7 @@
+                        #/planning/offers   Offer Forecast
+      Station (DII4 / DII5) is shared by every view.
+      Offer Forecast data is shared through the "BRDZ Ops Center Data" Google Sheet
+-     (Apps Script web app) and can be filled by the "BRDZ Cortex Sync" Chrome extension.
++     (Apps Script web app) and is filled automatically by the scheduled Cortex pull on the box.
+      ============================================================ -->
+ <div id="brdz-dash">
+   <style>
+@@ -123,9 +123,19 @@
+     #brdz-dash .bd-refresh .bad, #brdz-dash .bd-refresh .muted { color: var(--muted); }
+     #brdz-dash .bd-refresh .bad { color: var(--bad); font-weight: 700; }
+     #brdz-dash .bd-btn[disabled] { opacity: .6; cursor: wait; }
++    #brdz-dash .bd-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
++    #brdz-dash a.bd-btn { display: inline-block; text-decoration: none !important; color: var(--ink) !important; }
++    #brdz-dash a.bd-btn.off { opacity: .55; cursor: not-allowed; }
++    #brdz-dash .bd-table .capped { display: block; font-size: 11px; color: var(--bad); font-weight: 700; }
++    #brdz-dash .bd-table .flexwin { display: inline-block; font-size: 10px; font-weight: 700; color: #92400E; background: var(--warn-bg); border-radius: 6px; padding: 0 4px; margin-left: 2px; }
++    /* 12/12: less blank space under the Offer Forecast. Only while that view is showing:
++       smaller bottom padding, and the empty Squarespace text block after the last tool block is hidden. */
++    #brdz-dash:has(> .bd-body[data-view="offers"]:not([hidden])) { padding-bottom: 12px; }
++    #brdz-dash .bd-body[data-view="offers"] { padding-bottom: 12px; }
++    #brdz-dash .bd-body[data-view="offers"] > details.bd-panel:last-child { margin-bottom: 0; }
++    body:has(#brdz-dash > .bd-body[data-view="offers"]:not([hidden])) .page-section:has(#brdz-dash) .sqs-block-html:has(.sqs-html-content:empty) { display: none !important; }
+     #brdz-dash .bd-table .wk { color: var(--muted); font-size: 12px; }
+     #brdz-dash input.bd-attr { width: 110px; font: inherit; font-size: 28px; font-weight: 800; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; }
+-    #brdz-dash .bd-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+ 
+     @media (max-width: 600px) {
+       #brdz-dash .bd-header { padding: 16px; }
+@@ -169,19 +179,25 @@
+   <div class="bd-body" data-view="offers" hidden>
+     <div class="bd-crumbs"><a href="#/">Home</a> › <a href="#/planning">Planning</a> › Offer Forecast</div>
+     <div class="bd-titlerow"><h2 class="bd-h">Offer Forecast · <span class="js-st">DII4</span></h2>
+-      <button type="button" class="bd-btn primary js-refresh" title="Pull Real FTE, trainees and job offers from the Onboarding Checklist, and ask for a fresh pull of the route numbers from Cortex">&#8635; Refresh</button></div>
++      <div class="bd-actions">
++        <a class="bd-btn js-link-sr" target="_blank" rel="noopener" href="#">SmartRecruiters &#8599;</a>
++        <a class="bd-btn js-link-indeed" target="_blank" rel="noopener" href="#">Indeed &#8599;</a>
++        <button type="button" class="bd-btn primary js-refresh" title="Pull Real FTE, trainees and job offers from the Onboarding Checklist, and ask for a fresh pull of the route numbers from Cortex">&#8635; Refresh</button>
++      </div></div>
+     <div class="bd-refresh js-refreshmsg"></div>
+-    <p class="bd-lede">How many job offers to make each week so we have enough drivers for the routes Amazon is planning. Routes are pulled from the Cortex planning page automatically (Wednesday night, Thursday morning, Friday morning, and whenever you press Refresh). You can still type a number over one.</p>
++    <p class="bd-lede">How many job offers to make each week so we have enough drivers for the routes Amazon is planning. Routes are pulled from the Cortex planning page automatically (Wednesday night, Thursday morning, Friday morning, and whenever you press Refresh) and are the highest of Flex-up Route Target, Route Target (Okami) and Scheduled routes. The table starts at this week and runs to the last week Cortex has published, so finished weeks drop off and new weeks appear on their own. You can still type a number over one.</p>
+ 
+     <div class="bd-sync js-sync">Loading the shared copy…</div>
+ 
+-    <div class="bd-note js-nodata" hidden>No route numbers for this station yet. Press <b>Refresh</b> to pull them from Cortex, or paste numbers under <b>Import routes</b> below.</div>
++    <div class="bd-note js-capnote" hidden></div>
++
++    <div class="bd-note js-nodata" hidden>No route numbers for this station yet. Press <b>Refresh</b> to pull them from Cortex, or type them into the Routes column.</div>
+ 
+     <div class="bd-cards">
+       <div class="bd-card hot"><div class="k">Offers to make this week</div><div class="v js-c-now">—</div><div class="s js-c-now-s"></div></div>
+       <div class="bd-card"><div class="k">Attrition per week (FTE)</div><div class="v"><input type="number" step="0.5" min="0" class="bd-attr js-attr"></div><div class="s">Stacks each week: 1×, 2×, 3× …</div></div>
+-      <div class="bd-card"><div class="k">Biggest shortfall ahead</div><div class="v js-c-gap">—</div><div class="s js-c-gap-s"></div></div>
+-      <div class="bd-card"><div class="k">Actual FTE this week</div><div class="v js-c-fte">—</div><div class="s js-c-fte-s"></div></div>
++      <div class="bd-card"><div class="k" title="Total of the Offers to make column over every week shown (typed numbers where entered, otherwise the suggestion, at most 15 per week)">Offers projected</div><div class="v js-c-offers">—</div><div class="s js-c-offers-s">across the forecast weeks</div></div>
++      <div class="bd-card"><div class="k" title="Share of the weeks shown whose After offers is 0 or more (green)">Weeks solved (after offers)</div><div class="v js-c-solved">—</div><div class="s js-c-solved-s"></div></div>
+     </div>
+ 
+     <div class="bd-tablewrap">
+@@ -189,12 +205,12 @@
+         <thead>
+           <tr class="grp"><th></th><th colspan="9" class="g-dem">Demand</th><th colspan="5" class="g-sup">Supply</th><th colspan="3" class="g-res">Result</th></tr>
+           <tr>
+-          <th>Week</th><th>Routes</th><th>Flex-up</th>
++          <th>Week</th><th>Routes</th><th title="Your manual extra flex-up: routes added on top of the Routes column for this week">Flex-up</th>
+           <th>Routes / day</th><th title="Routes per day ÷ 20, rounded">Sweepers / day</th><th>Drivers / day</th>
+           <th title="VTO + vacation + injury buffer for this week">VTO %</th><th title="Seasonal attrition avoidance for this week">Seasonal VTO %</th>
+           <th title="How many routes each driver will run that week, on average">Routes / driver</th><th class="sep">FTE needed</th>
+           <th>Real FTE</th><th title="Training Process FTE × pass rate. None this week, half next week, all from 2 weeks out.">+ Trainees</th><th title="Onboarding Process FTE × offer rate. None this week or next, half 2 weeks out, all from 3 weeks out.">+ Job offers</th><th title="Expected attrition since the roster date">− Attrition</th><th class="sep">Actual FTE</th>
+-          <th>FTE difference</th><th title="Suggested offers to cover the shortfall 4 weeks out. Type your own number to override it; later weeks and After offers update.">Offers to make</th><th title="FTE difference plus offer rate × offers made 4 or more weeks earlier">After offers</th>
++          <th>FTE difference</th><th title="Suggested offers to cover the shortfall 4 weeks out, at most 15 per week. Type your own number to override it; later weeks and After offers update.">Offers to make</th><th title="FTE difference plus offer rate × offers made 4 or more weeks earlier">After offers</th>
+         </tr></thead>
+         <tbody class="js-rows"></tbody>
+       </table>
+@@ -213,18 +229,12 @@
+     </details>
+ 
+     <details class="bd-panel">
+-      <summary>Import routes</summary>
+-      <p class="hint">Paste one week per line: the Sunday the week starts, then the weekly route total, e.g. <code>12/6/2026, 656</code>. Lines for days (not weeks) are added up into their Sunday–Saturday week.</p>
+-      <textarea class="js-paste" placeholder="12/6/2026, 656&#10;12/13/2026, 659"></textarea>
+-      <div class="bd-row"><button type="button" class="bd-btn primary js-import">Import</button><button type="button" class="bd-btn js-reset">Reset this station to the Staffing Projections sheet</button></div>
+-    </details>
+-
+-    <details class="bd-panel">
+       <summary>How the math works</summary>
+       <p class="hint" style="margin:0">
+-        <b>Demand:</b> (routes + flex-up) ÷ 7 = routes per day → + sweepers (routes per day ÷ 20, rounded) = drivers per day → + that week's VTO % → + that week's seasonal % → × 7 ÷ that week's routes per driver = <b>FTE needed</b>.<br>
+-        <b>Supply:</b> Real FTE + Training Process FTE × 80% + Onboarding Process FTE × offer rate − attrition per week × weeks since the last refresh = <b>actual FTE</b>.<br>
+-        <b>Offers to make:</b> covers the shortfall 4 weeks out (gap ÷ offer rate), counting offers already planned in earlier weeks. Type your own number in any row to override the suggestion; later suggestions and After offers update to match. Clear the box (or click reset) to go back to the suggestion. <b>After offers:</b> FTE difference plus offer rate × the offers made 4 or more weeks earlier.<br>
++        <b>Demand:</b> (routes + flex-up) ÷ 7 = routes per day → + sweepers (routes per day ÷ 20, rounded) = drivers per day → + that week's VTO % → + that week's seasonal % → × 7 ÷ that week's routes per driver = <b>FTE needed</b>. The Flex-up column is your own manual extra flex-up, added on top of Routes.<br>
++        <b>Routes:</b> the highest of Cortex's Flex-up Route Target, Route Target (Okami) and Scheduled routes for the week (a blank or 0 row is ignored; a week where Flex-up is the highest is marked <span class="flexwin" style="font-size:10px;background:#FEF3C7;border-radius:6px;padding:0 4px">flex-up</span>). Weeks: from this week through the last week Cortex has published.<br>
++        <b>Supply:</b> Real FTE + Training Process FTE × the trainee pass rate (85% DII5, 80% DII4) + Onboarding Process FTE × offer rate − attrition per week × weeks since the last refresh = <b>actual FTE</b>.<br>
++        <b>Offers to make:</b> covers the shortfall 4 weeks out (gap ÷ offer rate), counting offers already planned in earlier weeks, and never suggests more than 15 in one week for a station (the rest of the shortfall stays visible in After offers). Type your own number in any row to override the suggestion; later suggestions and After offers update to match. Clear the box (or click reset) to go back to the suggestion. <b>After offers:</b> FTE difference plus offer rate × the offers made 4 or more weeks earlier.<br>
+         <b>Max routes possible:</b> projected FTE × routes each FTE can run per week.
+       </p>
+     </details>
+@@ -232,6 +242,13 @@
+ 
+   <script>
+   (function () {
++    /* ===== EASY SETTINGS (edit these) =====================================================
++       SMARTRECRUITERS_URL / INDEED_URL: paste the full https:// links between the quotes.
++       While a link is empty its button is greyed out and says "link not set yet".          */
++    var SMARTRECRUITERS_URL = 'https://www.smartrecruiters.com/app/jobs/all';
++    var INDEED_URL = 'https://employers.indeed.com/home';
++    var MAX_OFFERS_PER_WEEK = 15;   // most offers the forecast will SUGGEST for one station in one week (typed numbers are not capped)
++    /* ====================================================================================== */
+     var root = document.getElementById('brdz-dash');
+     if (!root) return;
+ 
+@@ -363,7 +380,6 @@
+     function persist() { save(KEY, data); pushStation(station); }
+ 
+     /* ---------- Refresh: Onboarding Checklist + Cortex routes ---------- */
+-    var ext = { present: false, version: '' };
+     function refreshMsg(html) { var el = q('.js-refreshmsg'); if (el) el.innerHTML = html; }
+     function refreshObc(quiet) {
+       if (!SHARED_URL) return Promise.resolve();
+@@ -406,7 +422,11 @@
+       if (s.state === 'failed') return '<span class="bad">Cortex pull failed: ' + cortexEsc(s.error || 'unknown') + '</span> <span class="muted">Showing the routes ' + (s.asOf ? 'last pulled ' + cortexWhen(s.asOf) : 'already here') + '.</span>';
+       return (s.error ? '<span class="bad">' + cortexEsc(s.error) + '</span> ' : '') + last + cortexNotes(s);
+     }
+-    function cortexShow(s) { cortexLast = s; refreshMsg((refreshAll._obc || '') + ' ' + cortexLine(s)); }
++    function cortexShow(s) {
++      var hadFlex = JSON.stringify((cortexLast && cortexLast.flexWeeks) || {}) !== JSON.stringify((s && s.flexWeeks) || {});
++      cortexLast = s; refreshMsg((refreshAll._obc || '') + ' ' + cortexLine(s));
++      if (hadFlex && !root.querySelector('[data-view="offers"]').hidden) renderOffers();   // flex-up badges come from the pull status
++    }
+     // Poll until the pull we asked for finishes; then re-read the shared copy so the Routes column updates.
+     function cortexWatch(startedAt) {
+       clearInterval(cortexTimer);
+@@ -434,19 +454,9 @@
+       }).catch(function () { refreshMsg(refreshAll._obc + ' <span class="bad">Could not reach the Cortex pull service. Try again in a minute.</span>'); })
+         .then(function () { btn.disabled = false; });
+     }
+-    window.addEventListener('message', function (e) {
+-      if (e.source !== window || !e.data || e.data.source !== 'brdz-ext') return;
+-      var m = e.data;
+-      if (m.type === 'hello') { ext.present = true; ext.version = m.version || ''; }
+-      if (m.type === 'pull-progress') refreshMsg((refreshAll._obc || '') + ' Cortex: ' + m.done + ' of ' + m.total + ' pages \u00b7 ' + m.label + '\u2026');
+-      if (m.type === 'pull-saved') {
+-        q('.js-refresh').disabled = false;
+-        refreshMsg((refreshAll._obc || '') + ' Cortex: ' + (m.ok ? m.summary : '<span class="bad">' + m.error + '</span>'));
+-        pullShared(false);
+-      }
+-    });
+     function S() { if (!data[station]) data[station] = seed()[station]; return data[station]; }
+ 
++    /* ---- forecast math: pure functions, no page access (next/test/run-tests.NEXT.js loads this part) ---- */
+     function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+     function parseIso(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+     function sundayOf(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return x; }
+@@ -467,12 +477,23 @@
+     // Job offers: none this week or next, half 2 weeks out, all from 3 weeks out.
+     function phaseTrn(k) { return k <= 0 ? 0 : k === 1 ? 0.5 : 1; }
+     function phaseOff(k) { return k <= 1 ? 0 : k === 2 ? 0.5 : 1; }
+-    function compute() {
+-      var st = S(), s = st.settings, ro = st.roster;
+-      var keys = Object.keys(st.weeks).sort();
++    // Rolling window: every Sunday from THIS week through the last week that has routes (Cortex publishes a new week
++    // -> the next pull writes it -> it shows up here). Finished weeks are hidden (kept in the shared copy, not deleted).
++    // Missing Sundays inside the window are filled with empty weeks so "4 weeks out" is always 4 rows down.
++    function windowKeys(weeks, todayKey) {
++      var last = null;
++      Object.keys(weeks || {}).forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= todayKey && +(weeks[k] || {}).routes > 0 && (!last || k > last)) last = k; });
++      var out = [], d = parseIso(todayKey);
++      for (var i = 0; i < 60; i++) { var k = iso(d); out.push(k); if (!last || k >= last) break; d.setDate(d.getDate() + 7); }
++      return out;
++    }
++    function compute(st, today) {
++      st = st || S(); today = today || new Date();
++      var s = st.settings, ro = st.roster, cap = MAX_OFFERS_PER_WEEK;
++      var keys = windowKeys(st.weeks, iso(sundayOf(today)));
+       var asOf = sundayOf(parseIso(ro.asOf));
+       var rows = keys.map(function (k) {
+-        var w = st.weeks[k], d = parseIso(k);
++        var w = st.weeks[k] || {}, d = parseIso(k);
+         var routes = +w.routes || 0;
+         var flex = (w.flex === 0 || w.flex) ? +w.flex : +s.flexUp;
+         if (w.peak && !(w.days > 0)) { w.days = +s.daysPeak || 5; if (!(w.seasonal === 0 || w.seasonal)) w.seasonal = 0; }   // older "peak week" entries
+@@ -509,7 +530,11 @@
+           var gap = (t.supply + extraAt(i + k) - t.fteNeeded) / part;
+           if (gap < worst) worst = gap;
+         }
+-        r.suggested = worst < 0 ? Math.ceil(-worst / rate) : 0;
++        var t4 = rows[i + look];
++        r.noLook = !t4 || !t4.routes;                                    // no routes 4 weeks out yet -> nothing to plan for
++        r.suggestedRaw = worst < 0 ? Math.ceil(-worst / rate) : 0;
++        r.capped = r.suggestedRaw > cap;                                 // never suggest more than MAX_OFFERS_PER_WEEK
++        r.suggested = Math.min(r.suggestedRaw, cap);
+         r.manual = (r.w.offers === 0 || r.w.offers) ? +r.w.offers : null;   // number typed in this row wins
+         r.offers = r.manual !== null ? r.manual : r.suggested;
+         if (r.offers) made.push({ i: i, n: r.offers });
+@@ -524,17 +549,20 @@
+       });
+       return rows;
+     }
++    /* ---- end of forecast math ---- */
+ 
+     function partTxt(p) { return p >= 1 ? '' : p > 0 ? ' \u00d7 \u00bd' : ' \u00b7 not yet'; }
+     function renderOffers() {
+-      var st = S(), rows = compute();
++      var st = S(), rows = compute(st, new Date());
++      var flexWeeks = (cortexLast && cortexLast.flexWeeks && cortexLast.flexWeeks[station]) || [];
+       var today = sundayOf(new Date()), thisKey = iso(today);
+       var body = root.querySelector('.js-rows'), html = '';
+       var future = rows.filter(function (r) { return r.date >= today; });
+       rows.forEach(function (r) {
+         var cls = r.key === thisKey ? 'now' : (r.date < today ? 'past' : '');
+         var gapCls = r.gap < 0 ? 'bad' : 'good';
+-        var src = r.w.src ? '<span class="src">' + r.w.src + (r.w.at ? ' · ' + r.w.at : '') + '</span>' : '';
++        var flexWin = r.w.src === 'Cortex' && flexWeeks.indexOf(r.key) > -1;
++        var src = r.w.src ? '<span class="src">' + r.w.src + (r.w.at ? ' · ' + r.w.at : '') + (flexWin ? ' <span class="flexwin" title="Cortex Flex-up Route Target was the highest number this week">flex-up</span>' : '') + '</span>' : '';
+         var dash = '\u2014', has = !!r.routes;
+         var setCls = function (f) { return (r.w[f] === 0 || r.w[f]) ? ' set' : ''; };
+         html += '<tr class="' + cls + '" data-k="' + r.key + '">' +
+@@ -555,21 +583,37 @@
+           '<td class="sep"><b>' + r1(r.supply) + '</b></td>' +
+           '<td>' + (has ? '<span class="pill ' + gapCls + '">' + (r.gap > 0 ? '+' : '') + r1(r.gap) + '</span>' : dash) + '</td>' +
+           '<td class="offers"><input type="number" min="0" class="sm' + (r.manual !== null ? ' set' : '') + '" data-f="offers" value="' + (r.manual !== null ? r.manual : (r.suggested || '')) + '" placeholder="0">' +
+-            (r.manual !== null ? '<span class="src">suggested ' + r.suggested + ' \u00b7 <a href="#" class="js-reset-off">reset</a></span>' : '') + '</td>' +
++            (r.manual !== null ? '<span class="src">suggested ' + r.suggested + ' \u00b7 <a href="#" class="js-reset-off">reset</a></span>' : '') +
++            (r.capped ? '<span class="capped" title="The shortfall 4 weeks out needs ' + r.suggestedRaw + ' offers; suggestions stop at ' + MAX_OFFERS_PER_WEEK + '">capped \u00b7 needs ' + r.suggestedRaw + '</span>' : '') +
++            (r.noLook && r.manual === null ? '<span class="src" title="Cortex has not published routes 4 weeks after this week yet">no routes 4 wks out</span>' : '') + '</td>' +
+           '<td>' + (has ? '<span class="pill ' + (r.final < 0 ? 'bad' : 'good') + '">' + (r.final > 0 ? '+' : '') + r1(r.final) + '</span>' : dash) + '</td></tr>';
+       });
+       body.innerHTML = html;
++      var capped = rows.filter(function (r) { return r.capped; }), capEl = q('.js-capnote');
++      capEl.hidden = !capped.length;
++      if (capped.length) capEl.innerHTML = '<b>Offer cap reached.</b> Suggestions stop at ' + MAX_OFFERS_PER_WEEK + ' offers per week for ' + station + '. ' +
++        capped.map(function (r) { return amzWeek(r.date) + ' would need ' + r.suggestedRaw; }).join(' \u00b7 ') +
++        '. The rest of the shortfall still shows in <b>After offers</b>; type a bigger number in <b>Offers to make</b> if you really want more.';
+ 
+       var now = rows.filter(function (r) { return r.key === thisKey; })[0];
+       var next4 = future.slice(0, 4).reduce(function (a, r) { return a + r.offers; }, 0);
+-      var worst = future.filter(function (r) { return r.routes; }).sort(function (a, b) { return a.gap - b.gap; })[0];
+       q('.js-c-now').textContent = now ? now.offers : '—';
+-      q('.js-c-now-s').textContent = now ? amzWeek(now.date) + ' (' + fmt(now.date) + ') \u00b7 covers the next ' + (st.settings.leadWeeks || 4) + ' weeks' : 'This week has no routes entered';
++      var last = rows[rows.length - 1];
++      q('.js-c-now-s').textContent = (now ? amzWeek(now.date) + ' (' + fmt(now.date) + ') \u00b7 covers the next ' + (st.settings.leadWeeks || 4) + ' weeks' + (now.capped ? ' \u00b7 capped at ' + MAX_OFFERS_PER_WEEK + ' (needs ' + now.suggestedRaw + ')' : '') : 'This week has no routes entered') +
++        (last ? ' \u00b7 showing ' + rows.length + ' week' + (rows.length === 1 ? '' : 's') + ', ' + amzWeek(rows[0].date) + '\u2013' + amzWeek(last.date) : '');
+       var attrEl = q('.js-attr'); if (document.activeElement !== attrEl) attrEl.value = st.roster.attritionPerWeek;
+-      q('.js-c-gap').textContent = worst ? (worst.gap < 0 ? r1(worst.gap) : 'None') : '—';
+-      q('.js-c-gap-s').textContent = worst ? (worst.gap < 0 ? 'FTE short in ' + amzWeek(worst.date) + ' (' + fmt(worst.date) + ')' : 'Every week is covered') : '';
+-      q('.js-c-fte').textContent = now ? r1(now.supply) : r1(+st.roster.realFte);
+-      q('.js-c-fte-s').textContent = now && now.routes ? 'Need ' + r1(now.fteNeeded) : '';
++      // 12/12 cards. Offers projected = total of the "Offers to make" column over every week shown
++      // (typed number where entered, otherwise the suggestion, which is capped at MAX_OFFERS_PER_WEEK).
++      // Weeks solved (after offers) = weeks shown whose "After offers" (r.final) is 0 or more, i.e. shown green.
++      var withRoutes = rows.filter(function (r) { return r.routes; });
++      var offersNeeded = rows.reduce(function (a, r) { return a + (+r.offers || 0); }, 0);
++      var typedWeeks = rows.filter(function (r) { return r.manual !== null; }).length;
++      var solved = withRoutes.filter(function (r) { return r.final >= 0; }).length;
++      q('.js-c-offers').textContent = withRoutes.length ? offersNeeded : '—';
++      q('.js-c-offers-s').textContent = withRoutes.length ? 'offers across ' + rows.length + ' forecast week' + (rows.length === 1 ? '' : 's') + ', ' + amzWeek(rows[0].date) + '–' + amzWeek(last.date) +
++        (typedWeeks ? ' · includes your typed numbers in ' + typedWeeks + ' week' + (typedWeeks === 1 ? '' : 's') : '') : 'across the forecast weeks';
++      q('.js-c-solved').textContent = withRoutes.length ? Math.round(solved * 100 / withRoutes.length) + '%' : '—';
++      q('.js-c-solved-s').textContent = withRoutes.length ? solved + ' of ' + withRoutes.length + ' week' + (withRoutes.length === 1 ? '' : 's') + ' at 0 or above after offers' : '';
+       q('.js-nodata').hidden = rows.some(function (r) { return r.routes; });
+       setSync(syncState.ok, syncState.msg);
+ 
+@@ -609,12 +653,12 @@
+     root.querySelector('.js-rows').addEventListener('click', function (e) {
+       if (!e.target.classList.contains('js-reset-off')) return;
+       e.preventDefault();
+-      var tr = e.target.closest('tr'); delete S().weeks[tr.getAttribute('data-k')].offers;
++      var tr = e.target.closest('tr'), wr = S().weeks[tr.getAttribute('data-k')]; if (wr) delete wr.offers;
+       persist(); renderOffers();
+     });
+     root.querySelector('.js-rows').addEventListener('change', function (e) {
+       var inp = e.target, tr = inp.closest('tr'); if (!tr) return;
+-      var w = S().weeks[tr.getAttribute('data-k')], f = inp.getAttribute('data-f');
++      var wk = tr.getAttribute('data-k'), w = S().weeks[wk] || (S().weeks[wk] = {}), f = inp.getAttribute('data-f');
+       if (f === 'vto' || f === 'seasonal' || f === 'days') { if (inp.value === '') delete w[f]; else w[f] = +inp.value; if (f === 'days') delete w.peak; }
+       else if (f === 'routes') { w.routes = +inp.value; w.src = 'Typed'; w.at = fmt(new Date()); }
+       else if (f === 'flex') w.flex = +inp.value;
+@@ -622,63 +666,17 @@
+       persist(); renderOffers();
+     });
+ 
+-    // Merge weekly or daily numbers into the station's weeks.
+-    function mergeRoutes(st, entries, source) {
+-      var target = data[st] || (data[st] = seed()[st]);
+-      var sums = {};
+-      entries.forEach(function (e) {
+-        var d = e.date instanceof Date ? e.date : parseIso(e.date);
+-        var k = iso(sundayOf(d));
+-        if (!sums[k]) sums[k] = { routes: 0, daily: e.daily };
+-        sums[k].routes += +e.routes || 0;
+-      });
+-      Object.keys(sums).forEach(function (k) {
+-        var w = target.weeks[k] || (target.weeks[k] = {});
+-        w.routes = Math.round(sums[k].routes); w.src = source; w.at = fmt(new Date());
+-      });
+-      save(KEY, data); pushStation(st);
+-      return Object.keys(sums).length;
+-    }
+-
+     q('.js-attr').addEventListener('change', function () {
+       var v = parseFloat(this.value); S().roster.attritionPerWeek = isNaN(v) ? 0 : v; persist(); renderOffers();
+     });
+     q('.js-refresh').addEventListener('click', function () { refreshAll(); });
+-
+-    q('.js-import').addEventListener('click', function () {
+-      var lines = q('.js-paste').value.split(/\n+/), entries = [];
+-      lines.forEach(function (l) {
+-        var m = l.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})\D+(\d+(?:\.\d+)?)/);
+-        if (!m) return;
+-        var y = +m[3]; if (y < 100) y += 2000;
+-        entries.push({ date: new Date(y, +m[1] - 1, +m[2]), routes: +m[4] });
+-      });
+-      if (!entries.length) { toast('No lines like "12/6/2026, 656" found'); return; }
+-      var n = mergeRoutes(station, entries, 'Pasted');
+-      q('.js-paste').value = ''; renderOffers(); toast('Updated ' + n + ' week' + (n === 1 ? '' : 's') + ' for ' + station);
+-    });
+-    q('.js-reset').addEventListener('click', function () {
+-      data[station] = seed()[station]; persist(); renderOffers(); toast(station + ' reset to the sheet numbers');
++    [['.js-link-sr', SMARTRECRUITERS_URL, 'SmartRecruiters'], ['.js-link-indeed', INDEED_URL, 'Indeed']].forEach(function (l) {
++      var a = q(l[0]), url = String(l[1] || '').trim();
++      if (/^https:\/\//i.test(url)) { a.href = url; a.title = 'Open ' + l[2] + ' in a new tab'; }
++      else { a.removeAttribute('href'); a.classList.add('off'); a.title = l[2] + ' link not set yet (SMARTRECRUITERS_URL / INDEED_URL at the top of this code block)'; a.setAttribute('aria-disabled', 'true'); }
+     });
+ 
+-    function toast(msg) {
+-      var t = document.createElement('div'); t.className = 'bd-toast'; t.textContent = msg; root.appendChild(t);
+-      setTimeout(function () { t.remove(); }, 3500);
+-    }
+ 
+-    /* ---------- BRDZ Cortex Sync extension hand-off ----------
+-       The extension posts: { source:'brdz-ext', type:'routes', station:'DII4'|'DII5',
+-                              entries:[{date:'YYYY-MM-DD', routes:Number}], capturedAt }   */
+-    window.addEventListener('message', function (e) {
+-      if (e.source !== window || !e.data || e.data.source !== 'brdz-ext') return;
+-      if (e.data.type === 'routes' && (e.data.station === 'DII4' || e.data.station === 'DII5') && Array.isArray(e.data.entries)) {
+-        var n = mergeRoutes(e.data.station, e.data.entries, 'Cortex');
+-        window.postMessage({ source: 'brdz-page', type: 'routes-saved', station: e.data.station, weeks: n }, location.origin);
+-        if (e.data.station !== station) setStation(e.data.station); else route();
+-        toast('Cortex routes saved: ' + n + ' week' + (n === 1 ? '' : 's') + ' for ' + e.data.station);
+-      }
+-    });
+-    window.postMessage({ source: 'brdz-page', type: 'ready' }, location.origin);
+ 
+     /* ---------- start ---------- */
+     var saved = null; try { saved = localStorage.getItem('brdzStation'); } catch (e) {}

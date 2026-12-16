@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MOCKUP – BRDZ HR Shift Swaps (upgraded): larger Refresh, check status, swap card states</title>
+<meta name="viewport" content="width=1020">
+<style>
+  html, body { margin: 0; padding: 0; background: #F7F7F8; }
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#hr-root[data-hr-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .sqs-block-code { padding: 0 !important; }
+
+    .hr-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .hr-root[data-hr-view="off"], .hr-root[data-hr-view="launch"] .hr-app { display: none !important; }
+    .hr-root[data-hr-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .hr-root *, .hr-root *::before, .hr-root *::after { box-sizing: border-box; margin: 0; }
+    .hr-root [hidden] { display: none !important; }
+    .hr-root a { color: var(--red); }
+    /* tiles (fallback grid only; on the live HR page the tiles use the existing block's .bd-tile look) */
+    .hr-launch { padding: 0 32px 28px; }
+    .hr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .hr-grid .hr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .hr-grid .hr-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .hr-grid .hr-tile .bd-icon svg { width: 34px; height: 34px; }
+    .hr-grid .hr-tile .bd-name { font-size: 20px; font-weight: 700; } .hr-grid .hr-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .hr-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+    .hr-badge.soon { background: #9CA3AF; }
+
+    .hr-body { padding: 28px 32px; max-width: 1180px; }
+    .hr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .hr-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .hr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .hr-h { font-size: 22px; font-weight: 800; }
+    .hr-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .hr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .hr-btn.primary, .hr-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .hr-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .hr-btn.deny { background: #fff; border-color: var(--bad); color: var(--bad) !important; }
+    .hr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .hr-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .hr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hr-who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .hr-who input { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; width: 180px; }
+    .hr-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .hr-status.bad { color: var(--bad); font-weight: 700; }
+    .hr-tabs { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 6px 0 16px; }
+    .hr-tabs a { text-decoration: none !important; color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 999px; font-size: 14px; }
+    .hr-tabs a[aria-current="true"] { background: var(--red); color: #fff; }
+    .hr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .hr-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .hr-hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .hr-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .hr-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .hr-item.rec-approve { border-left-color: var(--good); } .hr-item.rec-caution { border-left-color: #D97706; }
+    .hr-item.rec-deny { border-left-color: var(--bad); } .hr-item.rec-unclear { border-left-color: #9CA3AF; }
+    .hr-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .hr-item .what { font-size: 17px; font-weight: 800; }
+    .hr-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .hr-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .hr-pill.green { background: var(--good-bg); color: var(--good); } .hr-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .hr-pill.amber { background: var(--warn-bg); color: var(--warn); } .hr-pill.blue { background: var(--blue-bg); color: var(--blue); }
+    .hr-checks { list-style: none; padding: 0; margin: 10px 0 4px; font-size: 14px; }
+    .hr-checks li { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+    .hr-checks .ic { width: 18px; flex: none; font-weight: 900; text-align: center; }
+    .hr-checks .block .ic, .hr-checks .deny .ic { color: var(--bad); } .hr-checks .caution .ic { color: #D97706; }
+    .hr-checks .manual .ic { color: var(--blue); } .hr-checks .ok .ic { color: var(--good); } .hr-checks .unclear .ic { color: #6B7280; }
+    .hr-checks .block { font-weight: 700; color: var(--bad); }
+    .hr-root details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .hr-req { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+    .hr-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    .hr-act input[type=text], .hr-root select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-act input[type=text] { flex: 1 1 220px; min-width: 160px; }
+    .hr-stop { font-size: 13px; color: var(--bad); font-weight: 700; }
+    .hr-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .hr-grid2 .k { font-size: 12px; color: var(--muted); }
+    .hr-hist { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; }
+    .hr-hist th, .hr-hist td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .hr-hist th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .hr-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+    .hr-login { max-width: 420px; margin: 40px auto; }
+    .hr-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-form input { width: 100%; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .hr-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .hr-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .hr-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .hr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: [REDACTED]; }
+    .hr-filters { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; }
+    .hr-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .hr-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    /* Discord Flags: Sort + Report type controls (v1.3.1 flags sort) */
+    .hr-flagctl { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: -8px 0 14px; font-size: 14px; }
+    .hr-flagctl label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+    .hr-flagctl select { max-width: 100%; }
+    @media (max-width: 760px) { .hr-flagctl label { flex: 1 1 100%; } .hr-flagctl select { flex: 1 1 auto; min-width: 0; } }
+    .hr-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .hr-msg.fnote { background: var(--blue-bg); }
+    .hr-solv { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; font-size: 13px; }
+    .hr-solv .tag { border-radius: 999px; padding: 3px 10px; background: #F3F4F6; color: #374151; font-weight: 600; }
+    .hr-solv .tag.yes { background: #DCFCE7; color: #166534; }
+    .hr-solv .tag.no { background: #FEE2E2; color: #991B1B; }
+    .hr-msg.fwhy { background: #FEF3C7; }
+    .hr-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .hr-item.flag-New { border-left-color: var(--red); } .hr-item.flag-Review { border-left-color: #D97706; }
+    .hr-item.flag-Resolved { border-left-color: var(--good); } .hr-item.flag-Dismissed { border-left-color: #9CA3AF; }
+    .hr-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .hr-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .hr-rev select, .hr-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    /* 1.3.0 Termination Rationale */
+    .hr-tform { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; }
+    .hr-tform .full { grid-column: 1 / -1; }
+    .hr-tform .lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+    .hr-tform input[type=text], .hr-tform input[type=email], .hr-tform input[type=date], .hr-tform textarea { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-tform textarea { min-height: 64px; resize: vertical; }
+    .hr-drv { position: relative; }
+    /* 1.3.1 driver dropdown */
+    .hr-drvbox { position: relative; }
+    .hr-tform .hr-drvbox input[type=text] { padding-right: 40px; cursor: pointer; }
+    .hr-drvcaret { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 36px; border: 0; background: transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .hr-drvcaret::before { content: ''; width: 8px; height: 8px; border-right: 2px solid #6B7280; border-bottom: 2px solid #6B7280; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+    .hr-drvcaret[aria-expanded=true]::before { transform: translateY(2px) rotate(-135deg); }
+    .hr-sugg { max-height: 320px; }
+    .hr-sugg li.hr-sugghead { position: sticky; top: -4px; background: #fff; padding: 5px 10px 4px; margin: 0; font-size: 12px; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--line); }
+    .hr-sugg button.hi, .hr-sugg button[aria-selected=true] { background: #F3F4F6; }
+    .hr-sugg button .hr-pill { font-size: 11px; padding: 2px 8px; }
+    .hr-sugg { list-style: none; padding: 4px; margin: 4px 0 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.08); position: absolute; left: 0; right: 0; z-index: 20; max-height: 260px; overflow-y: auto; }
+    .hr-sugg button { width: 100%; display: flex; justify-content: space-between; gap: 8px; border: 0; background: transparent; font: inherit; font-size: 14px; text-align: left; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+    .hr-sugg button:hover, .hr-sugg button:focus { background: #F3F4F6; outline: none; }
+    .hr-sugg .s { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .hr-chosen { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--good); }
+    .hr-reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+    .hr-reasons label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fff; }
+    .hr-reasons label:has(input:checked) { border-color: var(--red); background: #FFF5F6; }
+    .hr-reasons input { margin-top: 3px; accent-color: #C8102E; width: 16px; height: 16px; flex: none; }
+    .hr-reasons b { display: block; font-size: 15px; } .hr-reasons span.d { display: block; font-size: 12px; color: var(--muted); }
+    .hr-tsub { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .hr-treq td .hr-hint { margin: 2px 0 0; }
+    @media (max-width: 760px) { .hr-tform { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) { .hr-rev { grid-template-columns: 1fr 1fr; } .hr-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .hr-body { padding: 16px; } .hr-launch { padding: 0 16px 16px; }
+      .hr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .hr-grid .hr-tile { padding: 14px; border-radius: 12px; } .hr-grid .hr-tile .bd-icon { width: 44px; height: 44px; } .hr-grid .hr-tile .bd-name { font-size: 16px; }
+      .hr-item { padding: 14px; } .hr-item .what { font-size: 15px; }
+      .hr-act .hr-btn { flex: 1 1 auto; text-align: center; }
+      .hr-hist th:nth-child(n+5), .hr-hist td:nth-child(n+5) { display: none; }
+    }
+
+
+    /* ===== Site header (from the Operations Center block, as on the live page) ===== */
+    #brdz-dash { --red: #C8102E; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; }
+    #brdz-dash * { box-sizing: border-box; margin: 0; }
+    #brdz-dash .bd-header { background: var(--red); color: #fff; padding: 20px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    #brdz-dash .bd-title { font-size: 24px; font-weight: 800; letter-spacing: .5px; color: #fff !important; text-decoration: none !important; }
+    #brdz-dash .bd-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+    #brdz-dash .bd-toggle { display: inline-flex; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 4px; }
+    #brdz-dash .bd-station { border: 0; background: transparent; color: #fff; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: .5px; padding: 8px 22px; border-radius: 999px; cursor: pointer; }
+    #brdz-dash .bd-station[aria-pressed="true"] { background: #fff; color: var(--red); }
+
+    /* ===== MOCKUP-ONLY additions for the upgraded Shift Swaps page ===== */
+    .mk-ribbon { background: #111827; color: #fff; font: 700 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .6px; text-align: center; padding: 7px 12px; text-transform: uppercase; }
+    .mk-ribbon span { color: #FCD34D; }
+    .hr-root .hr-own.mk-show { display: inline-flex; }
+    .mk-checkbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 2px 0 10px; }
+    .hr-btn.mk-big { font-size: 17px; padding: 14px 26px; border-radius: 10px; background: var(--red); border-color: var(--red); color: #fff !important; box-shadow: 0 2px 6px rgba(200,16,46,.25); display: inline-flex; align-items: center; gap: 10px; }
+    .hr-btn.mk-big .ic { font-size: 20px; line-height: 1; }
+    .hr-btn.mk-big.busy { background: #9F1239; border-color: #9F1239; opacity: .85; }
+    .hr-btn.mk-big.cool { background: #fff; border-color: var(--line); color: var(--muted) !important; box-shadow: none; }
+    .mk-coolhint { font-size: 13px; color: var(--muted); }
+    .mk-spin { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; }
+    .mk-banner { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; margin: 0 0 14px; }
+    .mk-banner .ic { font-weight: 900; flex: none; }
+    .mk-banner.neutral { background: #F3F4F6; color: #374151; }
+    .mk-banner.good { background: var(--good-bg); border-color: #BBF7D0; color: #166534; font-weight: 600; }
+    .mk-banner.busy { background: var(--blue-bg); border-color: #BFDBFE; color: #1E40AF; }
+    .mk-banner .sub { font-weight: 400; color: var(--muted); margin-left: auto; font-size: 13px; }
+    .hr-item.rec-block { border-left-color: #7F1D1D; }
+    .mk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-top: 10px; }
+    .mk-two .who { font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 2px; }
+    .mk-two .hr-checks { margin: 0; }
+    .mk-sched { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; margin: 10px 0 2px; padding: 8px 10px; background: #FAFAFA; border: 1px solid var(--line); border-radius: 10px; align-items: center; }
+    .mk-sched .nm { font-weight: 700; white-space: nowrap; }
+    .mk-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .mk-day { text-align: center; border-radius: 6px; padding: 3px 2px; font-size: 12px; background: #F3F4F6; color: #4B5563; border: 1px solid transparent; }
+    .mk-day b { display: block; font-size: 11px; font-weight: 700; }
+    .mk-day.on { background: #E5E7EB; color: #111827; }
+    .mk-day.give { background: #FEE2E2; color: #991B1B; }
+    .mk-day.take { background: #DCFCE7; color: #166534; }
+    .mk-day.warn { background: #FEF3C7; color: #92400E; box-shadow: inset 0 0 0 2px #D97706; }
+    .mk-day.block { background: #FEE2E2; color: #991B1B; box-shadow: inset 0 0 0 2px #B91C1C; }
+    .mk-legend { grid-column: 2; font-size: 11px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+    .mk-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+    .hr-checks li.deny .tag, .hr-checks li.block .tag, .hr-checks li.caution .tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 8px; border-radius: 999px; vertical-align: 1px; }
+    .hr-checks li.deny .tag { background: #FFEDD5; color: #9A3412; }
+    .hr-checks li.block .tag { background: var(--bad-bg); color: var(--bad); }
+    .hr-checks li.caution { font-weight: 700; color: var(--warn); }
+    .hr-checks li.deny { font-weight: 700; color: #9A3412; }
+    .hr-checks .deny .ic { color: #C2410C; }
+    .mk-hard { display: flex; gap: 10px; align-items: flex-start; background: #FEE2E2; border: 2px solid #B91C1C; color: #7F1D1D; border-radius: 10px; padding: 10px 12px; margin: 10px 0 2px; font-size: 14px; }
+    .mk-hard b { font-weight: 900; }
+    .mk-disc { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+    .mk-disc .ln { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+    .mk-disc .t { color: var(--muted); font-size: 12px; white-space: nowrap; margin-left: auto; }
+    .mk-disc .n { font-weight: 700; }
+    .mk-disc .lnk { display: inline-block; margin-top: 4px; color: var(--red); }
+    .mk-after { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .mk-after.bad { color: var(--bad); font-weight: 700; }
+    .hr-btn.deny.solid { background: var(--bad); border-color: var(--bad); color: #fff !important; }
+    .hr-btn.override { background: #fff; border-color: #C2410C; color: #C2410C !important; }
+    .hr-pill.dark { background: #7F1D1D; color: #fff; }
+    .hr-pill.orange { background: #FFEDD5; color: #9A3412; }
+    .mk-stp { font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 0 0 6px; }
+    .mk-state { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+    .mk-state .mk-banner { margin-bottom: 0; }
+    .mk-wrap { width: 900px; padding: 24px; }
+    .mk-wrap .ttl { font-size: 20px; font-weight: 800; margin-bottom: 2px; }
+    .mk-wrap .sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<div class="mk-ribbon">Mockup · <span>Example data only</span> · all driver names are fictional · not the live page</div>
+<div id="cards-view">
+<div id="brdz-dash">
+  <header class="bd-header">
+    <div>
+      <a class="bd-title" href="#/">BIG RED OPERATIONS CENTER</a>
+      <div class="bd-sub">Big Red Logistics · BRDZ · <span>DII5</span></div>
+    </div>
+    <div class="bd-toggle" role="group" aria-label="Station">
+      <button type="button" class="bd-station" data-station="DII4" aria-pressed="false">DII4</button>
+      <button type="button" class="bd-station" data-station="DII5" aria-pressed="true">DII5</button>
+    </div>
+  </header>
+</div>
+<div id="hr-root" class="hr-root" data-hr-view="app">
+  <div class="hr-app"><div class="hr-body" id="cards-body"></div></div>
+</div>
+</div>
+
+<div id="refresh-view" hidden>
+  <div id="hr-root2" class="hr-root" data-hr-view="app" style="min-height:0;padding-bottom:0">
+    <div class="mk-wrap" id="refresh-body"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var crumbs = '<div class="hr-crumbs"><a href="#/">Home</a> › <a href="#/hr">Human Resources</a> › Shift Swaps</div>';
+
+  function sched(rows, legend) {
+    var h = '<div class="mk-sched">';
+    rows.forEach(function (r) {
+      h += '<div class="nm">' + r[0] + '</div><div class="mk-days">' + r[1].map(function (d) {
+        return '<div class="mk-day ' + d[2] + '"><b>' + d[0] + '</b>' + d[1] + '</div>';
+      }).join('') + '</div>';
+    });
+    if (legend) h += '<div class="mk-legend">' + legend + '</div>';
+    return h + '</div>';
+  }
+  var LG = '<span><i style="background:#E5E7EB"></i>Scheduled</span><span><i style="background:#FEE2E2"></i>Gives away</span><span><i style="background:#DCFCE7"></i>Picks up</span>';
+  function disc(lines) {
+    return '<div class="mk-disc">' + lines.map(function (l) {
+      return '<div class="ln"><span><span class="n">' + l[0] + ':</span> ' + l[1] + '</span><span class="t">' + l[2] + '</span></div>';
+    }).join('') + '<a class="lnk" href="#">Open in Discord ↗</a></div>';
+  }
+  function checks(list) {
+    var ic = { ok: '✓', caution: '⚠', deny: '!', block: '✕' };
+    return '<ul class="hr-checks">' + list.map(function (c) {
+      return '<li class="' + c[0] + '"><span class="ic">' + ic[c[0]] + '</span><span>' + c[1] + (c[2] ? '<span class="tag">' + c[2] + '</span>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
+  var AFTER_OK = '<div class="mk-after">Approving updates Cortex &amp; tags both drivers in #shift-swaps right away. Denying posts the result and tags both drivers too.</div>';
+
+  // ---------- Card A: clean approve ----------
+  var A = '<div class="hr-item rec-approve">' +
+    '<div class="top"><div><div class="what">Jordan Ellis ↔ Devon Brooks: Tue 12/15 / Fri 12/18</div>' +
+    '<div class="meta">Trade · DII5 · accepted Fri 12/11 6:42 PM ET · both days in pay period Sun 12/13 – Sat 12/19</div></div>' +
+    '<span class="hr-pill green">Recommend APPROVE</span></div>' +
+    sched([
+      ['Jordan Ellis', [['Sun 13','Off',''],['Mon 14','10h','on'],['Tue 15','10h','give'],['Wed 16','10h','on'],['Thu 17','Off',''],['Fri 18','Off','take'],['Sat 19','Off','']]],
+      ['Devon Brooks', [['Sun 13','10h','on'],['Mon 14','Off',''],['Tue 15','Off','take'],['Wed 16','Off',''],['Thu 17','10h','on'],['Fri 18','10h','give'],['Sat 19','10h','on']]]
+    ], LG) +
+    '<div class="mk-two"><div><div class="who">Jordan Ellis (after the trade)</div>' + checks([
+      ['ok', 'Works Tue 12/15 and is off Fri 12/18'],
+      ['ok', '30 h Sun 12/13 – Sat 12/19 (under 40 h)'],
+      ['ok', 'Most days in any 7: 4 · 3 days in a row']
+    ]) + '</div><div><div class="who">Devon Brooks (after the trade)</div>' + checks([
+      ['ok', 'Works Fri 12/18 and is off Tue 12/15'],
+      ['ok', '40 h Sun 12/13 – Sat 12/19 (at the 40 h limit, not over)'],
+      ['ok', 'Most days in any 7: 5 · 3 days in a row']
+    ]) + '</div></div>' +
+    checks([['ok', 'Same pay period: both shifts are in Sun 12/13 – Sat 12/19']]) +
+    disc([['Jordan Ellis', 'Can anyone trade my Tue 12/15 for a Friday?', 'Fri 12/11 6:31 PM'], ['Devon Brooks', 'I’ll take it, I can give you my Fri 12/18', 'Fri 12/11 6:42 PM']]) +
+    '<div class="hr-act"><input type="text" placeholder="Note (optional)"><button class="hr-btn approve">Approve</button><button class="hr-btn deny">Deny</button></div>' +
+    AFTER_OK + '</div>';
+
+  // ---------- Card B: 6-of-7 warning ----------
+  var B = '<div class="hr-item rec-caution">' +
+    '<div class="top"><div><div class="what">Taylor Morales picks up Quinn Harper’s Sat 12/19</div>' +
+    '<div class="meta">Pickup · DII5 · accepted Sat 12/12 9:18 AM ET · pay period Sun 12/13 – Sat 12/19</div></div>' +
+    '<span class="hr-pill amber">Recommend APPROVE · 6-day warning</span></div>' +
+    sched([
+      ['Taylor Morales', [['Sun 13','6h','on'],['Mon 14','6h','on'],['Tue 15','Off',''],['Wed 16','6h','on'],['Thu 17','6h','on'],['Fri 18','6h','on'],['Sat 19','Off','warn']]]
+    ], '<span><i style="background:#E5E7EB"></i>Scheduled</span><span><i style="background:#FEF3C7;box-shadow:inset 0 0 0 2px #D97706"></i>Picks up (6th day)</span>') +
+    checks([
+      ['caution', '<b>Caution:</b> Taylor Morales would work <b>6 of 7 days (Sun 12/13 – Sat 12/19)</b> — caution. Longest streak: 4 days in a row.', 'Warning'],
+      ['ok', 'Taylor Morales is off Sat 12/19 and Quinn Harper works it'],
+      ['ok', '36 h Sun 12/13 – Sat 12/19 for Taylor Morales after the pickup (6 shifts × 6 h, under 40 h)'],
+      ['ok', 'Not 7 work days in any 7 · not 7 days in a row']
+    ]) +
+    disc([['Quinn Harper', 'Anyone want my Sat 12/19?', 'Fri 12/11 8:05 PM'], ['Taylor Morales', 'I got it', 'Sat 12/12 9:18 AM']]) +
+    '<div class="hr-act"><input type="text" placeholder="Note (optional)"><button class="hr-btn approve">Approve</button><button class="hr-btn deny">Deny</button></div>' +
+    AFTER_OK + '</div>';
+
+  // ---------- Card C: overrideable deny ----------
+  var C = '<div class="hr-item rec-deny">' +
+    '<div class="top"><div><div class="what">Casey Rivera ↔ Morgan Hayes: Fri 12/18 / Tue 12/22</div>' +
+    '<div class="meta">Trade · DII5 · accepted Sat 12/12 11:47 AM ET</div></div>' +
+    '<span class="hr-pill orange">Recommend DENY · Sam can override</span></div>' +
+    sched([
+      ['Casey Rivera', [['Fri 18','10h','give'],['Sat 19','Off',''],['Sun 20','10h','on'],['Mon 21','Off',''],['Tue 22','Off','take'],['Wed 23','10h','on'],['Thu 24','Off','']]],
+      ['Morgan Hayes', [['Fri 18','Off','take'],['Sat 19','10h','on'],['Sun 20','10h','on'],['Mon 21','10h','on'],['Tue 22','10h','give'],['Wed 23','Off',''],['Thu 24','10h','on']]]
+    ], LG + '<span>Fri 12/18 is pay period Sun 12/13 – Sat 12/19 · Tue 12/22 is pay period Sun 12/20 – Sat 12/26</span>') +
+    checks([
+      ['deny', '<b>Recommend Deny:</b> Different pay periods — Fri 12/18 is in Sun 12/13 – Sat 12/19, Tue 12/22 is in Sun 12/20 – Sat 12/26.', 'Overrideable'],
+      ['deny', '<b>Recommend Deny:</b> Morgan Hayes would have <b>48 h</b> Sun 12/13 – Sat 12/19 (Fri 12/18 10h, Sat 12/19 10h, plus 28 h earlier that week) — over 40 h.', 'Overrideable'],
+      ['ok', 'Both drivers have the shift they give and are off the day they take'],
+      ['ok', 'Neither driver goes over 6 days in a row or 6 of 7 days']
+    ]) +
+    disc([['Casey Rivera', 'Looking to switch my Fri 12/18 for Tuesday the 22nd', 'Sat 12/12 11:20 AM'], ['Morgan Hayes', 'Yes I can switch', 'Sat 12/12 11:47 AM']]) +
+    '<div class="hr-act"><input type="text" placeholder="Override note (optional, e.g. why you’re approving anyway)"><button class="hr-btn deny solid">Deny</button><button class="hr-btn override">Approve anyway (override)</button></div>' +
+    '<div class="mk-after">Either choice updates Discord right away: BRDZ Robot posts the result in #shift-swaps and tags both drivers. An override is recorded with your name and note.</div>' +
+    '</div>';
+
+  // ---------- Card D: hard block ----------
+  var D = '<div class="hr-item rec-block">' +
+    '<div class="top"><div><div class="what">Riley Grant picks up Avery Collins’s Sun 12/20</div>' +
+    '<div class="meta">Pickup · DII5 · accepted Sat 12/12 1:26 PM ET · pay period Sun 12/20 – Sat 12/26</div></div>' +
+    '<span class="hr-pill dark">HARD BLOCK · Cannot approve</span></div>' +
+    '<div class="mk-hard"><span style="font-weight:900;font-size:18px">✕</span><div><b>Hard block:</b> Riley Grant already works Mon 12/14 – Sat 12/19. Picking up Sun 12/20 would put him at <b>7 days in a row</b> (Mon 12/14 – Sun 12/20), so this swap can’t be made in Cortex.</div></div>' +
+    sched([
+      ['Riley Grant', [['Mon 14','10h','on'],['Tue 15','10h','on'],['Wed 16','10h','on'],['Thu 17','10h','on'],['Fri 18','10h','on'],['Sat 19','10h','on'],['Sun 20','Off','block']]]
+    ], '<span><i style="background:#E5E7EB"></i>Scheduled</span><span><i style="background:#FEE2E2;box-shadow:inset 0 0 0 2px #B91C1C"></i>Picks up (7th day in a row)</span>') +
+    checks([
+      ['block', '<b>Can’t be made:</b> Riley Grant would work 7 days in a row (Mon 12/14 – Sun 12/20).', 'Hard block'],
+      ['ok', 'Riley Grant is off Sun 12/20 and Avery Collins works it']
+    ]) +
+    disc([['Avery Collins', 'Can anyone take my Sunday 12/20?', 'Sat 12/12 1:02 PM'], ['Riley Grant', 'I’ll take Sunday', 'Sat 12/12 1:26 PM']]) +
+    '<div class="hr-act"><input type="text" placeholder="Note (optional)"><span title="Can’t approve: Riley Grant would work 7 days in a row"><button class="hr-btn approve" disabled>Approve</button></span><button class="hr-btn deny solid">Deny</button></div>' +
+    '<div class="mk-after bad">Approve is off: 7 days in a row is a hard limit and can’t be overridden. Denying posts the result in #shift-swaps and tags both drivers.</div>' +
+    '</div>';
+
+  var head =
+    crumbs +
+    '<div class="hr-titlerow"><h2 class="hr-h">Shift Swaps · DII5</h2>' +
+      '<div class="hr-row"><label class="hr-who">Your name<input type="text" value="Sam Hill"></label></div></div>' +
+    '<p class="hr-lede">Matched swaps from #shift-swaps (one driver offers, another agrees), checked against the Cortex schedule. Limits: must be off the day picked up, max 40 h Sun–Sat (over = recommend deny, Sam can override), different pay periods (Sun–Sat week) = recommend deny, Sam can override, 6 of 7 days = warning, 7 days in a row = hard block. Approve or Deny wakes BRDZ Robot right away to update Cortex and post in #shift-swaps, tagging both drivers.</p>' +
+    '<div class="mk-checkbar"><button class="hr-btn mk-big" type="button"><span class="ic">↻</span>Check Discord for new swaps</button>' +
+      '<span class="mk-coolhint">Scans DII4 &amp; DII5 · 3-minute cooldown between checks</span></div>' +
+    '<div class="mk-banner neutral"><span class="ic">✓</span><span><b>Last checked 4:01 PM ET (DII4 &amp; DII5)</b> · 4 swaps ready for review</span><span class="sub">Just checked · you can check again in 2:45</span></div>' +
+    '<div class="hr-tabs"><a href="#" aria-current="true">Pending (4)</a><a href="#" aria-current="false">History</a></div>';
+
+  var refresh =
+    '<div class="ttl">Shift Swaps · Refresh button states</div>' +
+    '<div class="sub">Mockup · example data · the button always scans both DII4 &amp; DII5</div>' +
+    '<div class="mk-state"><div class="mk-stp">State 1 · Checking now</div>' +
+      '<div class="mk-checkbar"><button class="hr-btn mk-big busy" type="button" disabled><span class="mk-spin"></span>Checking DII4 &amp; DII5…</button></div>' +
+      '<div class="mk-banner busy"><span class="ic">↻</span><span>Scanning Discord #shift-swaps and Cortex schedules (usually 1–2 min)…</span></div></div>' +
+    '<div class="mk-state"><div class="mk-stp">State 2 · Checked, no new matches</div>' +
+      '<div class="mk-checkbar"><button class="hr-btn mk-big cool" type="button" disabled><span class="ic">↻</span>Check again in 2:45</button>' +
+        '<span class="mk-coolhint">Cooldown stops double-clicks from stacking scans</span></div>' +
+      '<div class="mk-banner good"><span class="ic">✓</span><span>Checked DII4 &amp; DII5 at 4:12 PM ET — no new swap matches found.</span></div></div>' +
+    '<div class="mk-state"><div class="mk-stp">State 3 · Ready again</div>' +
+      '<div class="mk-checkbar"><button class="hr-btn mk-big" type="button"><span class="ic">↻</span>Check Discord for new swaps</button>' +
+        '<span class="mk-coolhint">Scans DII4 &amp; DII5</span></div>' +
+      '<div class="mk-banner neutral"><span class="ic">✓</span><span>Last checked 4:12 PM ET (DII4 &amp; DII5) · no swaps waiting for review</span></div></div>';
+
+  var v = (location.search.match(/[?&]view=([a-z]+)/) || [])[1] || 'cards';
+  if (v === 'refresh') {
+    document.getElementById('cards-view').hidden = true;
+    document.getElementById('refresh-view').hidden = false;
+    document.getElementById('refresh-body').innerHTML = refresh;
+  } else {
+    document.getElementById('cards-body').innerHTML = head + A + B + C + D;
+  }
+})();
+</script>
+</body>
+</html>

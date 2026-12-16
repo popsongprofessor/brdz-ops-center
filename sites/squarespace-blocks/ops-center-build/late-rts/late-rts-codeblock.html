@@ -1,0 +1,1055 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): LATE RTS RISK  (Dispatch tool)
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected
+     Operations Center page, below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Late RTS Risk" tile on the Dispatch page (#/dispatch), next to the Morning Count / DVIC tiles,
+       - shows the tool at #/dispatch/late-rts.
+     Data: link-shared Google Sheet "BRDZ Late RTS Data" (gviz read of Snapshots + RequestStatus) and "BRDZ Late RTS Requests" (Form responses, gviz read). Version 2026-12-13: circle colors = route length as a % of target (10-hr 540 min, 8-hr 420 min, 10-hr nursery L1/L2/L3 405/459/497 min), continuous green (fixed 75% of target or less) > red (100%) > black (120%+) scale, N under the number on nursery routes (Clifford, Dec 13 2026). High/Watch badges follow the 10-hour clock-out limit. Version 2026-12-13b (Clifford): sweeper hotspots and all-day CX driver swaps are computed in the page (pipeline/lr-recs.js, pasted between LR-RECS markers) so they follow the driver-pace switch and the swap overlay; sweeper areas = amber dashed rings with S1, S2 badges, swaps = teal dashed lines with ⇄1 badges; the stat card is the average NON-NURSERY route length; the Refresh button is now Update and works in pre-loadout (7:30 AM to 2:00 PM station time) and on the road. Version 2026-12-11 (from final 2026-12-07b): old clock-out color scale + legend (green 90+ spare, lime at limit, yellow from 1 min over, full yellow 30 over, red 60 over, black 90 over); pre-loadout "Show recommended swaps" overlay (nursery and On-Road Experience routes never move); on-road Refresh button (writes ONE Form row type=refresh mode=live; Lucy's watcher runs the capture; refused in the page and on the box if the data is under 10 minutes old); scheduled updates every 30 minutes. No dispatch status controls. Shows driver names (Clifford, Dec 7 2026).
+     Map: Leaflet 1.9.4 + OpenStreetMap tiles.
+     ============================================================ -->
+<div id="lr-root" class="lr-root" data-lr-view="off">
+  <style>
+    body:has(#lr-root[data-lr-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#lr-root[data-lr-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#lr-root[data-lr-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#lr-root[data-lr-view="report"]) #mc-root, body:has(#lr-root[data-lr-view="report"]) #dv-root { display: none !important; }
+
+    .lr-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --hi:#B91C1C; --hi-bg:#FEE2E2; --wa:#92400E; --wa-bg:#FEF3C7; --okc:#15803D; --ok-bg:#DCFCE7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .lr-root[data-lr-view="off"] { display: none !important; }
+    .lr-root[data-lr-view="launch"] { background: transparent; }
+    .lr-root[data-lr-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .lr-root *, .lr-root *::before, .lr-root *::after { box-sizing: border-box; }
+    .lr-root h2, .lr-root h3, .lr-root p { margin: 0; }
+    .lr-root [hidden] { display: none !important; }
+
+    a.lr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    a.lr-tile:hover, a.lr-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.lr-tile .lr-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.lr-tile .lr-icon svg { width: 34px; height: 34px; }
+    a.lr-tile .lr-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.lr-tile .lr-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .lr-root .lr-launch { padding: 0 32px 28px; }
+    .lr-root .lr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .lr-root .lr-body { padding: 28px 32px; }
+    .lr-root .lr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .lr-root .lr-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .lr-root .lr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .lr-root h2.lr-h { font-size: 22px; font-weight: 800; }
+    .lr-root .lr-lede { color: var(--muted); margin: 4px 0 14px; max-width: 860px; }
+    .lr-root .lr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .lr-root .lr-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .lr-root .lr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .lr-root .lr-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .lr-root .lr-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .lr-root .lr-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .lr-root .lr-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .lr-root .lr-views button { padding: 6px 11px; } .lr-root .lr-views button:disabled { opacity: .4; cursor: default; }
+    .lr-root .lr-showing { font-size: 15px; font-weight: 700; margin: 0 0 10px; padding: 9px 12px; border-radius: 8px; background: #FEF3C7; border: 1px solid #F59E0B; color: #78350F; }
+    .lr-root .lr-showing small { display: block; font-weight: 400; margin-top: 2px; color: #92400E; }
+    .lr-root .lr-brk { margin: 8px 0 4px; font-size: 13px; } .lr-root .lr-brk div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dotted var(--line); padding: 2px 0; } .lr-root .lr-brk div.tot { font-weight: 700; border-bottom: 0; }
+    .lr-root .lr-updates { font-size: 14px; font-weight: 700; color: var(--ink); text-align: right; }
+    .lr-root .lr-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .lr-root .lr-status:empty { display: none; }
+    .lr-root .lr-status.bad { color: var(--hi); font-weight: 700; }
+    .lr-root .lr-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 12px; background: #EAF1FB; color: #1F3A5F; }
+    .lr-root .lr-note.warn { background: var(--wa-bg); color: var(--wa); }
+    .lr-root .lr-note.bad { background: var(--hi-bg); color: var(--hi); }
+    .lr-root .lr-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .lr-root .lr-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .lr-root .lr-msg.bad { border-color: var(--hi); background: var(--hi-bg); color: var(--hi); }
+
+    .lr-root .lr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .lr-root .lr-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .lr-root .lr-card .k { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+    .lr-root .lr-card .v { font-size: 26px; font-weight: 800; margin-top: 2px; }
+    .lr-root .lr-card .s { font-size: 12px; color: var(--muted); }
+    .lr-root .lr-card.hi .v { color: var(--hi); } .lr-root .lr-card.wa .v { color: var(--wa); } .lr-root .lr-card.lo .v { color: #075985; } .lr-root .lr-card.okc .v { color: var(--okc); }
+
+    .lr-root .lr-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; margin-bottom: 14px; }
+    /* Desktop: the map box and the right-hand column share one viewport-based height; the column scrolls on its own. */
+    @media (min-width: 721px) {
+      .lr-root .lr-row { height: clamp(460px, calc(100vh - 150px), 920px); flex-wrap: nowrap; }
+      .lr-root .lr-mapcard { display: flex; flex-direction: column; }
+      .lr-root .lr-side { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+    }
+    .lr-root .lr-side > .lr-panel { flex: none; }
+    .lr-root .lr-side.lr-detail-top > .lr-panel[data-lr="detail"] { order: -1; }
+    .lr-root .lr-map { overscroll-behavior: contain; }
+    .lr-root .lr-pace { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin: 0 0 12px 4px; cursor: pointer; vertical-align: middle; }
+    .lr-root .lr-pace input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .lr-root .lr-pace .sw { width: 40px; height: 22px; border-radius: 999px; background: #C8102E; position: relative; transition: background .15s; flex: none; }
+    .lr-root .lr-pace .sw::after { content: ''; position: absolute; top: 3px; left: 21px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+    .lr-root .lr-pace input:not(:checked) + .sw { background: #9CA3AF; }
+    .lr-root .lr-pace input:not(:checked) + .sw::after { left: 3px; }
+    .lr-root .lr-pace input:focus-visible + .sw { outline: 2px solid #2563EB; outline-offset: 2px; }
+    .lr-root .lr-note.ok { background: var(--ok-bg); color: var(--okc); }
+    .lr-root .lr-basis { font-size: 14px; margin: -4px 0 12px; padding: 8px 12px; border-left: 4px solid var(--red); background: #F9FAFB; color: var(--ink); }
+    .lr-root .lr-note.pace { background: #F3F4F6; color: #1F2937; }
+    .lr-root .lr-mapcard { flex: 999 1 560px; min-width: 0; position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .lr-root .lr-map { height: 560px; background: #E9EDE4; }
+    @media (min-width: 721px) { .lr-root .lr-map { flex: 1 1 auto; height: auto; min-height: 0; } }
+    .lr-root .lr-legend { flex: none; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px 12px; font-size: 12px; }
+    .lr-root .lr-legend .lr-lgtxt { margin-top: 4px; color: #1F2937; }
+    .lr-root .lr-grad { height: 14px; border-radius: 3px; margin: 7px 0 3px; background: linear-gradient(90deg, #28a745 0%, #9acd32 12.5%, #d49b1a 25%, #d9480f 37.5%, #b91c1c 50%, #5c0a0a 75%, #111111 100%); }   /* left = 75% of target or less, centre = 100% of target (red), right = 120%+ (black) */
+    .lr-root .lr-lgl { display: grid; grid-template-columns: 1fr auto 1fr; color: #3E434E; font-weight: 700; } .lr-root .lr-lgl span:nth-child(2) { text-align: center; } .lr-root .lr-lgl span:nth-child(3) { text-align: right; }
+    .lr-root .lr-side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .lr-root .lr-panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .lr-root .lr-side > .lr-panel[data-lr="recs"], .lr-root .lr-side > .lr-panel[data-lr="alerts"] { max-height: 420px; overflow-y: auto; }
+    .lr-root .lr-panel h3 { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+    .lr-root .lr-rec { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+    .lr-root .lr-rec:first-of-type { border-top: 0; }
+    .lr-root .lr-badge { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+    .lr-root .lr-muted { color: var(--muted); font-size: 13px; }
+    .lr-root .lr-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+    .lr-root .lr-chip.high { background: var(--hi-bg); color: var(--hi); } .lr-root .lr-chip.watch { background: var(--wa-bg); color: var(--wa); }
+    .lr-root .lr-chip.low { background: #E0F2FE; color: #075985; }
+    .lr-root .lr-chip.ok { background: var(--ok-bg); color: var(--okc); } .lr-root .lr-chip.done, .lr-root .lr-chip.none { background: #E8EAEE; color: #3E434E; }
+    .lr-root .lr-tablewrap { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+    .lr-root table.lr-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .lr-root table.lr-t th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #FAFAFB; }
+    .lr-root table.lr-t td { padding: 9px 12px; border-bottom: 1px solid #F0F1F3; vertical-align: top; }
+    .lr-root table.lr-t tr[data-code] { cursor: pointer; } .lr-root table.lr-t tr[data-code]:hover { background: #FAFAFB; }
+    .lr-root table.lr-t tr.sel { background: #FFF5F6 !important; }
+    .lr-root .lr-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+    .lr-root .lr-detail .big { font-size: 22px; font-weight: 800; }
+    .lr-root .lr-facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 10px 0; }
+    .lr-root .lr-fact { background: #F6F7F9; border-radius: 8px; padding: 8px 10px; } .lr-root .lr-fact .k { font-size: 11px; color: var(--muted); font-weight: 700; } .lr-root .lr-fact .v { font-weight: 800; }
+    .lr-root .lr-foot { font-size: 12px; color: var(--muted); margin-top: 12px; }
+    .lr-root .lr-pin { width: 30px; height: 30px; border-radius: 50%; color: #fff; font: 800 10px/1 Arial, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-shadow: 0 1px 1px rgba(0,0,0,.65); }
+    .lr-root.lr-pinwrap, .lr-divicon { background: transparent !important; border: none !important; padding: 0 !important; margin: 0; line-height: 0; width: 100%; height: 100%; box-shadow: none !important; overflow: visible; }
+    .lr-root .lr-pin.small { width: 18px; height: 18px; font-size: 8px; }
+    .lr-root .lr-pin .nn { display: block; font: 800 7px/1 Arial, sans-serif; margin-top: 1px; letter-spacing: .02em; }
+    .lr-root .lr-pin.done { background: #9CA3AF; }
+    .lr-root .lr-pin .ck { position: absolute; right: -5px; top: -5px; width: 12px; height: 12px; border-radius: 50%; background: #fff; color: #4B5563; border: 1px solid #9CA3AF; font: 800 8px/10px Arial, sans-serif; text-align: center; text-shadow: none; }
+    .lr-root .lr-pin.sel { outline: none; box-shadow: 0 0 0 3px #2563EB, 0 1px 3px rgba(0,0,0,.4); }
+    .lr-root .lr-zb.sw { width: auto; min-width: 30px; padding: 0 6px; border-radius: 999px; background: #D97706; font: 800 12px/20px Arial, sans-serif; }
+    .lr-root .lr-xb { min-width: 30px; height: 20px; padding: 0 6px; border-radius: 999px; background: #0E7490; color: #fff; font: 800 11px/16px Arial, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; }
+    .lr-root .lr-badge.sweep { background: #D97706; border-radius: 8px; width: auto; min-width: 30px; padding: 0 6px; }
+    .lr-root .lr-badge.swap { background: #0E7490; border-radius: 8px; width: auto; min-width: 34px; padding: 0 6px; font-size: 12px; }
+    .lr-root .lr-sec { display: flex; align-items: center; gap: 8px; }
+    .lr-root .lr-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+    .lr-root .lr-tag.sweep { background: #FEF3C7; color: #92400E; border: 1px dashed #D97706; }
+    .lr-root .lr-tag.swap { background: #CFFAFE; color: #155E75; border: 1px dashed #0E7490; }
+    .lr-root .lr-rec.swaprow { border-left: 3px solid #0E7490; padding-left: 8px; } .lr-root .lr-rec.sweeprow { border-left: 3px solid #D97706; padding-left: 8px; }
+    .lr-root .lr-lgkey { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #1F2937; font-weight: 700; }
+    .lr-root .lr-lgkey span { display: inline-flex; align-items: center; gap: 6px; }
+    .lr-root .lr-lgkey i.ring { width: 16px; height: 16px; border-radius: 50%; border: 2px dashed #D97706; background: rgba(217,119,6,.12); }
+    .lr-root .lr-lgkey i.wring { width: 16px; height: 16px; border-radius: 50%; border: 2px dotted #7C3AED; background: rgba(124,58,237,.10); }
+    .lr-root .lr-zb.wt { width: auto; min-width: 30px; padding: 0 6px; border-radius: 999px; background: #7C3AED; font: 800 12px/20px Arial, sans-serif; }
+    .lr-root .lr-badge.watch { background: #7C3AED; }
+    .lr-root .lr-tag.watch { background: #EDE9FE; color: #5B21B6; }
+    .lr-root .lr-lgkey i.line { width: 26px; height: 0; border-top: 3px dashed #0E7490; }
+    .lr-root .lr-zb { width: 24px; height: 24px; border-radius: 50%; color: #fff; font: 800 13px/20px Arial, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+    @media (max-width: 720px) { .lr-root .lr-body { padding: 18px 14px; } .lr-root .lr-launch { padding: 0 16px 20px; } .lr-root .lr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; } a.lr-tile { padding: 16px; } a.lr-tile .lr-name { font-size: 16px; } .lr-root .lr-map { height: 380px; } }
+  </style>
+
+  <div class="lr-launch" data-lr="launch" hidden>
+    <div class="lr-grid">
+      <a class="bd-tile lr-tile" data-lr="tile" href="#/dispatch/late-rts">
+        <div class="lr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></div>
+        <div><div class="lr-name">Late RTS Risk</div><div class="lr-desc">Sweeper areas, driver swaps, and who's at risk on the road</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="lr-body" data-lr="report" hidden>
+    <div class="lr-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Late RTS Risk</div>
+    <div class="lr-titlerow">
+      <h2 class="lr-h">Late RTS Risk · <span data-lr="st">DII4</span></h2>
+      <div class="lr-updates" data-lr="updates" hidden></div>
+      <button type="button" class="lr-btn sm" data-lr="refresh" hidden title="Ask Lucy for a new Cortex pull of this view (pre-loadout or on the road) for this station, e.g. after a driver swap. Not available within 10 minutes of the last pull.">Update</button>
+    </div>
+    <p class="lr-lede">Projected clock-out against the 10-hour limit. High = 60+ min over, Watch = 20–59 min over, Low risk = 20 min under to 19 min over, On track = more than 20 min to spare. Circle colors = the driver's whole day as a % of the target (600 min for a 10-hour route). Suggestions only. Dispatch decides.</p>
+    <p class="lr-basis" data-lr="basis"><b>Pre-loadout:</b> Plan = Amazon's plan; Plan + pace adds each driver's scorecard pace. <b>On the road:</b> before 2 PM based on averages and historical pace, from 2 PM based on current pace.</p>
+    <div>
+      <div class="lr-seg" data-lr="own" hidden><button type="button" data-st="DII5">DII5</button><button type="button" data-st="DII4">DII4</button></div>
+      <div class="lr-seg" data-lr="mode"><button type="button" data-mode="pre">Pre-loadout</button><button type="button" data-mode="live">On the road</button></div>
+<!-- Clifford, Dec 13 2026 (t258u): pre-loadout has two options, Plan (view 1) and Plan + pace (view 2, default). On the road has no toggle: view 3 before 2 PM, view 4 from 2 PM. -->
+      <div class="lr-seg lr-views" data-lr="previews" role="group" aria-label="Pre-loadout projection"><button type="button" data-pv="1" title="Planned day: 15 stand-up + 25 loadout + Cortex route + 15 RTS + 30 break">Plan</button><button type="button" data-pv="2" title="Planned day + the driver's full scorecard pace">Plan + pace</button></div>
+      <!-- pre-loadout overlay of the recommended pace swaps (fast drivers on long routes; nursery and On-Road Experience routes locked) -->
+      <label class="lr-pace" data-lr="swap-wrap" hidden title="Recolors the map as if the recommended driver swaps (any wave, CX routes only) were made. Nursery and On-Road Experience routes never move. Pre-loadout with driver pace only.">
+        <input type="checkbox" data-lr="swapov" role="switch"><span class="sw" aria-hidden="true"></span><span>Show recommended swaps</span></label>
+    </div>
+    <div class="lr-showing" data-lr="showing" hidden></div>
+    <div class="lr-status" data-lr="status"></div>
+    <div data-lr="notes"></div>
+    <div class="lr-msg" data-lr="msg" hidden></div>
+    <div data-lr="data" hidden>
+      <div class="lr-cards" data-lr="cards"></div>
+      <div class="lr-row">
+        <div class="lr-mapcard">
+          <div class="lr-map" data-lr="map"></div>
+          <div class="lr-legend"><b data-lr="lg-t"></b><div class="lr-grad" data-lr="lg-bar"></div><div class="lr-lgl"><span data-lr="lg-lo"></span><span data-lr="lg-mid"></span><span data-lr="lg-hi"></span></div><div class="lr-lgtxt" data-lr="lg-1"></div><div class="lr-lgtxt" data-lr="lg-2"></div><div class="lr-lgkey" data-lr="lg-key"><span><i class="ring"></i>S1, S2 = sweeper area</span><span data-lr="lg-watch"><i class="wring"></i>W1 = far-out route on its own: put a strong driver there</span><span><i class="line"></i>⇄1 = driver swap (teal line joins the two routes)</span></div><div class="lr-muted" style="margin-top:4px" data-lr="lg-n"></div></div>
+        </div>
+        <div class="lr-side">
+          <div class="lr-panel" data-lr="recs"></div>
+          <div class="lr-panel" data-lr="alerts" hidden></div>
+          <div class="lr-panel lr-detail" data-lr="detail"></div>
+        </div>
+      </div>
+      <div class="lr-tablewrap"><table class="lr-t"><thead><tr data-lr="th"></tr></thead><tbody data-lr="tb"></tbody></table></div>
+      <div class="lr-foot" data-lr="foot"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('lr-root');
+    if (!root || root.getAttribute('data-lr-ready')) return;
+    root.setAttribute('data-lr-ready', '1');
+
+    /* ---------- settings (Form entry ids filled in at install; see INSTALL.md) ---------- */
+    var SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // "BRDZ Late RTS Data": Snapshots + RequestStatus, link-shared Viewer
+    var REQ_SHEET_ID = '1Q8Yq62M2EEbccarESWzQDESq3jKbDBNkqfHDCOPvshk'; // "BRDZ Late RTS Requests": Form responses, link-shared Viewer
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    var LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+    var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET', center: [41.6, -86.3], ll: { lat: 41.7166, lng: -86.0108 } }, DII4: { tz: 'America/Chicago', zone: 'CT', center: [41.3, -87.4], ll: { lat: 41.4420, lng: -87.3324 } } };   // ll = station building (DII5 2675 Aeroplex Dr Elkhart, DII4 9751 Massachusetts Dr Crown Point), weights sweeper areas by distance
+    var AUTO_MS = 60000, FETCH_TIMEOUT_MS = 20000, STALE_MIN = 45;   // scheduled updates every 30 min (Dec 11 2026), so warn after 45
+    var REFRESH_EXPIRE_MIN = 45, REFRESH_MIN_GAP_MIN = 10;            // same as pipeline/sheet-store.js and onroad-lib.js MANUAL_MIN_GAP_MIN
+    var ONROAD_WINDOW = { DII5: [12 * 60 + 15, 22 * 60 + 30], DII4: [12 * 60 + 15, 23 * 60] };   // station-local minutes (pipeline/onroad-lib.js WINDOW)
+    var PRE_WINDOW = { DII5: [7 * 60 + 30, 14 * 60], DII4: [7 * 60 + 30, 14 * 60] };              // pre-loadout Update: 7:30 AM to 2:00 PM station time (pipeline/onroad-lib.js PRE_WINDOW)
+    var writesOn = !!FORM_URL && !!REQ_SHEET_ID && Object.keys(ENTRY).every(function (k) { return !!ENTRY[k]; });
+
+    function q(k) { return root.querySelector('[data-lr="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'own', 'mode', 'updates', 'status', 'notes', 'msg', 'data', 'cards', 'map', 'lg-t', 'lg-bar', 'lg-lo', 'lg-mid', 'lg-hi', 'lg-1', 'lg-2', 'lg-n', 'lg-watch',
+     'recs', 'alerts', 'detail', 'th', 'tb', 'foot', 'showing', 'previews', 'swapov', 'swap-wrap', 'refresh'].forEach(function (k) { el[k] = q(k); });
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function clock(t, tz) { if (t == null || t === '') return '—'; var d = new Date(typeof t === 'number' ? t : Date.parse(t)); return isNaN(d) ? '—' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d); }
+    function hm(m) { if (m == null) return '—'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; }
+    function marginTxt(m) { if (m == null) return '—'; return m >= 0 ? m + ' min to spare' : (-m) + ' min over'; }
+    // Circle color scale (Clifford, Dec 13 2026): route length as a % of that route's TARGET.
+    //   Targets (minutes of routed time): 10-hr route 540, 8-hr route 420, 10-hr nursery L1/L2/L3 405/459/497 (an 8-hr nursery, if one ever appears, is 75/85/92% of 420).
+    //   Route length = clock-out minus clock-in minus the 60-min allowance (15 pre-trip + 30 break + 15 RTS) = 540 - margin, because the 10-hour limit is clock-in + 600 min.
+    //   So 100% of the 540 target is exactly 0 min to spare, for baseline (planned routed min), driver pace, swaps and on-the-road projections alike.
+    //   Colors: fixed 75% floor (Clifford, Dec 13 2026), so one or two extra-short routes can't skew the rest of the map: 75% or less green > yellow-green > amber > orange-red > crimson at 100% > maroon > black at 120%+. Straight RGB blend between stops.
+    // Dec 13 2026 rebuild: targets are whole-day minutes (route target + 60): 10-hr 600, 8-hr 480, nursery L1/L2/L3 465/519/557 (8-hr nursery = round(420 x 75/85/92%) + 60).
+    //   Route length here = the driver's whole projected day = 600 - margin on the 10-hour limit (old snapshots without views use the same rule).
+    var NET_LIMIT_MIN = 600, TARGET_10 = 600, TARGET_8 = 480, NURSERY_10 = { 1: 465, 2: 519, 3: 557 }, NURSERY_FRAC = { 1: 0.75, 2: 0.85, 3: 0.92 };
+    var LOW_STOPS = [[0, [40, 167, 69]], [0.25, [154, 205, 50]], [0.5, [212, 155, 26]], [0.75, [217, 72, 15]], [1, [185, 28, 28]]];   // floor .. 100%: #28a745 #9acd32 #d49b1a #d9480f #b91c1c
+    var HIGH_STOPS = [[0, [185, 28, 28]], [0.5, [92, 10, 10]], [1, [17, 17, 17]]];                                                       // 100% .. 120%+: #b91c1c #5c0a0a #111111
+    function blend(stops, t) {
+      if (t <= stops[0][0]) return stops[0][1];
+      for (var i = 1; i < stops.length; i++) {
+        if (t <= stops[i][0]) { var lo = stops[i - 1], hi = stops[i], f = (t - lo[0]) / (hi[0] - lo[0]); return lo[1].map(function (c, k) { return c + (hi[1][k] - c) * f; }); }
+      }
+      return stops[stops.length - 1][1];
+    }
+    function targetMin(o) {
+      var lvl = +o.nurseryLevel || 0, h = +o.blockHrs;
+      if (lvl && NURSERY_FRAC[lvl]) return h === 8 ? Math.round(420 * NURSERY_FRAC[lvl]) + 60 : NURSERY_10[lvl];
+      return h === 8 ? TARGET_8 : TARGET_10;
+    }
+    function lenMin(o) {          // route length in minutes: planned routed min (+ pace adj / swap / live projection), same basis as the targets
+      if (!o || o.addon) return null;
+      if (o.lenMin != null) return o.lenMin;
+      if (o.limit != null && o.projOut != null) return NET_LIMIT_MIN - (o.limit - o.projOut) / 60000;
+      if (o.margin != null) return NET_LIMIT_MIN - o.margin;
+      return null;
+    }
+    function pctOf(o) { var l = lenMin(o); return l == null ? null : 100 * l / targetMin(o); }
+    var FLOOR_PCT = 75;           // fixed green floor: 75% of target or less is pure green, whatever the shortest route is
+    function floorFor(routes) { return FLOOR_PCT; }
+    function scaleRgb(p, floor) {
+      if (p >= 120) return HIGH_STOPS[2][1];
+      if (p >= 100) return blend(HIGH_STOPS, (p - 100) / 20);
+      if (p <= floor) return LOW_STOPS[0][1];
+      return blend(LOW_STOPS, (p - floor) / (100 - floor));
+    }
+    function scaleColor(p, floor) { return p == null ? '#8a8a8a' : rgbHex(scaleRgb(p, floor)); }
+    var SCALE = { floor: FLOOR_PCT, blockTxt: '' };
+    function scaleInfo(S) {
+      var rs = (S.routes || []).filter(function (o) { return !o.addon && o.margin != null; }), n8 = rs.filter(function (o) { return +o.blockHrs === 8; }).length, n10 = rs.length - n8;
+      return { floor: floorFor(S.routes), n8: n8, n10: n10, blockTxt: !rs.length ? '' : n8 === 0 ? 'Today: all 10-hr.' : n10 === 0 ? 'Today: all 8-hr.' : 'Today: ' + n10 + ' 10-hr, ' + n8 + ' 8-hr.' };
+    }
+    function pctTxt(o) { var p = pctOf(o); return p == null ? '—' : Math.round(p) + '%'; }
+    function rgbHex(c) { return '#' + c.map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); }
+    var RISK = { high: 'High', watch: 'Watch', low: 'Low risk', ok: 'On track', done: 'Done', none: '—' };
+    var CI_SRC = { 'cortex-departure': 'Cortex planned departure − 40 min', standup: 'stand-up', 'amazon-no-sheet': 'Amazon plan', 'amazon-no-match': 'Amazon plan (not on sign-out sheet)', 'amazon-bad-standup': 'Amazon plan (sheet time doesn\'t fit)', 'amazon-multi': 'Amazon plan (2+ drivers)', 'amazon-unassigned': 'Amazon plan (no driver)', unknown: 'unknown' };
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'lr-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'lr-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; }
+    function note(text, kind) { var n = mk('div', 'lr-note' + (kind ? ' ' + kind : ''), text); el.notes.appendChild(n); }
+    function dayIn(t, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = { _row: r }; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(name, id) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + (id || SHEET_ID) + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) { if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv'); return parseCsv(text); },
+              function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpackSnap(row, st, date, mode) {
+      if (!row) return null;
+      var parts = +row.parts || 1, chunks = [];
+      for (var i = 1; i <= parts; i++) chunks.push(row['json' + i] || '');
+      try { return JSON.parse(chunks.join('')); }
+      catch (e) { return { status: 'failed', reason: 'stored data unreadable', station: st, date: date, mode: mode }; }
+    }
+    function reqMs(r) { var c = Number(r.client_epoch); if (isFinite(c) && c > 1e11) return c; var t = Date.parse(r.timestamp || ''); return isFinite(t) ? t : NaN; }
+    // today's live Refresh requests for a station with their latest RequestStatus row (the page uses the last row per request_id)
+    function refreshRequests(reqRows, statRows, st, date, want) {
+      var by = {}, out = [];
+      (statRows || []).forEach(function (s) { if (s.request_id) by[s.request_id] = s; });
+      (reqRows || []).forEach(function (r) {
+        var rm = String(r.mode).toLowerCase(); if (rm !== 'pre') rm = 'live';
+        if (String(r.type).toLowerCase() !== 'refresh' || String(r.station).toUpperCase() !== st || rm !== (want || 'live')) return;
+        var ms = reqMs(r); if (!isFinite(ms) || dayIn(ms, STATIONS[st].tz) !== date) return;
+        var s = by[r.request_id], status = s ? String(s.status) : 'queued';
+        if ((status === 'queued' || status === 'running') && Date.now() - ms > REFRESH_EXPIRE_MIN * 60000) status = 'expired';
+        out.push({ id: r.request_id, requestedAtMs: ms, status: status, detail: s ? String(s.detail || '') : '', mode: rm });
+      });
+      return out.sort(function (a, b) { return a.requestedAtMs - b.requestedAtMs; });
+    }
+    function latestFromTabs(snapRows, reqRows, statRows, st) {
+      var date = dayIn(Date.now(), STATIONS[st].tz), snaps = objects(snapRows);
+      var preRow = snaps.filter(function (r) { return r.station === st && r.date === date && r.mode === 'pre'; }).pop();
+      var liveRow = snaps.filter(function (r) { return r.station === st && r.date === date && r.mode === 'live'; }).pop();
+      var requestsOk = !!(reqRows && reqRows[0] && reqRows[0].some(function (h) { return String(h).trim().toLowerCase() === 'request_id'; }));
+      var reqsLive = requestsOk ? refreshRequests(objects(reqRows), objects(statRows || []), st, date, 'live') : [];
+      var reqsPre = requestsOk ? refreshRequests(objects(reqRows), objects(statRows || []), st, date, 'pre') : [];
+      var openOf = function (a) { return a.filter(function (x) { return x.status === 'queued' || x.status === 'running'; }).pop() || null; };
+      return { ok: true, station: st, date: date, pre: unpackSnap(preRow, st, date, 'pre'), live: unpackSnap(liveRow, st, date, 'live'),
+        requestsOk: requestsOk, requests: reqsLive, refresh: openOf(reqsLive), requestsByMode: { live: reqsLive, pre: reqsPre }, refreshByMode: { live: openOf(reqsLive), pre: openOf(reqsPre) } };
+    }
+    function newId(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function submitRequest(fields) {
+      if (!writesOn) return Promise.reject(new Error('not connected'));
+      var body = new URLSearchParams();
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(function () { return confirmSeen(fields.request_id, 24000); });
+    }
+    function confirmSeen(id, maxMs) {
+      var end = Date.now() + maxMs;
+      function once() {
+        return fetchTab('Requests', REQ_SHEET_ID).then(function (rows) { return objects(rows).some(function (r) { return r.request_id === id; }); }, function () { return false; })
+          .then(function (ok) { if (ok) return true; if (Date.now() >= end) throw new Error('The request could not be confirmed in the queue'); return new Promise(function (r) { setTimeout(r, 1000); }).then(once); });
+      }
+      return new Promise(function (r) { setTimeout(r, 400); }).then(once);
+    }
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII4', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement ----------
+       Uses the Morning Count block's shared tile hook: append to #mc-root [data-mc="launch"] .mc-grid
+       (data-mc-tools="fallback"). The Morning Count block then moves companion tiles into the live
+       Dispatch grid next to its own tile, before "More tools". Without that block, our own grid is used. */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- map ---------- */
+    var map = null, layer = null, leafletState = 'idle';
+    function loadLeaflet(cb) {
+      if (window.L && window.L.map) { leafletState = 'ready'; return cb(); }
+      if (leafletState === 'loading') return; leafletState = 'loading';
+      var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = LEAFLET_CSS; document.head.appendChild(css);
+      var s = document.createElement('script'); s.src = LEAFLET_JS;
+      s.onload = function () { leafletState = 'ready'; cb(); };
+      s.onerror = function () { leafletState = 'failed'; el.map.textContent = 'The map could not load. The list below still works.'; el.map.style.padding = '20px'; };
+      document.head.appendChild(s);
+    }
+    function ensureMap() {
+      if (map || !window.L) return !!map;
+      map = L.map(el.map, { zoomControl: true, scrollWheelZoom: true, wheelPxPerZoomLevel: 90, wheelDebounceTime: 30, touchZoom: true, dragging: true, zoomSnap: 0.25 }); el.map._lrMap = map;
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+      map.setView(STATIONS[station].center, 9);
+      layer = L.layerGroup().addTo(map);
+      return true;
+    }
+    function drawMap(S, mode) {
+      if (!ensureMap()) return;
+      layer.clearLayers(); map.invalidateSize();
+      if (!S) return;
+      var pts = [];
+      (S.zones || []).forEach(function (z) {      // sweeper areas: amber dashed ring + S1 badge
+        var c = '#D97706';
+        L.circle([z.center.lat, z.center.lng], { radius: z.radiusMi * 1609, color: c, weight: 3, dashArray: '10 6', fillColor: '#F59E0B', fillOpacity: .12, interactive: false, className: 'lr-sweep-ring' }).addTo(layer);
+        L.marker([z.center.lat + z.radiusMi / 69 * .72, z.center.lng + z.radiusMi / (69 * Math.cos(z.center.lat * Math.PI / 180)) * .72], { icon: L.divIcon({ className: 'lr-divicon', html: '<div class="lr-root lr-pinwrap"><div class="lr-zb sw" data-kind="sweeper">S' + z.n + '</div></div>', iconSize: [32, 24], iconAnchor: [16, 12] }), interactive: false, zIndexOffset: 1000 }).addTo(layer);
+      });
+      (mode === 'live' ? [] : S.flags || []).forEach(function (f) {   // Dec 13 2026 PM: W flags are pre-loadout only      // watch flags: purple dotted ring around one far-out lonely route + W1 badge
+        var fr = S.routes.filter(function (o) { return o.code === f.code; })[0], fp = fr && (mode === 'live' && fr.pos ? fr.pos : fr); if (!fp || fp.lat == null) return;
+        var rad = 2.2;
+        L.circle([fp.lat, fp.lng], { radius: rad * 1609, color: '#7C3AED', weight: 3, dashArray: '2 6', fillColor: '#8B5CF6', fillOpacity: .10, interactive: false, className: 'lr-watch-ring' }).addTo(layer);
+        L.marker([fp.lat + rad / 69 * .72, fp.lng + rad / (69 * Math.cos(fp.lat * Math.PI / 180)) * .72], { icon: L.divIcon({ className: 'lr-divicon', html: '<div class="lr-root lr-pinwrap"><div class="lr-zb wt" data-kind="watch">W' + f.n + '</div></div>', iconSize: [32, 24], iconAnchor: [16, 12] }), interactive: false, zIndexOffset: 1000 }).addTo(layer);
+      });
+      var posBy = {};
+      S.routes.forEach(function (o) { var p = mode === 'live' && o.pos ? o.pos : o; if (p.lat != null) posBy[o.code] = p; });
+      (S.swapPairs || []).forEach(function (sp) {   // driver swaps: teal dashed line between the two routes + ⇄n badge at its middle
+        var a = posBy[sp.swap[0]], b = posBy[sp.swap[1]]; if (!a || !b) return;
+        L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#0E7490', weight: 2.5, opacity: .8, dashArray: '6 6', interactive: false, className: 'lr-swap-line' }).addTo(layer);
+        L.marker([(a.lat + b.lat) / 2, (a.lng + b.lng) / 2], { icon: L.divIcon({ className: 'lr-divicon', html: '<div class="lr-root lr-pinwrap"><div class="lr-xb" data-kind="swap">⇄' + sp.n + '</div></div>', iconSize: [34, 20], iconAnchor: [17, 10] }), interactive: false, zIndexOffset: 900 }).addTo(layer);
+      });
+      var drawKey = function (o) { var p = pctOf(o); return o.addon || p == null ? -2 : o.risk === 'done' ? -1 : p; };
+      var rs = S.routes.slice().sort(function (a, b) { return drawKey(a) - drawKey(b); });   // longest routes drawn last (on top)
+      rs.forEach(function (o) {
+        var p = mode === 'live' && o.pos ? o.pos : o; if (p.lat == null) return;
+        pts.push([p.lat, p.lng]);
+        var small = o.addon, sz = small ? 18 : 30, done = !o.addon && o.risk === 'done', pc = pctOf(o), c = o.addon ? '#8a8a8a' : (done ? '#9CA3AF' : scaleColor(pc, SCALE.floor));
+        var html = '<div class="lr-root lr-pinwrap"><div class="lr-pin' + (small ? ' small' : '') + (done ? ' done' : '') + (o.code === sel ? ' sel' : '') + '" data-pct="' + (pc == null ? '' : Math.round(pc * 10) / 10) + '" style="background:' + c + '"><span class="num">' + esc(String(o.code).replace(/^CX/, '')) + '</span>' + (o.nurseryLevel && !o.addon ? '<span class="nn">N</span>' : '') + (done ? '<span class="ck">\u2713</span>' : '') + '</div></div>';
+        var m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'lr-divicon', html: html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }), title: o.code + (o.driver ? ' · ' + o.driver : '') + (!o.addon && pc != null ? ' · ' + Math.round(pc) + '% of ' + targetMin(o) + ' min target' : ''), zIndexOffset: o.code === sel ? 2000 : 0, keyboard: true });
+        m.on('click', function () { select(o.code); }); m.addTo(layer);
+      });
+      if (pts.length && !map.__lrFitted) { map.fitBounds(pts, { padding: [30, 30] }); map.__lrFitted = station + mode; }
+      else if (pts.length && map.__lrFitted !== station + mode) { map.fitBounds(pts, { padding: [30, 30] }); map.__lrFitted = station + mode; }
+    }
+
+    /* On-road dots: the snapshot gives each route a position, in this order: the van's GPS spot, its last completed stop (only if that
+       stop has coordinates), otherwise the route's center. Tonight's captures had no stop coordinates, so every on-road dot is at the route center.
+       Pre-loadout dots are always at the route's center. The legend says which of these apply to the routes on screen. */
+    function dotLegend(S, mode) {
+      if (mode !== 'live') return 'Dots at each route\'s center.';
+      var n = (S.routes || []).length, placed = (S.routes || []).filter(function (o) { return o.pos && (o.pos.src === 'gps' || o.pos.src === 'last stop'); }).length;
+      if (n && placed === n) return 'Dots at the driver\'s last known position (the van\'s GPS spot or last completed stop).';
+      if (placed) return 'Dots at the driver\'s last known position (GPS or last completed stop) where available, otherwise at the route\'s center.';
+      return 'Dots at each route\'s center (no stop positions available).';
+    }
+
+    /* ---------- render ---------- */
+    /* ---------- pre-loadout "Adjust for driver pace (scorecard)" switch (draft 2026-12-07b) ----------
+       (Retired Dec 13 2026: replaced by the 4-view toggle.) On = the snapshot as built: clock-in + routed + 85 + the driver's full scorecard efficiency.
+       Off = planned route time only: the same projection minus the scorecard adjustment (projOut - effAdj).
+       Labels, margins, dot colors, counts, sweeper areas and swap ideas are recomputed from those projections with the same rules
+       as pipeline/late-rts-core.js (zones / sweeperAreas / swapRecs). Only the pre-loadout view uses the switch. */
+    var LR_TOWNS_INLINE = [["Elkhart", 41.68, -85.98],["South Bend", 41.68, -86.25],["Mishawaka", 41.66, -86.16],["Goshen", 41.58, -85.83],["Osceola", 41.66, -86.08],["Bristol", 41.72, -85.82],["Middlebury", 41.68, -85.71],["Granger", 41.75, -86.11],["Plymouth", 41.34, -86.31],["La Porte", 41.61, -86.72],["Michigan City", 41.71, -86.9],["Knox", 41.3, -86.62],["Walkerton", 41.47, -86.48],["Bremen", 41.45, -86.15],["Nappanee", 41.44, -86.0],["Wakarusa", 41.54, -85.99],["Warsaw", 41.24, -85.85],["Milford", 41.41, -85.85],["Syracuse", 41.43, -85.75],["Culver", 41.22, -86.42],["North Liberty", 41.53, -86.43],["Lakeville", 41.52, -86.27],["La Paz", 41.46, -86.31],["Union Mills", 41.49, -86.79],["Kingsbury", 41.53, -86.7],["New Carlisle", 41.7, -86.51],["Rolling Prairie", 41.67, -86.62],["Westville", 41.54, -86.9],["Argos", 41.24, -86.25],["Bourbon", 41.3, -86.12],["Rochester", 41.06, -86.22],["Winamac", 41.05, -86.6],["North Judson", 41.21, -86.78],["Hamlet", 41.38, -86.6],["Koontz Lake", 41.42, -86.48],["Leesburg", 41.33, -85.85],["North Webster", 41.33, -85.7],["Etna Green", 41.28, -86.05],["Mentone", 41.17, -86.03],["Ligonier", 41.47, -85.59],["Shipshewana", 41.67, -85.58],["LaGrange", 41.64, -85.42],["Niles", 41.83, -86.25],["Edwardsburg", 41.8, -86.08],["Cassopolis", 41.91, -86.01],["Buchanan", 41.83, -86.36],["Dowagiac", 41.98, -86.11],["Three Oaks", 41.8, -86.61],["New Buffalo", 41.79, -86.74],["Chesterton", 41.61, -87.06],["Valparaiso", 41.47, -87.06],["Crown Point", 41.42, -87.37],["Lowell", 41.29, -87.42],["Cedar Lake", 41.36, -87.44],["St. John", 41.45, -87.47],["Schererville", 41.48, -87.45],["Merrillville", 41.48, -87.33],["Hobart", 41.53, -87.26],["Dyer", 41.49, -87.52],["Munster", 41.56, -87.51],["Highland", 41.55, -87.45],["Hebron", 41.32, -87.2],["Kouts", 41.32, -87.03],["Roselawn", 41.14, -87.32],["Lake Village", 41.14, -87.44],["Schneider", 41.19, -87.45],["DeMotte", 41.2, -87.2],["Wheatfield", 41.19, -87.05],["Rensselaer", 40.94, -87.15],["Momence", 41.16, -87.66],["Grant Park", 41.24, -87.65],["Hopkins Park", 41.07, -87.62],["Sun River Terrace", 41.13, -87.59],["St. Anne", 41.02, -87.71],["Beecher", 41.34, -87.62]];
+    /* LR-RECS:BEGIN */
+var LR_RECS_CFG = {
+  // sweeper hotspots (retune v2, Dec 13 2026 PM: Clifford's DII5 + DII4 labels)
+  R_MI: 5, HELP_MI: 8, HELP_SHARE: 1, NURSERY_W: 0.5, LATE_W: 1, REMOTE_FLOOR: 0.35, REMOTE_FULL_MI: 35, MIN_SCORE: { plan: 90, pace: 40, live: 40 }, AREA_NEED_MARGIN: 30, MAX_AREAS: 5,
+  THR: { plan: 88, pace: 95, live: 95 }, HELP_PCT: { plan: 84, pace: 90, live: 90 }, SINGLE_PCT: { plan: 95, pace: 100, live: 100 }, MAX_SINGLES: 6,
+  // remote single routes: far from the station, no close neighbours, thin margin -> "watch / strong driver"
+  FLAG_MARGIN: 30, FLAG_STATION_MI: 20, ISO_MI: 8, MAX_FLAGS: 6,
+  // swaps
+  SWAP_MIN_GAIN: 8, SWAP_LATE_PENALTY: 30, SWAP_WATCH_MIN: 30, SWAP_WATCH_W: 0.5, SWAP_MAX: 15, SWAP_REMOTE_W: 1, SWAP_ISO_W: 1,
+  SWAP_KEEP_MIN: 30, SWAP_KEEP_REMOTE: 40, SWAP_KEEP_ISO: 10, SWAP_KEEP_HOT: 20, SWAP_KEEP_LONE: 60, HOT_MI: 5, HOT_MARGIN: 20, HOT_COUNT: 2, SWAP_SLACK: 2, REMOTE_FROM_MI: 10, ISO_FROM_MI: 4, ISO_TO_MI: 10,
+  // Dec 13 2026 rebuild (Clifford): a route's size = its projected WHOLE DAY (clock-in to clock-out: 15 stand-up + 25 loadout + route + 15 RTS + break)
+  // over its day target = route target + 60: 10-hr 540+60 = 600, 8-hr 420+60 = 480, 10-hr nursery L1/L2/L3 405/459/497 + 60 = 465/519/557
+  // (an 8-hr nursery, if one ever appears, = round(420 x 75/85/92%) + 60). NET_LIMIT_MIN 600: day = 600 - margin on a 10-hour limit.
+  NET_LIMIT_MIN: 600, TARGET_10: 600, TARGET_8: 480, ROUTE_TARGET_8: 420, DAY_ALLOWANCE: 60, NURSERY_10: { 1: 465, 2: 519, 3: 557 }, NURSERY_FRAC: { 1: 0.75, 2: 0.85, 3: 0.92 }
+};
+function lrRecsMiles(a, b) {
+  if (!a || !b || a.lat == null || b.lat == null) return null;
+  var R = 3958.8, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lng - a.lng) * r;
+  var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) * Math.sin(dg / 2);
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function lrRecsTarget(o) {
+  var C = LR_RECS_CFG, lvl = +o.nurseryLevel || 0, h = +o.blockHrs;
+  if (lvl && C.NURSERY_FRAC[lvl]) return h === 8 ? Math.round(C.ROUTE_TARGET_8 * C.NURSERY_FRAC[lvl]) + C.DAY_ALLOWANCE : C.NURSERY_10[lvl];
+  return h === 8 ? C.TARGET_8 : C.TARGET_10;
+}
+function lrRecsFull(o) { return +o.blockHrs === 8 ? LR_RECS_CFG.TARGET_8 : LR_RECS_CFG.TARGET_10; }
+function lrRecsLen(o) {
+  if (!o || o.addon) return null;
+  if (o.lenMin != null) return o.lenMin;
+  if (o.limit != null && o.projOut != null) return LR_RECS_CFG.NET_LIMIT_MIN - (o.limit - o.projOut) / 60000;
+  if (o.margin != null) return LR_RECS_CFG.NET_LIMIT_MIN - o.margin;
+  return null;
+}
+// remoteness 0..1 (0 within REMOTE_FROM_MI of the station, 1 at REMOTE_FULL_MI+) and isolation 0..1 (distance to the 2nd-nearest other route)
+function lrRecsPlace(list, stationLL, P) {
+  var C = LR_RECS_CFG, out = {};
+  list.forEach(function (o) {
+    var p = P(o); if (!p || p.lat == null) return;
+    var d = stationLL ? lrRecsMiles(p, stationLL) : null, nn = [];
+    list.forEach(function (x) { if (x === o) return; var q = P(x); if (q && q.lat != null) nn.push(lrRecsMiles(p, q)); });
+    nn.sort(function (a, b) { return a - b; });
+    var n2 = nn.length > 1 ? nn[1] : nn.length ? nn[0] : 99;
+    out[o.code] = { stationMi: d, remote: d == null ? 0 : Math.max(0, Math.min(1, (d - C.REMOTE_FROM_MI) / (C.REMOTE_FULL_MI - C.REMOTE_FROM_MI))),
+      n2Mi: n2, iso: Math.max(0, Math.min(1, (n2 - C.ISO_FROM_MI) / (C.ISO_TO_MI - C.ISO_FROM_MI))) };
+  });
+  return out;
+}
+function lrHotspots(routes, opt) {
+  opt = opt || {};
+  var C = LR_RECS_CFG, basis = opt.basis === 'plan' ? 'plan' : opt.basis === 'live' ? 'live' : 'pace';
+  var thr = C.THR[basis], hp = C.HELP_PCT[basis], st = opt.stationLL || null;
+  var P = opt.pos || function (o) { return o; };
+  var rs = [], act = [];
+  (routes || []).forEach(function (o) {
+    if (o.addon || o.risk === 'done') return;
+    var len = lrRecsLen(o), p = P(o); if (len == null || !p || p.lat == null) return;
+    var tgt = lrRecsTarget(o), nur = +o.nurseryLevel || 0, pct = 100 * len / tgt, full = lrRecsFull(o);
+    var ex = (Math.max(0, len - thr / 100 * tgt) + C.LATE_W * Math.max(0, len - tgt)) * (nur ? C.NURSERY_W : 1);
+    rs.push({ o: o, code: o.code, lat: p.lat, lng: p.lng, len: len, tgt: tgt, pct: pct, nur: nur, margin: full - len, ex: ex,
+      sup: ex > 0 ? 0 : Math.max(0, hp / 100 * full - len) * (nur ? C.NURSERY_W : 1) });   // spare minutes vs a full route (nursery / On-Road Experience count too, nursery at half)
+    act.push(o);
+  });
+  var place = lrRecsPlace(act, st, P);
+  var el = rs.filter(function (x) { return x.ex > 0; }), taken = {}, areas = [];
+  function within(c, list, mi) { return list.filter(function (x) { return lrRecsMiles(c, x) <= mi; }); }
+  for (var k = 0; k < C.MAX_AREAS; k++) {
+    var free = el.filter(function (x) { return !taken[x.code]; }), best = null;
+    free.forEach(function (c) {
+      var mem = within(c, free, C.R_MI); if (mem.length < 2) return;
+      var w = mem.reduce(function (s, x) { return s + x.ex; }, 0);
+      var cen = { lat: mem.reduce(function (s, x) { return s + x.lat * x.ex; }, 0) / w, lng: mem.reduce(function (s, x) { return s + x.lng * x.ex; }, 0) / w };
+      mem = within(cen, free, C.R_MI); if (mem.length < 2) return;
+      if (!mem.some(function (x) { return x.margin < C.AREA_NEED_MARGIN; })) return;   // someone in the group must be near the 10-hour limit (an all-nursery group with lots of clock time is not a rescue area)
+      var dem = mem.reduce(function (s, x) { return s + x.ex; }, 0);
+      var helpers = within(cen, rs.filter(function (x) { return x.sup > 0; }), C.HELP_MI);
+      var sup = helpers.reduce(function (s, x) { return s + x.sup; }, 0);
+      var d = st ? lrRecsMiles(cen, st) : null, f = d == null ? 1 : C.REMOTE_FLOOR + (1 - C.REMOTE_FLOOR) * Math.min(1, d / C.REMOTE_FULL_MI);
+      var score = Math.max(0, dem - C.HELP_SHARE * sup) * f;
+      if (!best || score > best.score + 1e-9) best = { cen: cen, mem: mem, dem: dem, sup: sup, helpers: helpers, d: d, f: f, score: score };
+    });
+    if (!best || best.score < (typeof C.MIN_SCORE === 'object' ? C.MIN_SCORE[basis] : C.MIN_SCORE)) break;
+    best.mem.forEach(function (x) { taken[x.code] = 1; });
+    best.mem.sort(function (a, b) { return b.pct - a.pct; });
+    var rad = Math.max.apply(null, best.mem.map(function (x) { return lrRecsMiles(best.cen, x); })) + 1.5;
+    var pcts = best.mem.map(function (x) { return x.pct; });
+    areas.push({ n: areas.length + 1, kind: 'sweeper', basis: basis, center: { lat: Math.round(best.cen.lat * 1e4) / 1e4, lng: Math.round(best.cen.lng * 1e4) / 1e4 },
+      radiusMi: Math.round(rad * 10) / 10, area: opt.name ? opt.name(best.cen) : '', routes: best.mem.map(function (x) { return x.code; }),
+      maxPct: Math.round(Math.max.apply(null, pcts)), minPct: Math.round(Math.min.apply(null, pcts)), avgPct: Math.round(pcts.reduce(function (s, v) { return s + v; }, 0) / pcts.length),
+      over100: best.mem.filter(function (x) { return x.pct >= 100; }).length, minutesAbove: Math.round(best.dem), helperMin: Math.round(best.sup),
+      helpers: best.helpers.sort(function (a, b) { return a.pct - b.pct; }).slice(0, 5).map(function (x) { return x.code; }), helperCount: best.helpers.length,
+      stationMi: best.d == null ? null : Math.round(best.d), score: Math.round(best.score), thrPct: thr });
+  }
+  // remote single routes with a thin margin: far from the station, no close neighbours -> watch / put a strong driver there
+  var flags = rs.filter(function (x) {
+    var pl = place[x.code]; return !taken[x.code] && !x.nur && pl && pl.stationMi != null && pl.stationMi >= C.FLAG_STATION_MI && pl.n2Mi >= C.ISO_MI && x.margin <= C.FLAG_MARGIN;
+  }).sort(function (a, b) { return a.margin - b.margin; }).slice(0, C.MAX_FLAGS).map(function (x, i) {
+    var pl = place[x.code];
+    return { n: i + 1, kind: 'watch', code: x.code, driver: x.o.driver || '', margin: Math.round(x.margin), pct: Math.round(x.pct), lat: x.lat, lng: x.lng,
+      stationMi: Math.round(pl.stationMi), nearMi: Math.round(pl.n2Mi * 10) / 10,
+      why: (x.margin < 0 ? Math.round(-x.margin) + ' min past' : Math.round(x.margin) + ' min before') + ' the 10-hour limit, ' + Math.round(pl.stationMi) + ' mi from the station and alone (2nd-nearest route ' + Math.round(pl.n2Mi) + ' mi away): put a strong driver here or plan a rescue.' };
+  });
+  var flagged = {}; flags.forEach(function (f) { flagged[f.code] = 1; });
+  var singles = el.filter(function (x) { return !taken[x.code] && !flagged[x.code] && x.pct >= C.SINGLE_PCT[basis]; }).sort(function (a, b) { return b.pct - a.pct; }).slice(0, C.MAX_SINGLES)
+    .map(function (x) { return { code: x.code, driver: x.o.driver || '', pct: Math.round(x.pct), nursery: x.nur }; });
+  areas.forEach(function (a) {
+    a.why = a.routes.length + ' routes at ' + a.minPct + '\u2013' + a.maxPct + '% of target (avg ' + a.avgPct + '%' + (a.over100 ? ', ' + a.over100 + ' at 100%+' : '') + '), about ' + a.minutesAbove +
+      ' min of risk above the ' + thr + '% line. ' + (a.helperCount ? a.helperCount + ' shorter route' + (a.helperCount === 1 ? '' : 's') + ' nearby (about ' + a.helperMin + ' spare min).' : 'No shorter routes nearby to help.') +
+      (a.stationMi != null ? ' ' + a.stationMi + ' mi from the station.' : '');
+  });
+  return { areas: areas, flags: flags, singles: singles, basis: basis, thrPct: thr };
+}
+/* Swaps (retune v2): margin of driver d on route x = d.margin + d.routedMin - x.routedMin. Each route carries a weight
+   w = 1 + SWAP_REMOTE_W x remoteness + SWAP_ISO_W x isolation, and a cushion keep = 30 + 40 x remoteness + 10 x isolation + 60 x remoteness x isolation (+20 if it is the spare-time helper of a nearby hot spot); the extra cushion is waived when both routes are within HOT_MI of each other.
+   cost(m) = w x (minutes over + 30 if late + 0.5 per minute inside the 30-min watch band). A pair is allowed only if neither route ends
+   below min(its old margin, its cushion) - 2, i.e. a remote / lonely route is never made thinner to help a city route; the worst margin of the pair must improve; best gain first. */
+function lrSwapPairs(routes, opt) {
+  opt = opt || {};
+  var C = LR_RECS_CFG, max = opt.max || C.SWAP_MAX, P = opt.pos || function (o) { return o; };
+  var act = (routes || []).filter(function (o) { return !o.addon && o.risk !== 'done' && P(o) && P(o).lat != null; });
+  var place = lrRecsPlace(act, opt.stationLL || null, P);
+  var pool = (routes || []).filter(function (o) {
+    return !o.addon && !/^TX/i.test(String(o.code)) && !(+o.nurseryLevel) && !o.swapLocked && o.risk !== 'done' && o.margin != null && o.routedMin != null &&
+      (!o.transporterIds || o.transporterIds.length === 1);
+  });
+  var W = {}, K = {};
+  pool.forEach(function (o) {
+    var pl = place[o.code] || { remote: 0, iso: 0 }, p = P(o);
+    var hot = act.filter(function (x) { return x !== o && x.margin != null && x.margin < C.HOT_MARGIN && lrRecsMiles(p, P(x)) <= C.HOT_MI; }).length >= C.HOT_COUNT;   // o is the local helper of a hot spot
+    W[o.code] = 1 + C.SWAP_REMOTE_W * pl.remote + C.SWAP_ISO_W * pl.iso;
+    K[o.code] = C.SWAP_KEEP_MIN + C.SWAP_KEEP_REMOTE * pl.remote + C.SWAP_KEEP_ISO * pl.iso + C.SWAP_KEEP_LONE * pl.remote * pl.iso + (hot ? C.SWAP_KEEP_HOT : 0);
+  });
+  var cost = function (m, w) { return w * (Math.max(0, -m) + (m < 0 ? C.SWAP_LATE_PENALTY : 0) + C.SWAP_WATCH_W * Math.max(0, C.SWAP_WATCH_MIN - Math.max(m, 0))); };
+  var used = {}, out = [];
+  for (var k = 0; k < max; k++) {
+    var best = null;
+    for (var i = 0; i < pool.length; i++) {
+      var a = pool[i]; if (used[a.code]) continue;
+      for (var j = i + 1; j < pool.length; j++) {
+        var b = pool[j]; if (used[b.code] || (a.blockHrs || null) !== (b.blockHrs || null)) continue;
+        var aOnB = a.margin + a.routedMin - b.routedMin, bOnA = b.margin + b.routedMin - a.routedMin;   // a's driver on route b, b's driver on route a
+        var near = lrRecsMiles(P(a), P(b)) <= C.HOT_MI, kA = near ? C.SWAP_KEEP_MIN : K[a.code], kB = near ? C.SWAP_KEEP_MIN : K[b.code];   // a swap inside one neighbourhood keeps the spare time local, so only the base cushion applies
+        if (aOnB < Math.min(b.margin, kB) - C.SWAP_SLACK || bOnA < Math.min(a.margin, kA) - C.SWAP_SLACK) continue;
+        if (Math.min(aOnB, bOnA) <= Math.min(a.margin, b.margin)) continue;   // the worse route must end better off
+        var gain = cost(a.margin, W[a.code]) + cost(b.margin, W[b.code]) - cost(bOnA, W[a.code]) - cost(aOnB, W[b.code]);
+        if (gain >= C.SWAP_MIN_GAIN && (!best || gain > best.gain)) best = { a: a, b: b, aOnB: Math.round(aOnB), bOnA: Math.round(bOnA), gain: gain };
+      }
+    }
+    if (!best) break;
+    used[best.a.code] = used[best.b.code] = 1;
+    var A = best.a, B = best.b, x = A.margin <= B.margin ? A : B, y = x === A ? B : A;   // x = the worse route before the swap
+    var lateB = (A.margin < 0 ? 1 : 0) + (B.margin < 0 ? 1 : 0), lateA = (best.aOnB < 0 ? 1 : 0) + (best.bOnA < 0 ? 1 : 0);
+    var before = {}, after = {}; before[A.code] = A.margin; before[B.code] = B.margin; after[B.code] = best.aOnB; after[A.code] = best.bOnA;
+    var oldMin = Math.min(A.margin, B.margin), newMin = Math.min(best.aOnB, best.bOnA), px = place[x.code] || {};
+    out.push({ n: out.length + 1, kind: 'swap', swap: [x.code, y.code], drivers: [x.driver || '', y.driver || ''], before: before, after: after, gain: Math.round(best.gain),
+      crossWave: !!(A.dep && B.dep && Math.abs(A.dep - B.dep) > 5 * 60000), remote: (px.remote || 0) >= 0.5 || (px.iso || 0) >= 0.5,
+      text: (x.driver || x.code) + ' \u2192 ' + y.code + ' and ' + (y.driver || y.code) + ' \u2192 ' + x.code,
+      why: 'Worst margin ' + oldMin + ' \u2192 ' + newMin + ' min before the 10-hour limit' + (lateB !== lateA ? '; late routes ' + lateB + ' \u2192 ' + lateA : '') + ' (scorecard pace)' +
+        ((px.remote || 0) >= 0.5 || (px.iso || 0) >= 0.5 ? '; puts the stronger driver on the far-out route' : '') + '.',
+      driverNotes: [] });
+  }
+  return out;
+}
+function lrApplySwaps(routes, pairs) {     // the routes as if every pair were swapped (driver, margin, projected clock-out follow the driver)
+  var by = {}, ov = {};
+  (routes || []).forEach(function (o) { by[o.code] = o; });
+  (pairs || []).forEach(function (p) {
+    var a = by[p.swap[0]], b = by[p.swap[1]]; if (!a || !b) return;
+    ov[a.code] = { driver: b.driver, margin: p.after[a.code], from: b.code }; ov[b.code] = { driver: a.driver, margin: p.after[b.code], from: a.code };
+  });
+  return ov;
+}
+/* LR-RECS:END */
+    var PRE_KEY = 'lrPrePlan';
+    var prePick = 2;   // pre-loadout: 1 = Plan, 2 = Plan + pace (default)
+    try { var pk = localStorage.getItem(PRE_KEY); if (pk === '1' || pk === '2') prePick = +pk; else if (localStorage.getItem('lrView') === '1' || localStorage.getItem('lrPrePaceAdjust') === 'off') prePick = 1; } catch (e) {}
+    var HIGH_MIN_OVER = 60, WATCH_MIN_OVER = 20, LOW_MAX_SPARE = 20;   // Clifford, Dec 13 2026 (t261u): High = 60+ over, Watch = 20-59 over, Low risk = 20 under to 19 over, On track = more than 20 min to spare
+    function riskFor(margin) { if (margin == null) return 'none'; var over = -Math.round(margin); return over >= HIGH_MIN_OVER ? 'high' : over >= WATCH_MIN_OVER && over < HIGH_MIN_OVER ? 'watch' : Math.round(margin) <= LOW_MAX_SPARE ? 'low' : 'ok'; }
+    var VIEW_NAME = { 1: 'Plan', 2: 'Plan + pace', 3: 'Before 2 PM · averages and historical pace', 4: 'After 2 PM · current pace' };
+    var VIEW_SHORT = { 1: 'Plan', 2: 'Plan + pace', 3: 'before 2 PM', 4: 'after 2 PM' };
+    var VIEW_BASIS = { 1: 'plan', 2: 'plan + scorecard', 3: 'plan + scorecard (before 2 PM)', 4: 'current pace' };
+    /* Same as late-rts-core.js expandViews: the stored views are compact (no derived fields; view 3 may be { sameAs: 2 }). */
+    function expandViews(o) {
+      if (!o || !o.views) return null;
+      var V = o.views, T = o.dayTarget || targetMin(o), R = o.routedMin, full = {};
+      [1, 2, 3, 4].forEach(function (n) { var c = V[n]; if (!c) return; if (c.sameAs) c = V[c.sameAs]; if (!c || c.day == null) return;
+        var v = {}, k; for (k in c) if (Object.prototype.hasOwnProperty.call(c, k)) v[k] = c[k];
+        v.view = n; v.target = T; v.pct = T ? Math.round(1000 * v.day / T) / 10 : null; if (v.margin == null) v.margin = Math.round(NET_LIMIT_MIN - v.day) + 0;
+        v.projOut = o.clockIn != null ? Math.round(o.clockIn + v.day * 60000) : null;
+        if (n < 4) { v.modifier = v.modifier || 0; v.routeMin = R != null ? Math.round((R + v.modifier) * 10) / 10 : null; v.breakMin = 30; }
+        v.basis = c.basis || VIEW_BASIS[n]; full[n] = v; });
+      return full;
+    }
+    function hasViews(S) { return !!(S && S.routes && S.routes.some(function (o) { return o.views; })); }
+    function autoView(S) { if (mode !== 'live') return 2; if (S && S.summary && S.summary.view) return S.summary.view; var cfg = STATIONS[station]; return S && localMin(S.pulledAt, cfg.tz) >= 14 * 60 ? 4 : 3; }
+    function viewWanted(S) { return mode === 'live' ? autoView(S) : prePick; }
+    /* The snapshot as seen in view n: every route takes that view's day, margin and clock-out (a route without view 4 falls back to view 3, as the pipeline does). */
+    var viewCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function viewSnap(S, n) {
+      var key = 'v' + n + (mode === 'live' ? 'a' : ''), cc = viewCache && viewCache.get(S);
+      if (cc && cc[key]) return cc[key];
+      var V = {}, k; for (k in S) if (Object.prototype.hasOwnProperty.call(S, k)) V[k] = S[k];
+      V.routes = S.routes.map(function (o) {
+        var c = {}, kk; for (kk in o) if (Object.prototype.hasOwnProperty.call(o, kk)) c[kk] = o[kk];
+        var X = expandViews(o); c.viewsFull = X;
+        if (!X || o.addon || o.risk === 'done') { c.shownView = o.view || null; return c; }
+        var m = X[n] ? n : n === 4 ? 3 : null; if (!m || !X[m]) { c.shownView = o.view || null; return c; }
+        var v = X[m]; c.shownView = m;
+        if (!((mode === 'pre' && prePick === 2 && o.view === 2) || (mode === 'live' && m === o.view))) {   // otherwise exactly what the pipeline stored
+        c.margin = v.margin; c.projOut = v.projOut; c.lenMin = v.day; c.dayMin = v.day; c.dayPct = v.pct;
+        if (o.blockEnd != null) c.marginBlock = Math.round((o.blockEnd - c.projOut) / 60000) + 0;
+        c.risk = riskFor(c.margin);
+        var keep = (o.reasons || []).filter(function (t) { return !/10-hour limit|-hour block|scorecard\)$/.test(t); });
+        var add = [];
+        if (c.margin < 0) add.push('Projected ' + (-c.margin) + ' min past the 10-hour limit');
+
+        if (c.marginBlock != null && c.marginBlock < 0) add.push('Projected ' + (-c.marginBlock) + ' min over its ' + o.blockHrs + '-hour block');
+        if (m === 2 || m === 3) (o.reasons || []).forEach(function (t) { if (/scorecard\)$/.test(t)) add.push(t); });
+        c.reasons = keep.concat(add);
+        c.projBasis = m === 1 ? 'plan' : m === 4 ? 'live' : 'pace';
+        }
+        if (c.margin != null) c.risk = riskFor(c.margin);   // new cutoffs, also for snapshots built with the old ones
+        return c;
+      });
+      var scored = V.routes.filter(function (o) { return !o.addon && o.margin != null; });
+      V.summary = {}; for (k in S.summary) V.summary[k] = S.summary[k];
+      V.summary.high = scored.filter(function (o) { return o.risk === 'high'; }).length;
+      V.summary.watch = scored.filter(function (o) { return o.risk === 'watch'; }).length; V.summary.low = scored.filter(function (o) { return o.risk === 'low'; }).length; V.summary.ok = scored.filter(function (o) { return o.risk === 'ok'; }).length;
+      V.viewShown = n;
+      if (viewCache) { cc = cc || {}; cc[key] = V; viewCache.set(S, cc); }
+      return V;
+    }
+    var WATCH_MARGIN_MIN = 20, HELPER_MARGIN_MIN = 60, RESCUE_OVERHEAD_MIN = 30, GROUP_MI = 8, HELP_MI = 10, SLOW_EFF_MIN = 60;
+    function lrMiles(a, b) {
+      if (!a || !b || a.lat == null || b.lat == null) return null;
+      var R = 3958.8, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lng - a.lng) * r;
+      var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) * Math.sin(dg / 2);
+      return 2 * R * Math.asin(Math.sqrt(x));
+    }
+    function lrAvg(a) { return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : null; }
+    function lrAreaName(c) {
+      var best = null; LR_TOWNS_INLINE.forEach(function (t) { var p = { lat: t[1], lng: t[2] }, d = lrMiles(c, p); if (best == null || d < best.d) best = { name: t[0], lat: t[1], lng: t[2], d: d }; });
+      if (!best) return 'Unnamed area';
+      if (best.d <= 3) return best.name;
+      var dy = c.lat - best.lat, dx = (c.lng - best.lng) * Math.cos(best.lat * Math.PI / 180);
+      var a = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+      return '~' + Math.round(best.d) + ' mi ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(a / 45) % 8] + ' of ' + best.name;
+    }
+    var swapOverlay = false;
+    function swapView(S, pairs) {     // the pre-loadout view as if the recommended all-day swaps were made (lr-recs.js lrApplySwaps)
+      var ov = lrApplySwaps(S.routes, pairs); if (!pairs || !pairs.length) return S;
+      var V = {}, k; for (k in S) if (Object.prototype.hasOwnProperty.call(S, k)) V[k] = S[k];
+      V.routes = S.routes.map(function (o) {
+        var c = {}, kk; for (kk in o) if (Object.prototype.hasOwnProperty.call(o, kk)) c[kk] = o[kk];
+        var v = ov[o.code]; if (!v) return c;
+        c.driver = v.driver; c.margin = v.margin; if (o.limit != null) c.projOut = o.limit - v.margin * 60000; c.lenMin = NET_LIMIT_MIN - v.margin;   // whole day = 600 - margin
+        c.risk = riskFor(c.margin); c.reasons = c.margin < 0 ? ['Projected ' + (-c.margin) + ' min past the 10-hour limit (after swaps)'] : [];
+        return c;
+      });
+      var scored = V.routes.filter(function (o) { return !o.addon && o.margin != null; });
+      V.summary = {}; for (k in S.summary) V.summary[k] = S.summary[k];
+      V.summary.high = scored.filter(function (o) { return o.risk === 'high'; }).length;
+      V.summary.watch = scored.filter(function (o) { return o.risk === 'watch'; }).length; V.summary.low = scored.filter(function (o) { return o.risk === 'low'; }).length; V.summary.ok = scored.filter(function (o) { return o.risk === 'ok'; }).length;
+      var lb = 0, la = 0, ob = 0, oa = 0;
+      S.routes.forEach(function (o) { if (o.addon || o.margin == null) return; var v = ov[o.code], m = v ? v.margin : o.margin; if (o.margin < 0) { lb++; ob -= o.margin; } if (m < 0) { la++; oa -= m; } });
+      V.swapTotals = { lateBefore: lb, lateAfter: la, overMinBefore: ob, overMinAfter: oa }; V.swapApplied = true;
+      return V;
+    }
+    function avgNonNursery(S) {      // Dec 13 2026: the stat card leaves nursery routes out (computed here so older snapshots show it too)
+      var rs = (S.routes || []).filter(function (o) { return !o.addon && !o.nurseryLevel && o.routedMin != null; });
+      return rs.length ? Math.round(rs.reduce(function (t, o) { return t + o.routedMin; }, 0) / rs.length) : (S.summary ? S.summary.avgRoutedMin : null);
+    }
+    var pairCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function swapPairsFor(S0) {       // all-day CX swaps from the snapshot's scorecard-pace margins (lr-recs.js lrSwapPairs)
+      if (pairCache && pairCache.has(S0)) return pairCache.get(S0);
+      var by = {}; S0.routes.forEach(function (o) { by[o.code] = o; });
+      var P = lrSwapPairs(S0.routes, { stationLL: STATIONS[station].ll });   // remote / lonely routes are protected (retune v2)
+      P.forEach(function (p) { p.driverNotes = p.swap.map(function (c) { var o = by[c]; return !o ? '' : o.hist && o.hist.eff != null ? (o.driver || c) + ': ' + (o.hist.eff >= 0 ? '+' : '') + o.hist.eff + ' min vs plan (scorecard)' : (o.driver || c) + ': no scorecard history'; }); });
+      if (pairCache) pairCache.set(S0, P);
+      return P;
+    }
+    function withRecs(S, pairs, paceOff, vn) {   // sweeper hotspots for the routes ON SCREEN (view, swaps on/off, on the road) + the swap list
+      var cfg = STATIONS[station], basis = vn === 4 ? 'live' : vn === 1 ? 'plan' : (vn ? 'pace' : (mode === 'live' ? 'live' : paceOff ? 'plan' : 'pace'));
+      var H = lrHotspots(S.routes, { basis: basis, stationLL: cfg.ll, name: lrAreaName, pos: function (o) { return mode === 'live' && o.pos ? o.pos : o; } });
+      var V = {}, k; for (k in S) if (Object.prototype.hasOwnProperty.call(S, k)) V[k] = S[k];
+      var R = {}; for (k in (S.recs || {})) R[k] = S.recs[k];
+      var swapped = {}; (pairs || []).forEach(function (q) { swapped[q.swap[0]] = q.n; swapped[q.swap[1]] = q.n; });
+      (H.flags || []).forEach(function (f) { f.swapN = mode === 'pre' && !paceOff ? swapped[f.code] || null : null; });
+      var FL = mode === 'live' ? [] : H.flags || [];   // W flags only on the pre-loadout map (singles are still filtered by the flags inside lrHotspots)
+      R.areas = H.areas; R.singles = H.singles; R.flags = FL; R.swaps = mode === 'pre' ? pairs : [];
+      V.recs = R; V.zones = H.areas; V.flags = FL; V.hot = H; V.swapPairs = mode === 'pre' && !paceOff ? pairs : [];   // teal lines only with driver pace on (planned-time colors can't show a swap)
+      return V;
+    }
+    window.__lrRecs = { hotspots: lrHotspots, swapPairs: lrSwapPairs, current: function () { return lastView; } };
+    var lastView = null;
+    window.__lrScale = { targetMin: targetMin, lenMin: lenMin, pctOf: pctOf, floorFor: floorFor, scaleColor: scaleColor, info: function () { return SCALE; } };
+    var current = null, mode = null, sel = null, busy = false;
+    function snapFor(res, m) { return res ? res[m] : null; }
+    function card(k, v, s, cls) { var c = mk('div', 'lr-card' + (cls ? ' ' + cls : '')); c.appendChild(mk('div', 'k', k)); c.appendChild(mk('div', 'v', v)); c.appendChild(mk('div', 's', s || '')); return c; }
+    function paintMode() { el.mode.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-mode') === mode ? 'true' : 'false'); }); }
+
+    function reclassify(S0) {   // older snapshots: same cutoff rule applied to their stored margins
+      var V = {}, k; for (k in S0) if (Object.prototype.hasOwnProperty.call(S0, k)) V[k] = S0[k];
+      V.routes = S0.routes.map(function (o) { var c = {}, kk; for (kk in o) if (Object.prototype.hasOwnProperty.call(o, kk)) c[kk] = o[kk]; if (!c.addon && c.risk !== 'done' && c.margin != null) c.risk = riskFor(c.margin); return c; });
+      var scored = V.routes.filter(function (o) { return !o.addon && o.margin != null && o.risk !== 'done'; });
+      V.summary = {}; for (k in S0.summary) V.summary[k] = S0.summary[k];
+      V.summary.high = scored.filter(function (o) { return o.risk === 'high'; }).length; V.summary.watch = scored.filter(function (o) { return o.risk === 'watch'; }).length; V.summary.low = scored.filter(function (o) { return o.risk === 'low'; }).length; V.summary.ok = scored.filter(function (o) { return o.risk === 'ok'; }).length;
+      return V;
+    }
+    function render() {
+      var res = current, cfg = STATIONS[station];
+      clear(el.notes); el.msg.hidden = true; el.data.hidden = true; paintMode();
+      if (!res) return;
+      var S0 = snapFor(res, mode);
+      var ok0 = S0 && S0.status !== 'failed' && S0.routes, newer = ok0 && hasViews(S0);
+      var vn = newer ? viewWanted(S0) : null;
+      if (newer && mode === 'pre' && vn > 2) vn = 2;               // views 3 and 4 are on-the-road views
+      var paceOff = vn === 1;
+      var S = newer ? viewSnap(S0, vn) : (ok0 ? reclassify(S0) : S0);
+      var pairs = (mode === 'pre' && ok0) ? swapPairsFor(S0) : [];
+      var canSwap = mode === 'pre' && (!newer || vn === 2) && pairs.length > 0;   // swap overlay: pre-loadout view 2 only
+      el['swap-wrap'].hidden = !canSwap; el.swapov.checked = swapOverlay;
+      if (canSwap && swapOverlay) S = swapView(S, pairs);
+      if (S && S.status !== 'failed' && S.routes) S = withRecs(S, pairs, paceOff, vn);
+      el.previews.hidden = mode !== 'pre';
+      el.previews.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', +b.getAttribute('data-pv') === prePick ? 'true' : 'false'); });
+      el.showing.hidden = !(mode === 'live' && S && S.status !== 'failed' && S.routes);
+      if (!el.showing.hidden) {
+        var av = newer ? autoView(S0) : (localMin(S.pulledAt, cfg.tz) >= 14 * 60 ? 4 : 3);
+        var fb = av === 4 ? S.routes.filter(function (o) { return !o.addon && o.risk !== 'done' && o.viewsFull && o.viewsFull[4] && /no current pace/.test(o.viewsFull[4].basis || ''); }).length : 0;
+        el.showing.innerHTML = '';
+        el.showing.appendChild(document.createTextNode(av === 4 ? 'After 2 PM: based on current pace' : 'Before 2 PM: based on averages and historical pace'));
+        el.showing.appendChild(mk('small', '', 'On-the-road data pulled ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone + (fb ? ' · ' + fb + ' route' + (fb === 1 ? '' : 's') + ' without enough completed stops yet still use historical pace' : '')));
+      }
+      el.updates.hidden = mode !== 'live';
+      el.updates.textContent = 'Updates every 30 minutes' + (S && S.pulledAt ? ' · last updated ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone : '');
+      el.refresh.hidden = !writesOn;
+      refreshNote();
+      if (!S) {
+        if (mode === 'pre') showMsg('No pre-loadout map yet today.', 'It is built from Cortex from 8:35 AM ' + cfg.zone + ' and is normally ready by 8:45.');
+        else showMsg('No on-the-road data yet today.', 'On-road updates start once routes are delivering and then every 30 minutes until 10:30 PM ET (DII5) or 11:00 PM CT (DII4). Dispatch can press Update for an extra pull.');
+        return;
+      }
+      if (S.status === 'failed') { showMsg('The ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone + ' pull from Cortex failed.', (S.reason ? S.reason + '. ' : '') + 'The next scheduled update will try again, or press Update.', true); return; }
+      if (S.sources && S.sources.standupNote) note(S.sources.standupNote, 'warn');
+      ((S.sources && S.sources.routeNotes) || []).forEach(function (t) { note(t, /^Swapped/.test(t) ? 'pace' : 'warn'); });   // wrong-route swaps from Cortex stop data
+      ((S.sources && S.sources.sheetNotes) || []).forEach(function (t) {
+        if (/^clock-in matched/i.test(t)) return;   // internal match count, not useful on the page (older rows still carry it)
+        note(t.replace(/unmatched drivers use Amazon.s plan\.?$/, 'unmatched drivers use Amazon\'s plan, with clock-in set to 15 minutes before departure.'), 'warn');
+      });
+      if (S.lastFailure) note('The latest pull at ' + clock(S.lastFailure.at, cfg.tz) + ' ' + cfg.zone + ' failed (' + S.lastFailure.reason + '). Showing the ' + clock(S.pulledAt, cfg.tz) + ' data.', 'bad');
+      var age = (Date.now() - S.pulledAt) / 60000;
+      if (mode === 'live' && age > STALE_MIN) note('This on-road data is ' + Math.round(age) + ' minutes old.', 'warn');
+      if (S.missingDetails && S.missingDetails.length) note('Stop details missing for ' + S.missingDetails.join(', ') + '. Those routes use the pre-loadout projection.', 'warn');
+      el.data.hidden = false;
+      var sm = S.summary;
+      clear(el.cards);
+      el.cards.appendChild(card('CX routes', sm.cxRoutes, sm.addons ? '+' + sm.addons + ' AmFlex (not scored) · TX left out' : 'TX left out'));
+      if (mode === 'live') el.cards.appendChild(card('Pace vs plan', sm.avgPace == null ? '—' : (sm.avgPace > 1 ? Math.round((sm.avgPace - 1) * 100) + '% slower' : sm.avgPace < 1 ? Math.round((1 - sm.avgPace) * 100) + '% faster' : 'On plan'), sm.paceRoutes + ' routes with enough stops'));
+      else el.cards.appendChild(card('Avg non-nursery route length', hm(avgNonNursery(S)), 'Amazon routed minutes'));
+      el.cards.appendChild(card('High risk', sm.high, 'Projected 60+ min past 10 hours', 'hi'));
+      el.cards.appendChild(card('Watch', sm.watch, 'Projected 20–59 min past 10 hours', 'wa'));
+      el.cards.appendChild(card('Low risk', sm.low, '20 min under to 19 min over 10 hours', 'lo'));
+      el.cards.appendChild(card('On track', sm.ok, 'More than 20 min to spare', 'okc'));
+      SCALE = scaleInfo(S);
+      var basis = vn === 4 ? 'today\'s current pace' : vn === 1 ? 'Plan' : vn ? ((canSwap && swapOverlay) ? 'plan + scorecard + recommended swaps' : (vn === 3 ? 'averages and historical pace' : 'Plan + pace')) : mode === 'live' ? 'projected from today\'s pace' : 'planned route time + driver pace';
+      var lgw = el['lg-watch']; if (lgw) lgw.hidden = mode === 'live';
+      el['lg-t'].textContent = (mode === 'live' ? 'On the road' : 'Pre-loadout') + ' · Whole day vs. target (' + basis + ')';
+      el['lg-lo'].textContent = '\u2264' + SCALE.floor + '%'; el['lg-mid'].textContent = '100%'; el['lg-hi'].textContent = '120%+';
+      el['lg-1'].textContent = 'Green = ' + SCALE.floor + '% of target or less, red = 100% of target, black = 120% or more.';
+      el['lg-2'].textContent = 'Targets (whole day): 10-hr = 600 min, 8-hr = 480 min; 10-hr nursery L1/L2/L3 = 465/519/557 min. Numbers = CX route at its center. N = 10-hr nursery route.' + (SCALE.blockTxt ? ' ' + SCALE.blockTxt : '');
+      el['lg-n'].textContent = dotLegend(S, mode) + ' Day = clock-in (departure − 40) to projected clock-out: 15 stand-up + 25 loadout + Cortex route + 15 RTS + 30 break. Gray = done or AmFlex. Amber dashed rings (S1, S2) = sweeper areas; teal dashed lines (⇄1, ⇄2) = suggested driver swaps. High = projected 60+ min past the 10-hour limit; Watch = 20–59 min past it; Low risk = from 20 min under to 19 min over; On track = more than 20 min to spare.';
+      el['lg-bar'].setAttribute('data-floor', SCALE.floor);
+      lastView = S;
+      renderRecs(S, paceOff); renderAlerts(S); renderTable(S); renderDetail(S);
+      placeDetail(false);
+      loadLeaflet(function () { drawMap(S, mode); if (map) setTimeout(function () { map.invalidateSize(); }, 60); });
+      el.foot.textContent = station + ' · ' + S.date + ' · pulled from Cortex ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone + ' · clock-in: ' + (S.sources.clockIn.cortexDeparture != null ? 'Cortex planned departure − ' + (S.sources.clockIn.beforeDepartureMin || 40) + ' min (' + S.sources.clockIn.cortexDeparture + ' routes)' : S.sources.clockIn.standup + ' from stand-up times, ' +
+        (S.sources.clockIn.amazonNoSheet + S.sources.clockIn.amazonNoMatch + (S.sources.clockIn.amazonBadStandup || 0)) + ' from Amazon\'s plan') + ' · driver history: ' + S.sources.history + ' (' + S.sources.historyMatched + ' matched).';
+    }
+    function recRow(n, color, title, sub) { var r = mk('div', 'lr-rec'), b = mk('div', 'lr-badge', n); b.style.background = color; r.appendChild(b); var t = mk('div'); t.appendChild(mk('div', '', title)); t.lastChild.style.fontWeight = '700'; if (sub) t.appendChild(mk('div', 'lr-muted', sub)); r.appendChild(t); return r; }
+    function secHead(p, title, tag, cls, top) { var h = mk('h3', 'lr-sec'); h.appendChild(mk('span', 'lr-tag ' + cls, tag)); h.appendChild(mk('span', '', title)); if (top) h.style.marginTop = '14px'; p.appendChild(h); return h; }
+    function kindRow(cls, badge, title, sub, codes) {
+      var r = recRow(badge, '', title, sub); r.classList.add(cls === 'sweep' ? 'sweeprow' : cls === 'watch' ? 'watchrow' : 'swaprow'); r.firstChild.className = 'lr-badge ' + cls; r.firstChild.style.background = '';
+      r.setAttribute('data-kind', cls === 'sweep' ? 'sweeper' : cls === 'watch' ? 'watch' : 'swap'); r.style.cursor = 'pointer'; r.addEventListener('click', function () { select(codes[0]); }); return r;
+    }
+    function renderRecs(S, paceOff) {
+      var p = el.recs; clear(p);
+      var vs = S.viewShown, areas = S.recs.areas || [], basisTxt = vs === 4 ? 'today\'s projected days (current pace)' : vs === 1 ? 'the planned day (Plan)' : vs ? (S.swapApplied ? 'plan + scorecard, after the suggested swaps' : (vs === 3 ? 'averages and historical pace' : 'plan + scorecard')) : mode === 'live' ? 'today\'s projected route lengths' : 'driver pace (scorecard)';
+      secHead(p, 'Sweeper areas', 'SWEEPER', 'sweep');
+      p.appendChild(mk('div', 'lr-muted', 'Based on ' + basisTxt + ': 2+ routes close together above ' + (S.hot ? S.hot.thrPct : 88) + '% of target, weighted by distance from the station and by shorter routes nearby. Follows the projection on screen.'));
+      if (!areas.length) p.appendChild(mk('div', 'lr-muted', 'No group of long routes stands out right now.'));
+      areas.forEach(function (r) { p.appendChild(kindRow('sweep', 'S' + r.n, r.area, r.routes.join(', ') + '. ' + r.why, r.routes)); });
+      var singles = S.recs.singles || [];
+      if (singles.length) { var sd = mk('div', 'lr-muted', 'Single long routes to watch (not a sweeper area' + (mode === 'pre' ? '; a swap may fit better' : '') + '): ' + singles.map(function (x) { return x.code + ' ' + x.pct + '%' + (x.nursery ? ' (nursery, stays put)' : ''); }).join(', ') + '.'); sd.style.marginTop = '6px'; p.appendChild(sd); }
+      if (areas.length) p.appendChild(mk('div', 'lr-muted', 'Dispatch decides how many sweepers to send.'));
+      var flags = mode === 'live' ? [] : S.recs.flags || [];
+      if (flags.length) {
+        secHead(p, 'Watch: far-out routes on their own', 'WATCH', 'watch', true);
+        p.appendChild(mk('div', 'lr-muted', 'Thin margin, far from the station and no other route close by, so nobody nearby can help. Put one of your strongest drivers here or plan a rescue.'));
+        flags.forEach(function (f) { p.appendChild(kindRow('watch', 'W' + f.n, f.code, f.why + (f.swapN ? ' Swap ⇄' + f.swapN + ' puts a faster driver here.' : ''), [f.code])); });
+      }
+      if (mode === 'pre') {
+        secHead(p, 'Driver swaps to consider', 'SWAP', 'swap', true);
+        var sp = S.recs.swaps || [];
+        if (paceOff) p.appendChild(mk('div', 'lr-note pace', 'Swaps use driver pace (scorecard). On Plan every driver takes the same time, so a swap can’t change a route’s length; the list below is what driver pace suggests. Pick Plan + pace to see the swaps on the map.'));
+        if (S.swapApplied && S.swapTotals) { var T = S.swapTotals; p.appendChild(mk('div', 'lr-muted', 'With these swaps: late routes ' + T.lateBefore + ' → ' + T.lateAfter + ', minutes over the limit ' + T.overMinBefore + ' → ' + T.overMinAfter + ' (scorecard projection).')); }
+        if (!sp.length) p.appendChild(mk('div', 'lr-muted', 'No CX swap clearly helps today.'));
+        sp.forEach(function (r) { p.appendChild(kindRow('swap', '⇄' + r.n, r.text, r.swap[0] + ' ↔ ' + r.swap[1] + (r.crossWave ? ' (different waves)' : '') + '. ' + r.why + (r.driverNotes && r.driverNotes.length ? ' ' + r.driverNotes.join(' · ') : ''), r.swap)); });
+        p.appendChild(mk('div', 'lr-muted', 'Any CX route can swap with any other CX route, any wave (same block length). TX, AmFlex, nursery and On-Road Experience routes stay put. Make any change in Cortex yourself, then press Update.')); p.lastChild.style.marginTop = '8px';
+      } else {
+        p.appendChild(mk('h3', '', 'Rescue ideas' + (S.recs.rescues.length > 10 ? ' (worst 10 of ' + S.recs.rescues.length + ')' : '')));
+        var rr = S.recs.rescues || [];
+        if (!rr.length) p.appendChild(mk('div', 'lr-muted', 'No route is projected past 10 hours right now.'));
+        rr.slice(0, 10).forEach(function (r, i) { p.appendChild(recRow(i + 1, r.helper ? '#D97706' : '#C8102E', r.route + ' (' + (r.driver || 'no driver') + '), ' + r.shortMin + ' min over · ' + r.area, r.text)); });
+      }
+    }
+    function renderAlerts(S) {
+      var p = el.alerts; clear(p);
+      if (mode !== 'live') { p.hidden = true; return; }
+      p.hidden = false; p.appendChild(mk('h3', '', 'Problems coming up'));
+      if (!S.alerts.length) p.appendChild(mk('div', 'lr-muted', 'Nothing flagged.'));
+      S.alerts.forEach(function (a) { var r = mk('div', 'lr-rec'), c = mk('span', 'lr-chip ' + a.risk, RISK[a.risk]); r.appendChild(c); var t = mk('div'); t.appendChild(mk('b', '', a.route + ' · ' + (a.driver || '—'))); t.appendChild(mk('div', 'lr-muted', a.reasons.join(' · '))); r.appendChild(t); r.style.cursor = 'pointer'; r.addEventListener('click', function () { select(a.route); }); p.appendChild(r); });
+    }
+    function renderTable(S) {
+      var cfg = STATIONS[station], live = mode === 'live';
+      var cols = live ? ['Route', 'Driver', 'Risk', 'Stops', 'Pace', 'Proj. clock-out', '10-hr limit', 'Margin', 'Day % of target'] : ['Route', 'Driver', 'Risk', 'Routed', 'Clock-in', 'Proj. clock-out', 'Margin', 'Day % of target', 'Scorecard'];
+      clear(el.th); cols.forEach(function (c) { el.th.appendChild(mk('th', '', c)); });
+      clear(el.tb);
+      var order = { high: 0, watch: 1, low: 2, ok: 3, done: 4, none: 5 };
+      S.routes.filter(function (o) { return !o.addon; }).sort(function (a, b) { return order[a.risk] - order[b.risk] || (a.margin == null ? 1e9 : a.margin) - (b.margin == null ? 1e9 : b.margin); }).forEach(function (o) {
+        var tr = mk('tr' + ''); tr.setAttribute('data-code', o.code); if (o.code === sel) tr.className = 'sel';
+        var td0 = mk('td'), dot = mk('span', 'lr-dot'); dot.style.background = o.risk === 'done' ? '#9CA3AF' : scaleColor(pctOf(o), SCALE.floor); td0.appendChild(dot); td0.appendChild(mk('b', '', o.code + (o.nurseryLevel ? ' N' : ''))); tr.appendChild(td0);
+        tr.appendChild(mk('td', '', o.driver || '(unassigned)'));
+        var tdr = mk('td'); tdr.appendChild(mk('span', 'lr-chip ' + o.risk, RISK[o.risk])); tr.appendChild(tdr);
+        if (live) {
+          tr.appendChild(mk('td', '', o.live ? o.live.done + ' / ' + o.live.total : '—'));
+          tr.appendChild(mk('td', '', o.live && o.live.ratio != null ? (o.live.todayRatio == null ? 'history ×' + o.live.ratio.toFixed(2) : '×' + o.live.todayRatio.toFixed(2)) : '—'));
+          tr.appendChild(mk('td', '', clock(o.projOut, cfg.tz))); tr.appendChild(mk('td', '', clock(o.limit, cfg.tz)));
+        } else {
+          tr.appendChild(mk('td', '', hm(o.routedMin) + (o.blockHrs ? ' · ' + o.blockHrs + 'h' : '')));
+          tr.appendChild(mk('td', '', clock(o.clockIn, cfg.tz) + (o.clockInSrc !== 'standup' && o.clockInSrc !== 'cortex-departure' ? ' *' : '')));
+          tr.appendChild(mk('td', '', clock(o.projOut, cfg.tz)));
+        }
+        tr.appendChild(mk('td', '', marginTxt(o.margin)));
+        tr.appendChild(mk('td', '', pctTxt(o) + (pctOf(o) != null ? ' of ' + targetMin(o) : '')));
+        if (!live) tr.appendChild(mk('td', '', o.hist ? (o.hist.status || '') + (o.hist.eff != null ? ' ' + (o.hist.eff >= 0 ? '+' : '') + o.hist.eff : '') : 'no history'));
+        el.tb.appendChild(tr);
+      });
+    }
+    function renderDetail(S) {
+      var p = el.detail, cfg = STATIONS[station]; clear(p);
+      var o = S && S.routes.find(function (x) { return x.code === sel; });
+      if (!o) { p.appendChild(mk('div', 'lr-muted', 'Click a route on the map or in the list to see its details.')); return; }
+      var head = mk('div'); head.appendChild(mk('div', 'big', o.code)); head.appendChild(mk('div', 'lr-muted', (o.driver || '(unassigned)') + ' · ' + (o.addon ? 'AmFlex add-on' : (o.nurseryLevel ? 'nursery L' + o.nurseryLevel + ' · ' : '') + (o.blockHrs ? o.blockHrs + '-hour block' : 'block unknown')))); p.appendChild(head);
+      if (!o.addon) head.appendChild(mk('span', 'lr-chip ' + o.risk, RISK[o.risk] || o.risk));
+      var f = mk('div', 'lr-facts');
+      function fact(k, v) { var d = mk('div', 'lr-fact'); d.appendChild(mk('div', 'k', k)); d.appendChild(mk('div', 'v', v)); f.appendChild(d); }
+      fact('Clock-in', clock(o.clockIn, cfg.tz) + ' (' + (CI_SRC[o.clockInSrc] || o.clockInSrc) + (o.clockInMatch && o.clockInMatch !== 'name' ? ', matched by ' + o.clockInMatch : '') + (o.sheetStandup ? '; sheet says ' + o.sheetStandup : '') + ')');
+      fact('10-hour limit', clock(o.limit, cfg.tz));
+      fact('Projected clock-out', clock(o.projOut, cfg.tz));
+      fact('Margin vs 10-hour limit', marginTxt(o.margin));
+      fact('Cortex route', hm(o.routedMin) + (o.routedMin != null ? ' (' + o.routedMin + ' min)' : ''));
+      if (!o.addon && pctOf(o) != null) { fact('Target', targetMin(o) + ' min' + (o.nurseryLevel ? ' (nursery L' + o.nurseryLevel + ')' : '')); fact('Day vs target', (Math.round(lenMin(o) * 10) / 10) + ' min = ' + (Math.round(pctOf(o) * 10) / 10) + '% of ' + targetMin(o)); }
+      fact('Scorecard', o.hist ? (o.hist.status || '—') + ', ' + (o.hist.eff == null ? '—' : (o.hist.eff >= 0 ? '+' : '') + o.hist.eff + ' min vs plan+60') + ' (' + o.hist.routeDays + ' days)' : 'no history');
+      if (o.live) { fact('Stops', o.live.done + ' / ' + o.live.total); fact('Minutes behind plan', o.live.behindMin == null ? '—' : (o.live.behindMin >= 0 ? o.live.behindMin + ' min behind' : (-o.live.behindMin) + ' min ahead') + ' (latest stop vs the planned time of stop #' + o.live.done + ')'); fact('Last stop', clock(o.live.lastAt, cfg.tz)); }
+      if (o.swappedFromName) fact('Driver corrected', 'Cortex had ' + o.swappedFromName + ' here; the stop data shows ' + (o.driver || 'another driver') + ' delivering it');
+      if (o.live && o.live.rescue) fact('Rescue', o.live.rescue.separable ? o.live.rescue.stops + ' stops rescued' + (o.live.rescue.by && o.live.rescue.by.length ? ' by ' + o.live.rescue.by.join(', ') : '') + ' (' + o.live.rescue.done + ' done), left out of this route' : 'Another driver is on this route; this pull has no per-stop driver, so rescued stops still count');
+      p.appendChild(f);
+      var X = o.viewsFull || expandViews(o), vn = o.shownView || o.view, v = X && vn && X[vn];
+      if (v && !o.addon) {
+        if (vn === 4 && /no current pace/.test(v.basis || '')) p.appendChild(mk('div', 'lr-note pace', 'Not enough completed stops for a current pace yet: this route uses historical pace (same as before 2 PM).'));
+        var bk = mk('div', 'lr-brk'); bk.appendChild(mk('div', 'lr-muted', VIEW_NAME[vn] + ' breakdown'));
+        var row = function (k, val, tot) { var d = mk('div', tot ? 'tot' : ''); d.appendChild(mk('span', '', k)); d.appendChild(mk('span', '', val)); bk.appendChild(d); };
+        var r1 = function (x) { return (Math.round(x * 10) / 10) + ' min'; };
+        row('Stand-up', '15 min'); row('Loadout', '25 min');
+        if (vn < 4) { row('Cortex route (departure → planned RTS)', r1(o.routedMin)); row('RTS', '15 min'); row('Break', '30 min'); if (v.modifier) row('Scorecard modifier', (v.modifier >= 0 ? '+' : '') + r1(v.modifier)); }
+        else { row('Route to projected return' + (v.ratio != null ? ' (pace ×' + v.ratio.toFixed(2) + ' on ' + v.plannedLeftMin + ' planned min left; drive back ' + v.stemMin + ' min, not scaled)' : ''), r1(v.routeMin)); row('RTS', '15 min'); row('Break left (prorated)', r1(v.breakMin)); if (v.projLast) row('Projected last stop', clock(v.projLast, cfg.tz)); }
+        row('Day', r1(v.day) + ' = ' + v.pct + '% of ' + v.target, true);
+        row('Projected clock-out', clock(v.projOut, cfg.tz) + ' · ' + marginTxt(v.margin), true);
+        p.appendChild(bk);
+        var oth = [1, 2, 3, 4].filter(function (n) { return X[n] && n !== vn; }).map(function (n) { return VIEW_SHORT[n] + ': ' + X[n].pct + '% (' + marginTxt(X[n].margin) + ')'; });
+        if (oth.length) p.appendChild(mk('div', 'lr-muted', 'Other projections: ' + oth.join(' · ')));
+      }
+      if (o.reasons.length) p.appendChild(mk('div', '', o.reasons.join(' · ')));
+    }
+    function select(code) { sel = code; render(); placeDetail(true); }
+    /* Selected route: its detail goes to the top of the right-hand column (which scrolls on its own on desktop). */
+    function placeDetail(scroll) {
+      var side = el.detail.parentNode;
+      side.classList.toggle('lr-detail-top', !!sel);
+      if (sel && side.firstElementChild !== el.detail) side.insertBefore(el.detail, side.firstElementChild);
+      if (!sel && side.lastElementChild !== el.detail) side.appendChild(el.detail);
+      if (!scroll || !sel) return;
+      if (side.scrollHeight > side.clientHeight + 1 && getComputedStyle(side).overflowY === 'auto') side.scrollTop = 0;
+      else { var r = el.detail.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight * 0.6) el.detail.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    }
+    el.swapov.addEventListener('change', function () { swapOverlay = el.swapov.checked; render(); });
+    el.previews.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-pv]'); if (!b) return;
+      prePick = +b.getAttribute('data-pv');
+      try { localStorage.setItem(PRE_KEY, String(prePick)); } catch (e2) {}
+      render();
+    });
+    el.tb.addEventListener('click', function (e) { var tr = e.target.closest('tr[data-code]'); if (tr) select(tr.getAttribute('data-code')); });
+    el.mode.addEventListener('click', function (e) { var b = e.target.closest('button[data-mode]'); if (!b) return; mode = b.getAttribute('data-mode'); userPickedMode = true; render(); });
+    /* ---------- Update button (was "Refresh", Dec 11 2026; renamed and opened to pre-loadout Dec 13 2026, Clifford) ----------
+       Click -> one Form row (type refresh, mode = the view on screen: pre or live) -> Lucy's watcher routine (every 5 min,
+       pipeline/onroad-request-check.sh) runs a pre-loadout or on-the-road capture for that station -> new Snapshots row.
+       Morning use: dispatch makes a swap in Cortex during pre-loadout, presses Update, and sees the new assignments.
+       The page shows "Update requested at ..." until that view's snapshot is newer than the request, then "New snapshot: captured ...".
+       Refused here (and again on the box) when that view's data is less than 10 minutes old, outside its hours
+       (pre-loadout 7:30 AM to 2:00 PM, on the road 12:15 PM to 10:30 PM ET / 11:00 PM CT, station time), or while a request is open. */
+    var myAsk = null;   // { id, station, mode, at, pulledBefore }
+    function localMin(t, tz) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t)); var h = 0, mi = 0; p.forEach(function (x) { if (x.type === 'hour') h = +x.value; if (x.type === 'minute') mi = +x.value; }); return h * 60 + mi; }
+    function minTxt(m) { var h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); }
+    function updateWindow(st, m) { var w = m === 'pre' ? PRE_WINDOW[st] : ONROAD_WINDOW[st]; return { from: w[0], to: w[1], txt: minTxt(w[0]) + ' to ' + minTxt(w[1]) + ' ' + STATIONS[st].zone }; }
+    function refreshNote() {
+      if (!current) return;
+      var cfg = STATIONS[station], Sm = current[mode], pulled = Sm && Sm.pulledAt ? +new Date(Sm.pulledAt) : 0;
+      var reqs = (current.requestsByMode && current.requestsByMode[mode]) || (mode === 'live' ? current.requests || [] : []);
+      var mine = myAsk && myAsk.station === station && myAsk.mode === mode ? reqs.filter(function (x) { return x.id === myAsk.id; })[0] : null;
+      if (myAsk && myAsk.station === station && myAsk.mode === mode && pulled > myAsk.pulledBefore && pulled >= myAsk.at - 60000) { note('New snapshot: captured ' + clock(pulled, cfg.tz) + ' ' + cfg.zone + '.', 'ok'); return; }
+      if (mine && (mine.status === 'rejected' || mine.status === 'failed' || mine.status === 'expired')) { note('Update ' + mine.status + (mine.detail ? ': ' + mine.detail : '') + '.', 'warn'); return; }
+      var open = current.refreshByMode ? current.refreshByMode[mode] : (mode === 'live' ? current.refresh : null);
+      if (open) note('Update requested at ' + clock(open.requestedAtMs, cfg.tz) + ' ' + cfg.zone + (open.status === 'running' ? ', pulling Cortex now' : '') + '. The new ' + (mode === 'pre' ? 'pre-loadout' : 'on-the-road') + ' snapshot time shows here when it is ready (usually 5 to 15 minutes).');
+    }
+    el.refresh.addEventListener('click', function () {
+      if (!current || !writesOn) return;
+      var m = mode === 'pre' ? 'pre' : 'live', cfg = STATIONS[station], Sm = current[m], pulled = Sm && Sm.pulledAt ? +new Date(Sm.pulledAt) : 0, now = Date.now(), lm = localMin(now, cfg.tz), w = updateWindow(station, m);
+      if (lm < w.from || lm > w.to) { setStatus((m === 'pre' ? 'Pre-loadout' : 'On-the-road') + ' Update works from ' + w.txt + '.' + (m === 'pre' && lm > w.to ? ' Switch to On the road for a new pull.' : ''), true); return; }
+      if (pulled && now - pulled < REFRESH_MIN_GAP_MIN * 60000) { setStatus('Updated ' + Math.max(0, Math.round((now - pulled) / 60000)) + ' min ago (' + clock(pulled, cfg.tz) + ' ' + cfg.zone + '). Update is available from ' + clock(pulled + REFRESH_MIN_GAP_MIN * 60000, cfg.tz) + ' ' + cfg.zone + '.', true); return; }
+      var open = current.refreshByMode ? current.refreshByMode[m] : null;
+      if (open) { setStatus('Update already requested at ' + clock(open.requestedAtMs, cfg.tz) + ' ' + cfg.zone + '.'); return; }
+      el.refresh.disabled = true;
+      var id = newId('R'), at = Date.now();
+      setStatus('Sending Update request…');
+      submitRequest({ request_id: id, type: 'refresh', station: station, route_code: '', status: '', rescuer: '', mode: m, requested_by: (function () { try { return localStorage.getItem('lrBy') || ''; } catch (e) { return ''; } })(), client_epoch: at })
+        .then(function () { myAsk = { id: id, station: station, mode: m, at: at, pulledBefore: pulled }; setStatus('Update requested at ' + clock(at, cfg.tz) + ' ' + cfg.zone + '.'); return load(true); },
+              function () { setStatus('Could not send the Update request. Showing the latest saved numbers.', true); })
+        .then(function () { setTimeout(function () { el.refresh.disabled = false; }, 60000); });
+    });
+    /* ---------- load ---------- */
+    var userPickedMode = false, loadSeq = 0;
+    function load(quiet) {
+      if (!SHEET_ID) { showMsg('Late RTS Risk isn\'t connected yet.', 'The data sheet is added at install.', true); return; }
+      var seq = ++loadSeq, st = station; busy = true;
+      if (!quiet) setStatus('Loading…');
+      Promise.all([
+        fetchTab('Snapshots'),
+        writesOn ? fetchTab('Requests', REQ_SHEET_ID).catch(function () { return []; }) : Promise.resolve([]),
+        writesOn ? fetchTab('RequestStatus').catch(function () { return []; }) : Promise.resolve([])
+      ]).then(function (rows) {
+        if (seq !== loadSeq || st !== station) return;
+        busy = false; current = latestFromTabs(rows[0], rows[1], rows[2], st);
+        if (!userPickedMode) mode = (current.live && current.live.status === 'ok') ? 'live' : 'pre';
+        setStatus('');   // the "Updates every 30 minutes · last updated" label shows the data time
+        render();
+      }).catch(function () {
+        if (seq !== loadSeq) return; busy = false;
+        setStatus('Could not reach the Late RTS data. Showing the last numbers loaded.', true);
+        if (!current) showMsg('Could not load Late RTS data.', 'It tries again by itself every minute while the page is open.', true);
+      });
+    }
+    function onStationChanged() {
+      el.st.textContent = station; paintOwn(); current = null; sel = null; userPickedMode = false;
+      if (map) { map.__lrFitted = null; map.setView(STATIONS[station].center, 9); }
+      if (view === 'report') load();
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-lr-view', (view === 'launch' && tileInMc) ? 'off' : view);
+      if (view === 'report' && map) setTimeout(function () { map.invalidateSize(); }, 50);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'late-rts') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; load(); }
+    }
+    window.addEventListener('hashchange', route);
+    window.addEventListener('resize', function () { if (map && view === 'report') setTimeout(function () { map.invalidateSize(); }, 60); });
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy) load(true); }, AUTO_MS);
+    findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

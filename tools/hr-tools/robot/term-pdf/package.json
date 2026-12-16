@@ -1,0 +1,17 @@
+{
+  "name": "brdz-term-pdf",
+  "version": "1.3.0",
+  "private": true,
+  "description": "BRDZ HR: Termination Rationale PDF generator (evidence bundle JSON -> HTML -> PDF via headless Chrome)",
+  "main": "generate.js",
+  "bin": {
+    "brdz-term-pdf": "generate.js"
+  },
+  "scripts": {
+    "example-assets": "node make-example-assets.js",
+    "sample": "node generate.js --bundle example/example-bundle.json --out sample-output.pdf --html example/sample-output.html"
+  },
+  "dependencies": {
+    "puppeteer-core": "^26.1.0"
+  }
+}

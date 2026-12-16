@@ -1,0 +1,11 @@
+--- routines/on-demand-pull-prompt.txt	2026-12-08 00:08:45.821880857 -0500
++++ next/routines/on-demand-pull-prompt.NEXT.txt	2026-12-10 22:33:41.069796295 -0500
+@@ -15,7 +15,7 @@
+ 
+      /workspace/brdz-offer-cortex/box/run-pull.sh --request-id <requestId> --trigger refresh
+ 
+-   (leave out --request-id if there was none). It marks the pull "running", reads both stations from the signed-in box Chrome (a script uses Chrome's DevTools port on 127.0.0.1 and calls Cortex's own page API in a tab it opens and closes), applies the rules (Routes = higher of Route Target (Okami) + Flex Up if a Flex Up row exists, and Scheduled routes; blank or "-" Scheduled = 0; skip and report any week over 3000 or more than 2x different from the stored number), writes the weeks and records the "last pulled" time. Do not change those rules.
++   (leave out --request-id if there was none). It marks the pull "running", reads both stations from the signed-in box Chrome (a script uses Chrome's DevTools port on 127.0.0.1 and calls Cortex's own page API in a tab it opens and closes), applies the rules (Routes = highest of Flex-up Route Target, Route Target (Okami) and Scheduled routes; blank, "-" or 0 is ignored; weeks from this week through the last week Cortex has published; skip and report any week over 3000 or more than 2x different from the stored number), writes the weeks and records the "last pulled" time. Do not change those rules.
+ 3. Act on the exit code:
+    - 0: done. Nothing else to do; the Offer Forecast page shows the result.
+    - 10: BUSY, a pull is already running. Stop. The page is already showing that pull.

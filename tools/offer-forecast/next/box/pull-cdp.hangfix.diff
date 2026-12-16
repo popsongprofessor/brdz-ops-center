@@ -1,0 +1,119 @@
+--- box/pre-hangfix-2026-12-15/pull-cdp.js	2026-12-15 00:11:40.037534497 -0500
++++ box/pull-cdp.js	2026-12-15 00:25:00.721674265 -0500
+@@ -33,6 +33,14 @@
+ const FLEET_ON = !opt('no-fleet');
+ const PAST_ON = !opt('no-past');
+ const log = (...a) => console.error('[pull]', ...a);
++/* 12/15 hang fix: a time limit around one step. Rejects with "timed out" so the caller can skip the step; the step's own tab is closed if it registered one. */
++const LIMITS = { station: +(opt('station-limit', 360)) * 1000, fleet: +(opt('fleet-limit', 240)) * 1000, past: +(opt('past-limit', 240)) * 1000, total: +(opt('total-limit', 900)) * 1000 };
++function withLimit(promise, ms, what) {
++  let t; const timer = new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' timed out after ' + Math.round(ms / 1000) + ' s')), ms); });
++  return Promise.race([promise, timer]).finally(() => clearTimeout(t));
++}
++const OPEN_TABS = new Set();   // tabs this run opened, closed on a timeout or at the end
++
+ 
+ async function ports() {
+   const forced = opt('port', process.env.CORTEX_CDP_PORT);
+@@ -113,12 +121,12 @@
+ })`;
+ 
+ async function pullStation(br, port, st, firstSunday) {
+-  const { targetId } = await br.send('Target.createTarget', { url: 'https://logistics.amazon.com/scheduling/planning?serviceAreaId=' + IDS[st] });
++  const { targetId } = await br.send('Target.createTarget', { url: 'https://logistics.amazon.com/scheduling/planning?serviceAreaId=' + IDS[st] }, 30000); OPEN_TABS.add(targetId);
+   let pg;
+   try {
+     const t = (await targets(port)).find((x) => x.id === targetId);
+     pg = await connect(t.webSocketDebuggerUrl);
+-    await pg.send('Runtime.enable');
++    await pg.send('Runtime.enable', {}, 30000);
+     const ev = async (expr) => { const r = await pg.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, timeout: 120000 }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300)); return r.result.value; };
+     for (let k = 0; k < 40; k++) { const u = await ev('location.href + " " + document.readyState').catch(() => ''); if (/logistics\.amazon\.com\/scheduling\/planning/.test(u) && /complete|interactive/.test(u)) break; if (/signin|\/ap\/|login/i.test(u)) return { signedOut: true }; await sleep(500); }
+     const href = await ev('location.href');
+@@ -129,7 +137,7 @@
+     const domWeeks = publishedCount(api.weeks);
+     if (USE_DOM && domWeeks) { try { dom = await ev(`(${DOM_FN})(${domWeeks})`); } catch (e) { domErr = String(e.message || e).slice(0, 200); } }
+     return { api: api.weeks, dom, domErr, domWeeks, stationLabel: await ev(`(document.querySelector('[mdn-select-value]')||{}).innerText||''`) };
+-  } finally { try { if (pg) pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId }); } catch (e) {} }
++  } finally { try { if (pg) pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId }, 10000); } catch (e) {} OPEN_TABS.delete(targetId); }
+ }
+ 
+ function firstSundayIso() { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - d.getDay()); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+@@ -203,10 +211,10 @@
+   const res = { capturedAt: new Date().toISOString(), source: 'Fleet dashboard (logistics.amazon.com/fleet-management)', dash: {}, rows: [], notes: [] };
+   let first = true;
+   for (const st of STATIONS) {
+-    const { targetId } = await br.send('Target.createTarget', { url: 'https://logistics.amazon.com/fleet-management/?station=' + st + '#dashboard' });
++    const { targetId } = await br.send('Target.createTarget', { url: 'https://logistics.amazon.com/fleet-management/?station=' + st + '#dashboard' }, 30000); OPEN_TABS.add(targetId);
+     let pg;
+     try {
+-      const t = (await targets(port)).find((x) => x.id === targetId); pg = await connect(t.webSocketDebuggerUrl); await pg.send('Runtime.enable');
++      const t = (await targets(port)).find((x) => x.id === targetId); pg = await connect(t.webSocketDebuggerUrl); await pg.send('Runtime.enable', {}, 30000);
+       const here = async () => (await pg.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }).catch(() => ({ result: {} }))).result.value || '';
+       for (let k = 0; k < 40; k++) { const u = await here(); if (/logistics\.amazon\.com\/fleet-management/.test(u) || /signin|\/ap\/|login/i.test(u)) break; await sleep(300); }
+       const href = await here();
+@@ -219,7 +227,7 @@
+         if (o.continuationKey) throw new Error('the vehicle list has a second page (not read), so the counts would be short');
+         res.rows = fleetRows(o.vehicles); first = false;
+       }
+-    } finally { try { if (pg) pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId }); } catch (e) {} }
++    } finally { try { if (pg) pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId }, 10000); } catch (e) {} OPEN_TABS.delete(targetId); }
+   }
+   STATIONS.forEach((st) => fleetChecks(st, res.rows, res.dash[st]).forEach((n) => res.notes.push(n)));
+   return res;
+@@ -268,9 +276,9 @@
+ }
+ async function pullPast(br, port) {
+   const res = { capturedAt: new Date().toISOString(), weeks: [], notes: [] }, sun = pastSundays(new Date(), 2);
+-  const open = async (url, wait) => { const { targetId } = await br.send('Target.createTarget', { url }); const t = (await targets(port)).find((x) => x.id === targetId); const pg = await connect(t.webSocketDebuggerUrl); await pg.send('Runtime.enable'); await sleep(wait); return { pg, targetId }; };
++  const open = async (url, wait) => { const { targetId } = await br.send('Target.createTarget', { url }, 30000); OPEN_TABS.add(targetId); const t = (await targets(port)).find((x) => x.id === targetId); const pg = await connect(t.webSocketDebuggerUrl); await pg.send('Runtime.enable', {}, 30000); await sleep(wait); return { pg, targetId }; };
+   const ev = async (pg, expr) => { const r = await pg.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, timeout: 90000 }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 200)); return r.result.value; };
+-  const close = async (h) => { try { h.pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId: h.targetId }); } catch (e) {} };
++  const close = async (h) => { try { h.pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId: h.targetId }, 10000); } catch (e) {} OPEN_TABS.delete(h.targetId); };
+   const cortex = {};
+   for (const st of STATIONS) {
+     const h = await open('https://logistics.amazon.com/scheduling/planning?serviceAreaId=' + IDS[st], 6000);
+@@ -305,10 +313,16 @@
+   const pick = found[0];
+   log('using Chrome on port', pick.port, '(' + pick.cortexTabs + ' Cortex tab(s) open)');
+   const br = await connect(pick.ws);
++  const closeLeftovers = async () => { for (const id of [...OPEN_TABS]) { try { await br.send('Target.closeTarget', { targetId: id }, 10000); } catch (e) {} OPEN_TABS.delete(id); } };
++  // overall watchdog: the pull always ends, even if a step ignores its own limit
++  const watchdog = setTimeout(async () => { console.error('[pull] WATCHDOG: the pull ran longer than ' + Math.round(LIMITS.total / 1000) + ' s and was stopped'); await closeLeftovers(); process.exit(5); }, LIMITS.total);
++  watchdog.unref && watchdog.unref();
+   fs.mkdirSync(OUT, { recursive: true });
+   const first = firstSundayIso(); let bad = 0;
+   for (const st of STATIONS) {
+-    const res = await pullStation(br, pick.port, st, first);
++    let res;
++    try { res = await withLimit(pullStation(br, pick.port, st, first), LIMITS.station, st + ' route read'); }
++    catch (e) { console.error('[pull] ' + st + ' route read failed: ' + String(e.message || e).slice(0, 200)); await closeLeftovers(); bad++; continue; }
+     if (res.signedOut) { console.error('SIGNED_OUT: Cortex asked for a sign-in (' + (res.href || '') + ')'); process.exit(4); }
+     if (res.stationLabel && !new RegExp(st).test(res.stationLabel)) log('WARNING station label on page is "' + res.stationLabel + '", expected ' + st);
+     const keep = publishedCount(res.api);
+@@ -327,20 +341,21 @@
+     const ff = path.join(OUT, 'fleet-vehicles.json'), fe = path.join(OUT, 'fleet-error.json');
+     try { fs.rmSync(ff, { force: true }); fs.rmSync(fe, { force: true }); } catch (e) {}
+     try {
+-      const f = await pullFleet(br, pick.port);
++      const f = await withLimit(pullFleet(br, pick.port), LIMITS.fleet, 'Fleet dashboard read');
+       if (f.signedOut) { fs.writeFileSync(fe, JSON.stringify({ capturedAt: f.capturedAt, error: 'the Fleet dashboard asked for a sign-in (' + f.signedOut + ')' })); log('FLEET: signed out at', f.signedOut); }
+       else { fs.writeFileSync(ff, JSON.stringify(f)); console.log('fleet: ' + STATIONS.map((st) => st + ' ' + f.rows.filter((r) => r.stationCode === st).length + ' vans').join(', ') + (f.notes.length ? ' · ' + f.notes.length + ' note(s)' : '')); f.notes.forEach((n) => console.log('  fleet note: ' + n)); }
+-    } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(fe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('FLEET failed (routes unaffected):', msg); }
++    } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(fe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('FLEET failed (routes unaffected):', msg); await closeLeftovers(); }
+   }
+   if (PAST_ON) {   // ROUND 5: never affects the route pull's exit code
+     const pf = path.join(OUT, 'past-weeks.json'), pe = path.join(OUT, 'past-error.json');
+     try { fs.rmSync(pf, { force: true }); fs.rmSync(pe, { force: true }); } catch (e) {}
+     try {
+-      const f = await pullPast(br, pick.port);
++      const f = await withLimit(pullPast(br, pick.port), LIMITS.past, 'past-weeks read');
+       if (f.signedOut) { fs.writeFileSync(pe, JSON.stringify({ capturedAt: f.capturedAt, error: 'asked for a sign-in (' + f.signedOut + ')' })); log('PAST: signed out at', f.signedOut); }
+       else { fs.writeFileSync(pf, JSON.stringify(f)); console.log('past weeks: ' + f.weeks.map((w) => w.station + ' ' + w.weekOf.slice(5) + ' EFR ' + w.efr).join(', ') + (f.notes.length ? ' · ' + f.notes.length + ' note(s)' : '')); f.notes.forEach((n) => console.log('  past note: ' + n)); }
+-    } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(pe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('PAST failed (routes unaffected):', msg); }
++    } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(pe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('PAST failed (routes unaffected):', msg); await closeLeftovers(); }
+   }
++  await closeLeftovers();
+   try { br.close(); } catch (e) {}
+   process.exit(bad ? 5 : 0);
+ }

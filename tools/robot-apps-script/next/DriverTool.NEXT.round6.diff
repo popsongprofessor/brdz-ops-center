@@ -1,0 +1,51 @@
+--- round5/DriverTool.NEXT.gs
++++ round6/DriverTool.NEXT.gs
+@@ -40,7 +40,7 @@
+  *         "Driver Tool History" (weekly list membership)
+  * ===================================================================== */
+ 
+-var DT_VERSION = '2026-12-13-round5';
++var DT_VERSION = '2026-12-13-round6';
+ var DT_TOOL_URL = 'https://ops.bigreddelivery.com/operations-center#/planning/drivers';
+ var DT_BACKFILL_SOURCE = 'backfill (S&Q for 9mo)';
+ var DT_SCORECARD_ID = '1EX9EWfViKG-AOSGJrzkrUOVlSdmRZUdR3E4gy27Wtkc';
+@@ -77,7 +77,8 @@
+   sq:          { blue: 94, green: 90, yellow: 80 },    // Safety & Quality %: standing in for a missing 9mo rating: >= green ok, >= yellow yellow, below red
+   lowRoutes:   3,     // efficiency on fewer than 3 route days in 6 weeks is too noisy to count as a category
+   recentWeeks: 2,     // "no route days in the last 2 weeks" → note "check they are still driving"
+-  rescued:     0.40   // info only (shown in bold), not a category
++  rescued:     0.40,  // info only (shown in bold), not a category
++  rescuedSev1: 0.25   // round 6 (Clifford 12/13): yellow efficiency AND rescued on more than 25% of counted route days = at least Severity 1
+ };
+ var DT_CATEGORIES = ['nine', 'eff', 'rel', 'aw', 'comm'];
+ var DT_CAT_LABEL = { nine: '9MO', eff: 'Efficiency', rel: 'Reliability', aw: 'Awareness', comm: 'Communication' };
+@@ -827,6 +828,10 @@
+     if (t === 'red') d.reds.push(c); else if (t === 'yellow') d.yellows.push(c);
+   });
+   d.severity = d.reds.length >= 2 ? 3 : d.reds.length === 1 ? (d.yellows.length >= 2 ? 3 : 2) : d.yellows.length >= 3 ? 2 : d.yellows.length === 2 ? 1 : 0;
++  // round 6: yellow efficiency (not red) + rescued > rescuedSev1 on the counted 6-wk route days (the rescued % shown on the page) -> at least Severity 1; a higher v9 severity stays.
++  var rcut = R.rescuedSev1 === undefined || R.rescuedSev1 === null ? 0.25 : R.rescuedSev1;
++  d.rescuedSev1 = d.cats.eff === 'yellow' && d.rescuedPct !== null && d.rescuedPct !== undefined && d.rescuedPct > rcut + 1e-9;
++  if (d.rescuedSev1 && d.severity < 1) d.severity = 1;
+   d.paceTier = d.pace === null || d.pace === undefined ? 'none' : d.pace <= R.pace.blue ? 'blue' : d.pace <= R.pace.green ? 'green' : d.pace <= R.pace.yellow ? 'yellow' : 'red';
+   d.notes = [];
+   if (d.cats.eff === 'few') d.notes.push('efficiency not counted: only ' + (d.routeDays || 0) + ' route day' + (d.routeDays === 1 ? '' : 's') + ' in 6 wk');
+@@ -840,7 +845,9 @@
+               rel: function () { return 'reliability ' + (d.reliability || 0).toFixed(2) + ' pts/wk'; },
+               aw: function () { return 'awareness ' + d.awareness + ' pts'; },
+               comm: function () { return 'communication ' + (d.comm === null || d.comm === undefined ? '—' : Number(d.comm).toFixed(2)) + ' (avg 1–5)'; } };
++  if (d.rescuedSev1) d.notes.push('Yellow efficiency + rescued ' + Math.round(d.rescuedPct * 100) + '%');
+   d.reasons = d.reds.map(function (c) { return 'Red: ' + say[c](); }).concat(d.yellows.map(function (c) { return 'Yellow: ' + say[c](); }));
++  if (d.rescuedSev1) d.reasons.push('Yellow efficiency + rescued ' + Math.round(d.rescuedPct * 100) + '%');
+   d.sortKey = d.severity * 1000 + d.reds.length * 100 + d.yellows.length * 10;
+   d.suggested = d.severity ? ['Severity ' + d.severity] : [];      // compat for a page still running the pre-v4 block
+   return d;
+@@ -1079,7 +1086,7 @@
+     Object.keys(M.agg).forEach(function (id) {
+       if (!M.agg[id].n) return;
+       var m = dtDriverMetrics_(M, ctx, id, null);
+-      var d = { pace: m.pace === null ? null : Math.round(m.pace * 10) / 10, routeDays: m.days, reliability: m.reliability, awareness: m.awareness, sqAvg: m.sqAvg, nineRating: '', nineScore: null, recentDays: 1 };
++      var d = { pace: m.pace === null ? null : Math.round(m.pace * 10) / 10, routeDays: m.days, reliability: m.reliability, awareness: m.awareness, sqAvg: m.sqAvg, nineRating: '', nineScore: null, recentDays: 1, rescuedPct: m.resc };
+       dtSeverity(d, R);
+       if (!d.severity) return;
+       var inf = info[id] || { driver: '', station: '' };

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Big Red Operations Center</title>
+  <style>
+  :root {
+    --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+    --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+  }
+  html, body { margin: 0; background: #F7F7F8; color: #1A1A1A; max-width: 100%; overflow-x: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.4; }
+  #brdz-dash > .bd-header { display: none !important; }
+  #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+  #brdz-host-dash { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div id="brdz-dash" data-station="DII4" hidden></div>
+
+<script>
+(function () {
+  var q = (location.search.match(/[?&]station=(DII4|DII5)/i) || [])[1];
+  var scopeQ = (location.search.match(/[?&]scope=(DII4|DII5|BOTH)/i) || [])[1];
+  var saved = '';
+  try { saved = localStorage.getItem('brdzStation') || ''; } catch (e) {}
+  var station = (q || saved || 'DII4').toUpperCase();
+  if (station !== 'DII4' && station !== 'DII5') station = 'DII4';
+  var scope = (scopeQ || station).toUpperCase();
+  if (scope !== 'DII4' && scope !== 'DII5' && scope !== 'BOTH') scope = station;
+  try { localStorage.setItem('brdzStation', station); } catch (e) {}
+  document.documentElement.setAttribute('data-scope', scope);
+  var dash = document.getElementById('brdz-dash');
+  if (dash) dash.setAttribute('data-station', station);
+  function report() {
+    var body = document.body, html = document.documentElement;
+    var content = Math.max(body ? body.scrollHeight : 0, body ? body.offsetHeight : 0, html.offsetHeight || 0);
+    var stretched = html.clientHeight === html.scrollHeight && html.scrollHeight > content + 1;
+    var h = stretched ? content : Math.max(content, html.scrollHeight);
+    if (h > 0) parent.postMessage({ type: 'brdz-height', height: h }, location.origin);
+  }
+  function overlayOpen() {
+    var nodes = document.querySelectorAll('.vf-lightbox, .dv-modal, [role="dialog"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.hasAttribute('hidden')) continue;
+      var cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      return true;
+    }
+    return false;
+  }
+  function tune(nextStation, nextScope) {
+    if (nextStation === 'DII4' || nextStation === 'DII5') station = nextStation;
+    if (nextScope === 'DII4' || nextScope === 'DII5' || nextScope === 'BOTH') scope = nextScope;
+    try { localStorage.setItem('brdzStation', station); } catch (err) {}
+    document.documentElement.setAttribute('data-scope', scope);
+    var root = document.getElementById('brdz-dash');
+    if (root && root.getAttribute('data-station') !== station) root.setAttribute('data-station', station);
+    var offerBtn = document.querySelector('#brdz-dash .bd-station[data-station="' + station + '"]');
+    if (offerBtn && offerBtn.getAttribute('aria-pressed') !== 'true') offerBtn.click();
+    var pick = scope === 'BOTH' ? 'BOTH' : station;
+    var paceBtn = document.querySelector('[data-pc="sel"] button[data-sel="' + pick + '"]');
+    if (paceBtn && paceBtn.getAttribute('aria-pressed') !== 'true') paceBtn.click();
+    var vanBtn = document.querySelector('.js-view button[data-vv="' + pick + '"]');
+    if (vanBtn && vanBtn.getAttribute('aria-pressed') !== 'true') vanBtn.click();
+    var dp = document.querySelector('.js-both');
+    if (dp && dp.checked !== (scope === 'BOTH')) { dp.checked = scope === 'BOTH'; dp.dispatchEvent(new Event('change', { bubbles: true })); }
+    var sel = document.querySelector('select.js-scope');
+    if (sel) {
+      var bothVal = sel.querySelector('option[value="both"]') ? 'both' : (sel.querySelector('option[value="all"]') ? 'all' : '');
+      var want = scope === 'BOTH' ? bothVal : 'station';
+      if (want && sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type !== 'brdz-station' && e.data.type !== 'brdz-scope') return;
+    var nextStation = e.data.station;
+    var nextScope = e.data.scope || nextStation;
+    tune(nextStation, nextScope);
+  });
+  window.addEventListener('load', function () { tune(station, scope); });
+  window.addEventListener('hashchange', function () {
+    parent.postMessage({ type: 'brdz-nav', hash: location.hash }, location.origin);
+    setTimeout(report, 40);
+  });
+  var overlayWas = false;
+  function tick() {
+    var open = overlayOpen();
+    if (open !== overlayWas) {
+      overlayWas = open;
+      parent.postMessage({ type: 'brdz-overlay', open: open }, location.origin);
+    }
+    report();
+  }
+  if (window.ResizeObserver) new ResizeObserver(report).observe(document.documentElement);
+  window.addEventListener('load', function () { tick(); setTimeout(tick, 600); setTimeout(tick, 1800); });
+  setInterval(tick, 800);
+})();
+</script>

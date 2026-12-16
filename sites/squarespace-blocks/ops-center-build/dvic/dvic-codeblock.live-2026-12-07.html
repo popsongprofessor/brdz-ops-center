@@ -1,0 +1,589 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): DVIC 90-SECOND COMPLIANCE  (Dispatch tool)
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode), placed BELOW the
+     Morning Count block on the password-protected Operations Center page.
+     It does not edit the existing block or the Morning Count block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "DVIC 90-Second Compliance" tile on the Dispatch page (#/dispatch), next to the Morning Count tile,
+       - shows the report at #/dispatch/dvic.
+     Data: Google Sheet "BRDZ DVIC Data" (link-shared, Viewer), read as CSV like the Morning Count. Shows driver
+     names + VIN last 4 (Clifford, Dec 6-7 2026), so anyone with the sheet link can read them.
+     Writes (Refresh, Text) go through an anonymous Google Form whose responses land in a separate link-shared
+     spreadsheet, "BRDZ DVIC Requests" (tab Requests). Status, Rows_* and RequestStatus stay on the data sheet. No Apps Script.
+     Phones are never shown or stored here; Lucy's box routine looks up the Cortex "Current device" at send time
+     and sends via Google Messages for Web.
+     ============================================================ -->
+<div id="dv-root" class="dv-root" data-dv-view="off">
+  <style>
+    body:has(#dv-root[data-dv-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#dv-root[data-dv-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#dv-root[data-dv-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+
+    .dv-root {
+      --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink); background: var(--bg); width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px;
+    }
+    .dv-root[data-dv-view="off"] { display: none !important; }
+    .dv-root[data-dv-view="launch"] { background: transparent; }
+    .dv-root[data-dv-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .dv-root *, .dv-root *::before, .dv-root *::after { box-sizing: border-box; margin: 0; }
+    .dv-root [hidden] { display: none !important; }
+
+    /* tile (also used when it is placed inside the Morning Count tile grid) */
+    a.dv-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; text-align: left; box-sizing: border-box; }
+    a.dv-tile:hover, a.dv-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.dv-tile .dv-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.dv-tile .dv-icon svg { width: 34px; height: 34px; }
+    a.dv-tile .dv-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.dv-tile .dv-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .dv-root .dv-launch { padding: 0 32px 28px; }
+    .dv-root .dv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .dv-root .dv-body { padding: 28px 32px; }
+    .dv-root .dv-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .dv-root .dv-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .dv-root .dv-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .dv-root h2.dv-h { font-size: 22px; font-weight: 800; margin-bottom: 4px; color: var(--ink); }
+    .dv-root .dv-lede { color: var(--muted); margin-bottom: 14px; max-width: 780px; }
+    .dv-root .dv-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .dv-root .dv-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .dv-root .dv-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .dv-root .dv-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .dv-root .dv-status { font-size: 13px; color: var(--muted); margin: 6px 0 16px; min-height: 18px; }
+    .dv-root .dv-status.bad { color: var(--bad); font-weight: 700; }
+    .dv-root .dv-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .dv-root .dv-own button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .dv-root .dv-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+
+    .dv-root .dv-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .dv-root .dv-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .dv-root .dv-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .dv-root .dv-msg.bad small { color: #7F1D1D; }
+    .dv-root .dv-note { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 14px; }
+
+    .dv-root .dv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .dv-root .dv-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .dv-root .dv-card .k { font-size: 13px; color: var(--muted); }
+    .dv-root .dv-card .v { font-size: 36px; font-weight: 800; margin-top: 4px; line-height: 1.1; }
+    .dv-root .dv-card .s { font-size: 13px; color: var(--muted); margin-top: 4px; min-height: 18px; }
+    .dv-root .dv-card.head { border-color: var(--red); }
+    .dv-root .dv-card.head .v { color: var(--red); }
+    .dv-root .dv-card.alert .v { color: var(--bad); }
+    .dv-root .dv-card.ok .v { color: var(--good); }
+
+    .dv-root .dv-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .dv-root .dv-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .dv-root .dv-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .dv-root .dv-panel summary { cursor: pointer; font-size: 16px; font-weight: 800; }
+    .dv-root .dv-tablewrap { overflow-x: auto; }
+    .dv-root table.dv-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .dv-root .dv-table th, .dv-root .dv-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+    .dv-root .dv-table th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .dv-root .dv-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .dv-root .dv-table td.secs.bad { color: var(--bad); font-weight: 800; }
+    .dv-root .dv-empty-row td { color: var(--muted); font-style: italic; }
+    .dv-root .dv-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: #F3F4F6; color: #374151; }
+    .dv-root .dv-pill.sent { background: var(--good-bg); color: var(--good); }
+    .dv-root .dv-pill.wait { background: var(--warn-bg); color: var(--warn); }
+    .dv-root .dv-pill.fail { background: var(--bad-bg); color: var(--bad); }
+    .dv-root .dv-foot { font-size: 12.5px; color: var(--muted); }
+
+    .dv-root .dv-modal { position: fixed; inset: 0; background: rgba(17,24,39,.55); display: flex; align-items: center; justify-content: center; z-index: 99999; padding: 16px; }
+    .dv-root .dv-dialog { background: #fff; border-radius: 14px; max-width: 560px; width: 100%; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+    .dv-root .dv-dialog h3 { font-size: 18px; font-weight: 800; margin-bottom: 6px; }
+    .dv-root .dv-dialog p { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .dv-root .dv-dialog label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 4px; }
+    .dv-root .dv-dialog textarea, .dv-root .dv-dialog input { width: 100%; font: 14px/1.4 inherit; font-family: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .dv-root .dv-dialog textarea { min-height: 130px; resize: vertical; }
+    .dv-root .dv-dialog .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+    .dv-root .dv-dialog .err { color: var(--bad); font-weight: 700; font-size: 13px; min-height: 18px; margin-top: 8px; }
+    .dv-root .dv-dialog .cnt { font-size: 12px; color: var(--muted); text-align: right; }
+
+    @media (max-width: 600px) {
+      .dv-root .dv-launch { padding: 0 16px 20px; }
+      .dv-root .dv-body { padding: 16px; }
+      .dv-root .dv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      a.dv-tile { padding: 14px; border-radius: 12px; }
+      a.dv-tile .dv-icon { width: 44px; height: 44px; border-radius: 10px; }
+      a.dv-tile .dv-icon svg { width: 24px; height: 24px; }
+      a.dv-tile .dv-name { font-size: 16px; }
+      a.dv-tile .dv-desc { font-size: 12px; }
+      .dv-root .dv-card .v { font-size: 28px; }
+    }
+  </style>
+
+  <div class="dv-launch" data-dv="launch" hidden>
+    <div class="dv-grid" data-dv="grid">
+      <a class="dv-tile" data-dv="tile" href="#/dispatch/dvic">
+        <div class="dv-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+        <div><div class="dv-name">DVIC 90-Second Compliance</div><div class="dv-desc">Today's pre-trip inspections</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="dv-body" data-dv="report" hidden>
+    <div class="dv-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › DVIC 90-Second Compliance</div>
+    <div class="dv-titlerow">
+      <h2 class="dv-h">DVIC 90-Second Compliance · <span data-dv="st">DII4</span></h2>
+      <button type="button" class="dv-btn primary" data-dv="refresh" title="Ask for a new check of Cortex Fleet, then read the result">&#8635; Refresh</button>
+    </div>
+    <p class="dv-lede">Today's pre-trip inspections from Cortex Fleet, from midnight to the time of the check (newest pre-trip per driver and van; post-trips are not counted). A pre-trip passes at 90 seconds or longer. Checks run automatically at <span data-dv="auto">station times</span>; after that, press Refresh to ask for a new check (Lucy picks it up within about 5 minutes).</p>
+    <div class="dv-own" data-dv="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="false">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="true">DII4</button>
+    </div>
+    <div class="dv-status" data-dv="status" role="status"></div>
+    <div class="dv-note" data-dv="pending" hidden></div>
+
+    <div class="dv-msg" data-dv="msg" hidden></div>
+
+    <div data-dv="data" hidden>
+      <div class="dv-cards" data-dv="cards"></div>
+      <div class="dv-note" data-dv="notes" hidden></div>
+      <div class="dv-panel">
+        <h3>Under 90 seconds</h3>
+        <div class="hint">Newest pre-trip under 90 seconds. Text sends to the driver's Cortex work phone (route drivers only).</div>
+        <div class="dv-tablewrap"><table class="dv-table"><thead><tr><th>Driver</th><th>VIN (last 4)</th><th>Seconds</th><th>Route</th><th>Text</th></tr></thead><tbody data-dv="l-under"></tbody></table></div>
+      </div>
+      <div class="dv-panel">
+        <h3>Duration unavailable</h3>
+        <div class="hint">Pre-trip found, but Cortex has no end time, so the length can't be read.</div>
+        <div class="dv-tablewrap"><table class="dv-table"><thead><tr><th>Driver</th><th>VIN (last 4)</th><th>Started</th><th>Route</th><th>Text</th></tr></thead><tbody data-dv="l-unavail"></tbody></table></div>
+      </div>
+      <div class="dv-panel">
+        <h3>Not yet inspected</h3>
+        <div class="hint">Route drivers with no pre-trip today.</div>
+        <div class="dv-tablewrap"><table class="dv-table"><thead><tr><th>Driver</th><th>Route</th><th>Text</th></tr></thead><tbody data-dv="l-notin"></tbody></table></div>
+      </div>
+      <details class="dv-panel" data-dv="passed-wrap">
+        <summary data-dv="passed-sum">Passed (90 seconds or longer)</summary>
+        <div class="dv-tablewrap" style="margin-top:12px"><table class="dv-table"><thead><tr><th>Driver</th><th>VIN (last 4)</th><th>Seconds</th><th>Route</th></tr></thead><tbody data-dv="l-passed"></tbody></table></div>
+      </details>
+      <div class="dv-foot" data-dv="foot"></div>
+    </div>
+  </div>
+
+  <div class="dv-modal" data-dv="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dv-dlg-h">
+    <div class="dv-dialog">
+      <h3 id="dv-dlg-h">Text <span data-dv="m-name"></span></h3>
+      <p data-dv="m-sub"></p>
+      <p>Goes into the send queue. Lucy sends it from the BRDZ texting line (Google Messages for Web), usually within about 5 minutes, to the work phone Cortex lists for this route at that moment ("Contact" → "Current device"). Only drivers on today's list can be texted; at most 2 texts per driver per day, 30 minutes apart; a request not picked up within 20 minutes is not sent. Nothing is sent unless you press Send.</p>
+      <label for="dv-m-text">Message (edit before sending)</label>
+      <textarea id="dv-m-text" data-dv="m-text" maxlength="480"></textarea>
+      <div class="cnt" data-dv="m-cnt"></div>
+      <label for="dv-m-by">Your name</label>
+      <input id="dv-m-by" data-dv="m-by" maxlength="60" placeholder="e.g. Orlando">
+      <div class="err" data-dv="m-err" role="alert"></div>
+      <div class="row">
+        <button type="button" class="dv-btn" data-dv="m-cancel">Cancel</button>
+        <button type="button" class="dv-btn primary" data-dv="m-send">Send text</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('dv-root');
+    if (!root || root.getAttribute('data-dv-ready')) return;
+    root.setAttribute('data-dv-ready', '1');
+
+    /* ---------- settings ---------- */
+    var SHEET_ID = '1ZBR5dROxeGZOSBHVCg_X781gMOyylxXzCDK6qPVm59M';   // "BRDZ DVIC Data": Status, Rows_DII5, Rows_DII4, RequestStatus
+    var REQ_SHEET_ID = '1eCsweIOr1DQ4N7H4viXBizJ_i1W_EcUIZvo65WKaFOs'; // "BRDZ DVIC Requests": Form responses, tab Requests only
+    // Anonymous Google Form (owned by brdzstummec@gmail.com). Responses go to REQ_SHEET_ID, not the data sheet.
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSerG43-eEKnZXdHNTJPKewS-Yiy4QJXqQGxf77JXBh5H9FmxA/formResponse';
+    var ENTRY = { request_id: '1915854750', type: '1063646274', station: '237159695', driver_name: '694994007', route_code: '1042211260', reason: '1118394979', message: '1208777681', requested_by: '564516367', client_epoch: '1646730673' };
+    var SIG = 'BRDZ Robot';
+    var STATIONS = {
+      DII5: { tz: 'America/New_York', zone: 'ET', auto: '10:30, 11:00, 11:30, 12:00 and 12:30 ET', first: '10:30 AM ET' },
+      DII4: { tz: 'America/Chicago', zone: 'CT', auto: '11:30, 12:00, 12:30, 1:00 and 1:30 CT', first: '11:30 AM CT' }
+    };
+    var AUTO_MS = 60000, FETCH_TIMEOUT_MS = 20000, EXPIRE_MIN = 20, SENDING_STUCK_MIN = 10, GAP_MIN = 30, MAX_PER_DAY = 2;
+    var TERMINAL = { sent: 1, failed: 1, expired: 1, rejected: 1, done: 1, merged: 1 };
+
+    function q(sel) { return root.querySelector('[data-dv="' + sel + '"]'); }
+    var el = {};
+    ['launch', 'grid', 'tile', 'report', 'st', 'auto', 'own', 'refresh', 'status', 'pending', 'msg', 'data', 'cards', 'notes',
+     'l-under', 'l-unavail', 'l-notin', 'l-passed', 'passed-sum', 'foot',
+     'modal', 'm-name', 'm-sub', 'm-text', 'm-cnt', 'm-by', 'm-err', 'm-cancel', 'm-send'].forEach(function (k) { el[k] = q(k); });
+    var writesOn = !!FORM_URL && !!REQ_SHEET_ID && Object.keys(ENTRY).every(function (k) { return !!ENTRY[k]; });
+
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII4', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() {
+      var s = dash && dash.getAttribute('data-station');
+      if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} }
+      return valid(s) ? s : station;
+    }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownButtons = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownButtons.length; i++) ownButtons[i].setAttribute('aria-pressed', ownButtons[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownButtons.length; i++) ownButtons[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250);
+      else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement: next to the Morning Count tile if that block is on the page ---------- */
+    var placeTries = 0, tileInMc = false;
+    function placeTile() {
+      var mcGrid = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (mcGrid) { if (el.tile.parentNode !== mcGrid) mcGrid.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function dayIn(ms, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+    function clock(ms, tz) { return isFinite(ms) ? new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) : ''; }
+    function longDate(iso) { var p = String(iso).split('-'); return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12))); }
+    function noRouteDay(iso) {
+      var p = iso.split('-'), y = +p[0], m = +p[1], d = +p[2];
+      if (m === 7 && d === 4) return 'Independence Day';
+      if (m === 12 && d === 25) return 'Christmas Day';
+      if (m === 12 && d === 26) return 'the day after Christmas';
+      if (m === 1 && d === 1) return "New Year's Day";
+      if (m === 11) { var f = new Date(Date.UTC(y, 10, 1)).getUTCDay(); if (d === 1 + ((4 - f + 7) % 7) + 21) return 'Thanksgiving Day'; }
+      return '';
+    }
+    function nameKey(n) {
+      var t = String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function (x) { return x && ['jr', 'sr', 'ii', 'iii', 'iv', 'v'].indexOf(x) < 0; });
+      return t.length ? t[0] + '|' + t[t.length - 1] : '';
+    }
+    function firstName(n) { var t = String(n || '').trim().split(/\s+/); return (t[0] && t[0].replace(/[^A-Za-z]/g, '').length <= 2 && t.length > 2) ? t[0] + ' ' + t[1] : (t[0] || ''); }
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'dv-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) {
+      clear(el.msg); el.msg.appendChild(document.createTextNode(title));
+      if (sub) el.msg.appendChild(mk('small', '', sub));
+      el.msg.className = 'dv-msg' + (bad ? ' bad' : ''); el.msg.hidden = false;
+    }
+    function isTrue(v) { return /^(true|1|yes)$/i.test(String(v || '')); }
+    function num(s) { s = String(s == null ? '' : s).replace(/,/g, '').trim(); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; }
+    function normDate(s) {
+      s = String(s || '').trim();
+      var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+      return '';
+    }
+
+    /* ---------- CSV (gviz) ---------- */
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {      // header row -> array of {header: value, _row: n}
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = { _row: r }; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(name, sheetId) {
+      var id = sheetId || SHEET_ID;
+      if (!id) return Promise.reject(new Error('no sheet'));
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) { if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv'); return parseCsv(text); },
+              function (e) { clearTimeout(timer); throw e; });
+    }
+
+    /* ---------- request states (mirrors sender/decide.js; the box sender is the authority) ---------- */
+    function reqMs(r) { var c = Number(r.client_epoch); return isFinite(c) && c > 0 ? c : NaN; }
+    function buildRequests(reqRows, statRows, st) {
+      var tz = STATIONS[st].tz, today = dayIn(Date.now(), tz), by = {};
+      (statRows || []).forEach(function (s) { by[s.request_id] = s; });      // append-only: last row wins
+      var out = [], seen = {};
+      (reqRows || []).forEach(function (r) {
+        if (!r.request_id || seen[r.request_id]) return; seen[r.request_id] = 1;
+        if (String(r.station).toUpperCase() !== st) return;
+        var ms = reqMs(r); if (!isFinite(ms) || dayIn(ms, tz) !== today) return;
+        var s = by[r.request_id], status = s ? s.status : '', at = s ? Date.parse(s.status_at_iso) : NaN;
+        var state = status;
+        if (!status) state = (Date.now() - ms) / 60000 > EXPIRE_MIN ? 'expired' : 'queued';
+        else if (status === 'sending' && (Date.now() - at) / 60000 > SENDING_STUCK_MIN) state = 'failed';
+        else if (status === 'received') state = (Date.now() - ms) / 60000 > EXPIRE_MIN ? 'expired' : 'queued';
+        out.push({ id: r.request_id, type: r.type, key: nameKey(r.driver_name), routeCode: r.route_code, ms: ms, state: state, at: isFinite(at) ? at : ms, detail: s ? s.detail : '' });
+      });
+      return out;
+    }
+
+    /* ---------- render ---------- */
+    var current = null;     // { snap, reqs, noRoute }
+    function canWrite() { return writesOn && !!(current && current.requestsOk); }   // Form set AND the Requests tab is really there
+    function textInfo(reqs, name, routeCode) {
+      var k = nameKey(name), mine = reqs.filter(function (t) { return t.type === 'text' && t.key === k; });
+      var active = mine.filter(function (t) { return t.state === 'queued' || t.state === 'sending' || t.state === 'sent'; });
+      var gate = mine.filter(function (t) { return t.state === 'sending' || t.state === 'sent'; }), lastAt = 0;
+      gate.forEach(function (t) { lastAt = Math.max(lastAt, t.at); });
+      var last = mine.slice().sort(function (a, b) { return b.at - a.at; })[0] || null;
+      var block = '';
+      if (!canWrite()) block = 'Text sending is not connected yet';
+      else if (!routeCode) block = 'Sweeper: no route, so no work phone on record';
+      else if (mine.some(function (t) { return t.state === 'queued' || t.state === 'sending'; })) block = 'A text is on its way';
+      else if (gate.length >= MAX_PER_DAY) block = 'Already texted ' + MAX_PER_DAY + ' times today';
+      else if (lastAt && Date.now() - lastAt < GAP_MIN * 60000) block = 'Texted less than ' + GAP_MIN + ' minutes ago';
+      return { last: last, block: block };
+    }
+    function textCell(row, reason, reqs) {
+      var td = mk('td'), info = textInfo(reqs, row.name, row.sweeper ? '' : row.routeCode);
+      var b = mk('button', 'dv-btn sm', 'Text'); b.type = 'button';
+      if (info.block) { b.disabled = true; b.title = info.block; }
+      b.addEventListener('click', function () { openModal(row, reason); });
+      td.appendChild(b);
+      if (info.last) {
+        var s = info.last.state, cls = s === 'sent' ? 'sent' : (s === 'queued' || s === 'sending') ? 'wait' : 'fail';
+        var label = s === 'sent' ? 'Sent ' + clock(info.last.at, STATIONS[station].tz) : s === 'queued' ? 'Queued' : s === 'sending' ? 'Sending…' : s === 'expired' ? 'Not sent (not picked up in time)' : s === 'rejected' ? 'Not sent' : 'Failed';
+        var pill = mk('span', 'dv-pill ' + cls, label); pill.style.marginLeft = '8px';
+        if (info.last.detail) pill.title = info.last.detail;
+        td.appendChild(pill);
+      }
+      return td;
+    }
+    function routeLabel(r) { return r.sweeper ? 'Sweeper' : (r.routeCode || '—'); }
+    function fillTable(body, rows, cols, emptyText) {
+      clear(body);
+      if (!rows.length) { var tr = mk('tr', 'dv-empty-row'), td = mk('td', '', emptyText); td.colSpan = cols.length; tr.appendChild(td); body.appendChild(tr); return; }
+      rows.forEach(function (r) { var tr = mk('tr'); cols.forEach(function (c) { tr.appendChild(c(r)); }); body.appendChild(tr); });
+    }
+    function card(k, v, s, cls) { var c = mk('div', 'dv-card' + (cls ? ' ' + cls : '')); c.appendChild(mk('div', 'k', k)); c.appendChild(mk('div', 'v', v)); c.appendChild(mk('div', 's', s || '')); return c; }
+    function byName(a, b) { return a.name.localeCompare(b.name) || String(a.routeCode).localeCompare(String(b.routeCode)); }
+
+    function render(m) {
+      var cfg = STATIONS[station], snap = m.snap;
+      el.msg.hidden = true; el.data.hidden = true;
+      var pend = m.reqs.filter(function (r) { return r.type === 'check' && (r.state === 'queued' || r.state === 'running'); }).sort(function (a, b) { return b.ms - a.ms; })[0];
+      if (pend) { el.pending.textContent = 'New check requested at ' + clock(pend.ms, cfg.tz) + ' ' + cfg.zone + (pend.state === 'running' ? ' and running now' : '. It is picked up within about 5 minutes') + '. The result appears here when it finishes.'; el.pending.hidden = false; }
+      else el.pending.hidden = true;
+      el.refresh.title = pend ? 'A check is already requested' : 'Ask for a new check of Cortex Fleet, then read the result';
+
+      if (m.noRoute) { showMsg('No routes today (' + m.noRoute + ').', 'No DVIC checks run on this day.'); return; }
+      if (m.incomplete) { showMsg('The latest check is still being saved.', 'Press Refresh in a few seconds.'); return; }
+      if (!snap) { showMsg('No DVIC check yet today.', 'The first automatic check runs at ' + cfg.first + '. Press Refresh to ask for one.'); return; }
+      if (snap.status === 'failed') {
+        showMsg('The ' + snap.checkedLocal + ' DVIC check failed.', (snap.reason ? snap.reason + '. ' : '') + 'Press Refresh to try again.', true);
+        return;
+      }
+      var c = snap.counts;
+      el.data.hidden = false;
+      clear(el.cards);
+      el.cards.appendChild(card('Pre-trips 90s or longer', c.over90 + '/' + c.preTrips, 'as of ' + snap.checkedLocal, 'head'));
+      el.cards.appendChild(card('Route drivers inspected', c.routeDriversInspected + ' of ' + c.routes, 'plus ' + c.sweepers + ' sweeper' + (c.sweepers === 1 ? '' : 's')));
+      el.cards.appendChild(card('Under 90 seconds', c.under90, '', c.under90 ? 'alert' : 'ok'));
+      el.cards.appendChild(card('Duration unavailable', c.unavailable, '', c.unavailable ? 'alert' : ''));
+      el.cards.appendChild(card('Not yet inspected', c.notInspected, 'route drivers', c.notInspected ? 'alert' : 'ok'));
+      if (snap.notes) { el.notes.textContent = snap.notes; el.notes.hidden = false; } else el.notes.hidden = true;
+
+      var T = m.reqs;
+      fillTable(el['l-under'], snap.under90, [
+        function (r) { return mk('td', '', r.name + (r.sweeper ? ' (Sweeper)' : '')); },
+        function (r) { return mk('td', '', r.vin4 || '—'); },
+        function (r) { return mk('td', 'n secs bad', r.seconds + 's'); },
+        function (r) { return mk('td', '', routeLabel(r)); },
+        function (r) { return textCell(r, 'under90', T); }
+      ], 'None');
+      fillTable(el['l-unavail'], snap.unavailable, [
+        function (r) { return mk('td', '', r.name + (r.sweeper ? ' (Sweeper)' : '')); },
+        function (r) { return mk('td', '', r.vin4 || '—'); },
+        function (r) { return mk('td', '', r.startedLocal || '—'); },
+        function (r) { return mk('td', '', routeLabel(r)); },
+        function (r) { return textCell(r, 'unavailable', T); }
+      ], 'None');
+      fillTable(el['l-notin'], snap.notInspected, [
+        function (r) { return mk('td', '', r.name); },
+        function (r) { return mk('td', '', r.routeCode || '—'); },
+        function (r) { return textCell(r, 'notInspected', T); }
+      ], 'None, every route driver has a pre-trip');
+      fillTable(el['l-passed'], snap.passed, [
+        function (r) { return mk('td', '', r.name + (r.sweeper ? ' (Sweeper)' : '')); },
+        function (r) { return mk('td', '', r.vin4 || '—'); },
+        function (r) { return mk('td', 'n', r.seconds + 's'); },
+        function (r) { return mk('td', '', routeLabel(r)); }
+      ], 'None yet');
+      el['passed-sum'].textContent = 'Passed (90 seconds or longer): ' + snap.passed.length;
+      el.foot.textContent = longDate(snap.date) + ' · ' + station + ' · ' + (snap.trigger === 'manual' ? 'Refresh check' : 'automatic check') + ' at ' + snap.checkedLocal + '. Automatic checks: ' + cfg.auto + '. After that, press Refresh.';
+    }
+
+    /* ---------- load ---------- */
+    function buildSnap(S, rowObjs) {
+      var rows = rowObjs.filter(function (r) { return r.check_id === S.check_id; });
+      function pick(list) {
+        return rows.filter(function (r) { return r.list === list; }).map(function (r) {
+          var v = String(r.vin4 || '').trim(); if (/^\d{1,3}$/.test(v)) v = ('000' + v).slice(-4);
+          return { name: r.name, vin4: v, seconds: num(r.seconds), routeCode: r.route_code, routeId: r.route_id, sweeper: isTrue(r.sweeper), startedLocal: r.started_local };
+        }).sort(byName);
+      }
+      return {
+        station: S.station, date: normDate(S.date), status: S.status, trigger: S.trigger, checkedLocal: S.checked_local, reason: S.reason, notes: S.notes,
+        counts: { preTrips: num(S.pre_trips) || 0, over90: num(S.over90) || 0, under90: num(S.under90) || 0, unavailable: num(S.unavailable) || 0, routes: num(S.routes) || 0,
+          routeDriversInspected: num(S.route_drivers_inspected) || 0, sweepers: num(S.sweepers) || 0, notInspected: num(S.not_inspected) || 0 },
+        under90: pick('under90'), unavailable: pick('unavailable'), notInspected: pick('notInspected'), passed: pick('passed'),
+        rowCount: num(S.row_count), rowsFound: rows.length
+      };
+    }
+    var seq = 0, busy = false;
+    function readAll(st) {
+      return Promise.all([
+        fetchTab('Status'), fetchTab('Rows_' + st), fetchTab('RequestStatus').catch(function () { return null; }), fetchTab('Requests', REQ_SHEET_ID).catch(function () { return null; })
+      ]).then(function (t) {
+        var cfg = STATIONS[st], today = dayIn(Date.now(), cfg.tz);
+        var statusRows = objects(t[0]).filter(function (r) { return String(r.station).toUpperCase() === st; });
+        var S = statusRows[statusRows.length - 1] || null;
+        var snap = null, incomplete = false;
+        if (S && normDate(S.date) === today) {
+          if (S.status === 'ok') {
+            snap = buildSnap(S, objects(t[1]));
+            if (snap.rowsFound !== snap.rowCount) { incomplete = true; snap = null; }
+          } else snap = buildSnap(S, []);
+        }
+        var reqHead = t[3] && t[3][0] ? t[3][0].map(function (h) { return String(h).trim().toLowerCase(); }) : [];
+        var requestsOk = reqHead.indexOf('request_id') >= 0;
+        return { snap: snap, incomplete: incomplete, requestsOk: requestsOk, reqRows: requestsOk ? objects(t[3]) : [], statRows: t[2] ? objects(t[2]) : [] };
+      });
+    }
+    function load(quiet) {
+      var st = station, cfg = STATIONS[st], my = ++seq;
+      busy = true; if (!quiet) el.refresh.disabled = true;
+      return readAll(st).then(function (r) {
+        if (r.incomplete) return new Promise(function (res) { setTimeout(res, 3000); }).then(function () { return readAll(st); });
+        return r;
+      }).then(function (r) {
+        if (my !== seq) return;
+        var today = dayIn(Date.now(), cfg.tz);
+        current = { snap: r.snap, incomplete: r.incomplete, noRoute: noRouteDay(today), reqs: buildRequests(r.reqRows, r.statRows, st), requestsOk: r.requestsOk };
+        render(current);
+        setStatus('Read ' + new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date()) + ' ' + cfg.zone + ' · ' + longDate(today));
+      }).catch(function () {
+        if (my !== seq) return;
+        current = null; el.data.hidden = true; el.pending.hidden = true;
+        showMsg('Could not read the DVIC data.', 'Press Refresh to try again.', true); setStatus('');
+      }).then(function () { if (my === seq) { busy = false; el.refresh.disabled = false; } });
+    }
+
+    /* ---------- writes: anonymous Google Form -> Requests sheet (separate from the data sheet) ---------- */
+    function newId(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function submitRequest(fields) {
+      if (!writesOn) return Promise.reject(new Error('not connected'));
+      var body = new URLSearchParams();
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(function () { return confirmSeen(fields.request_id, 24000); });
+    }
+    function confirmSeen(id, maxMs) {     // the Form gives no readable reply, so look for the row in the sheet
+      var end = Date.now() + maxMs;
+      function once() {
+        return fetchTab('Requests', REQ_SHEET_ID).then(function (rows) { return objects(rows).some(function (r) { return r.request_id === id; }); }, function () { return false; })
+          .then(function (ok) { if (ok) return true; if (Date.now() >= end) throw new Error('The request could not be confirmed in the queue'); return new Promise(function (r) { setTimeout(r, 3000); }).then(once); });
+      }
+      return new Promise(function (r) { setTimeout(r, 1500); }).then(once);
+    }
+    var lastRequest = 0;
+    el.refresh.addEventListener('click', function () {
+      if (busy) return;
+      var pend = current && current.reqs.some(function (r) { return r.type === 'check' && (r.state === 'queued' || r.state === 'running'); });
+      el.refresh.disabled = true;
+      var ask = Promise.resolve();
+      if (canWrite() && !pend && !(current && current.noRoute) && Date.now() - lastRequest > 60000) {
+        lastRequest = Date.now();
+        ask = submitRequest({ request_id: newId('C'), type: 'check', station: station, requested_by: getBy(), client_epoch: Date.now() })
+          .catch(function () { setStatus('Could not file the check request. Showing the latest saved numbers.', true); });
+      }
+      ask.then(function () { busy = false; return load(); });
+    });
+
+    /* ---------- text modal ---------- */
+    var TEMPLATES = {
+      under90: 'Hi {first}, your pre-trip inspection (DVIC) on the van ending {vin4} took {secs} seconds today. Pre-trips need at least 90 seconds. Please take your time and do the full inspection. - ' + SIG,
+      unavailable: 'Hi {first}, we could not read the time on your pre-trip inspection (DVIC) for the van ending {vin4} today. Please make sure your pre-trip is complete and takes at least 90 seconds. - ' + SIG,
+      notInspected: 'Hi {first}, we don\'t see a pre-trip inspection (DVIC) for you yet today. Please complete it (at least 90 seconds) before you leave the station. - ' + SIG
+    };
+    function getBy() { try { return localStorage.getItem('dvicSentBy') || ''; } catch (e) { return ''; } }
+    var modalRow = null, modalReason = '', sending = false;
+    function openModal(row, reason) {
+      modalRow = row; modalReason = reason;
+      el['m-name'].textContent = row.name;
+      el['m-sub'].textContent = 'Route ' + row.routeCode + (row.vin4 ? ' · VIN ending ' + row.vin4 : '') + (reason === 'under90' ? ' · ' + row.seconds + ' seconds' : '');
+      el['m-text'].value = TEMPLATES[reason].replace('{first}', firstName(row.name)).replace('{vin4}', row.vin4 || '').replace('{secs}', row.seconds);
+      el['m-by'].value = getBy();
+      el['m-err'].textContent = ''; el['m-send'].disabled = false; el['m-send'].textContent = 'Send text';
+      count(); el.modal.hidden = false; el['m-text'].focus();
+    }
+    function closeModal() { el.modal.hidden = true; modalRow = null; }
+    function count() { el['m-cnt'].textContent = el['m-text'].value.length + ' / 480'; }
+    el['m-text'].addEventListener('input', function () { count(); el['m-err'].textContent = ''; });
+    el['m-by'].addEventListener('input', function () { el['m-err'].textContent = ''; });
+    el['m-cancel'].addEventListener('click', closeModal);
+    el.modal.addEventListener('click', function (e) { if (e.target === el.modal) closeModal(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !el.modal.hidden) closeModal(); });
+    el['m-send'].addEventListener('click', function () {
+      if (!modalRow || sending) return;
+      var msg = el['m-text'].value.trim(), by = el['m-by'].value.trim();
+      if (msg.length < 10) { el['m-err'].textContent = 'Write a message first.'; return; }
+      if (!/BRDZ Robot\s*$/.test(msg)) msg += ' - ' + SIG;
+      if (!by) { el['m-err'].textContent = 'Add your name so we know who sent it.'; return; }
+      try { localStorage.setItem('dvicSentBy', by); } catch (e) {}
+      var row = modalRow, reason = modalReason, who = row.name;
+      sending = true; el['m-send'].disabled = true; el['m-send'].textContent = 'Queuing…'; el['m-err'].textContent = '';
+      submitRequest({ request_id: newId('T'), type: 'text', station: station, driver_name: row.name, route_code: row.routeCode, reason: reason, message: msg, requested_by: by, client_epoch: Date.now() })
+        .then(function () { closeModal(); setStatus('Text queued for ' + who + '. Lucy sends it within about 5 minutes; the status shows next to the driver.'); load(true); },
+              function (e) { el['m-err'].textContent = 'Not queued: ' + (e && e.message ? e.message : 'try again') + '. Check the driver\'s row before trying again.'; el['m-send'].disabled = false; el['m-send'].textContent = 'Send text'; })
+        .then(function () { sending = false; });
+    });
+
+    function onStationChanged() {
+      var cfg = STATIONS[station];
+      el.st.textContent = station; el.auto.textContent = cfg.auto;
+      paintOwn();
+      if (view === 'report') { closeModal(); el.data.hidden = true; el.msg.hidden = true; el.pending.hidden = true; setStatus(''); load(); }
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-dv-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/');
+      var v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'dvic') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v;
+      if (v !== 'report') closeModal();
+      applyView();
+      if (v === 'report') { station = readStation(); onStationChanged(); }
+    }
+    window.addEventListener('hashchange', route);
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy && el.modal.hidden) load(true); }, AUTO_MS);
+
+    findDash();
+    placeTile();
+    onStationChanged();
+    route();
+  })();
+  </script>
+</div>

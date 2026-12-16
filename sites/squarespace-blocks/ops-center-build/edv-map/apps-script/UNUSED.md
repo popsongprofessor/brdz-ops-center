@@ -1,0 +1,1 @@
+This Apps Script is **not used**. The EDV map reads a link-shared Google Sheet ("BRDZ EDV Data") via gviz, and Lucy's routine writes that sheet directly, the same way Morning Count and DVIC do. Do not deploy `Code.gs`. The file is kept only as a leftover from the first draft, in case a private key-protected store is wanted later.

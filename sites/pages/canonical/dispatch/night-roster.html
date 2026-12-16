@@ -1,0 +1,2149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Big Red Operations Center</title>
+  <style>
+  :root {
+    --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+    --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn-bg: #FEF3C7;
+  }
+  html, body { margin: 0; background: #F7F7F8; color: #1A1A1A; max-width: 100%; overflow-x: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.4; }
+  #brdz-dash > .bd-header { display: none !important; }
+  #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+  #brdz-host-dash { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div id="brdz-dash" data-station="DII4" hidden></div>
+
+<script>
+(function () {
+  var q = (location.search.match(/[?&]station=(DII4|DII5)/i) || [])[1];
+  var scopeQ = (location.search.match(/[?&]scope=(DII4|DII5|BOTH)/i) || [])[1];
+  var saved = '';
+  try { saved = localStorage.getItem('brdzStation') || ''; } catch (e) {}
+  var station = (q || saved || 'DII4').toUpperCase();
+  if (station !== 'DII4' && station !== 'DII5') station = 'DII4';
+  var scope = (scopeQ || station).toUpperCase();
+  if (scope !== 'DII4' && scope !== 'DII5' && scope !== 'BOTH') scope = station;
+  try { localStorage.setItem('brdzStation', station); } catch (e) {}
+  document.documentElement.setAttribute('data-scope', scope);
+  var dash = document.getElementById('brdz-dash');
+  if (dash) dash.setAttribute('data-station', station);
+  function report() {
+    var body = document.body, html = document.documentElement;
+    var content = Math.max(body ? body.scrollHeight : 0, body ? body.offsetHeight : 0, html.offsetHeight || 0);
+    var stretched = html.clientHeight === html.scrollHeight && html.scrollHeight > content + 1;
+    var h = stretched ? content : Math.max(content, html.scrollHeight);
+    if (h > 0) parent.postMessage({ type: 'brdz-height', height: h }, location.origin);
+  }
+  function overlayOpen() {
+    var nodes = document.querySelectorAll('.vf-lightbox, .dv-modal, [role="dialog"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.hasAttribute('hidden')) continue;
+      var cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      return true;
+    }
+    return false;
+  }
+  function tune(nextStation, nextScope) {
+    if (nextStation === 'DII4' || nextStation === 'DII5') station = nextStation;
+    if (nextScope === 'DII4' || nextScope === 'DII5' || nextScope === 'BOTH') scope = nextScope;
+    try { localStorage.setItem('brdzStation', station); } catch (err) {}
+    document.documentElement.setAttribute('data-scope', scope);
+    var root = document.getElementById('brdz-dash');
+    if (root && root.getAttribute('data-station') !== station) root.setAttribute('data-station', station);
+    var offerBtn = document.querySelector('#brdz-dash .bd-station[data-station="' + station + '"]');
+    if (offerBtn && offerBtn.getAttribute('aria-pressed') !== 'true') offerBtn.click();
+    var pick = scope === 'BOTH' ? 'BOTH' : station;
+    var paceBtn = document.querySelector('[data-pc="sel"] button[data-sel="' + pick + '"]');
+    if (paceBtn && paceBtn.getAttribute('aria-pressed') !== 'true') paceBtn.click();
+    var vanBtn = document.querySelector('.js-view button[data-vv="' + pick + '"]');
+    if (vanBtn && vanBtn.getAttribute('aria-pressed') !== 'true') vanBtn.click();
+    var dp = document.querySelector('.js-both');
+    if (dp && dp.checked !== (scope === 'BOTH')) { dp.checked = scope === 'BOTH'; dp.dispatchEvent(new Event('change', { bubbles: true })); }
+    var sel = document.querySelector('select.js-scope');
+    if (sel) {
+      var bothVal = sel.querySelector('option[value="both"]') ? 'both' : (sel.querySelector('option[value="all"]') ? 'all' : '');
+      var want = scope === 'BOTH' ? bothVal : 'station';
+      if (want && sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type !== 'brdz-station' && e.data.type !== 'brdz-scope') return;
+    var nextStation = e.data.station;
+    var nextScope = e.data.scope || nextStation;
+    tune(nextStation, nextScope);
+  });
+  window.addEventListener('load', function () { tune(station, scope); });
+  window.addEventListener('hashchange', function () {
+    parent.postMessage({ type: 'brdz-nav', hash: location.hash }, location.origin);
+    setTimeout(report, 40);
+  });
+  var overlayWas = false;
+  function tick() {
+    var open = overlayOpen();
+    if (open !== overlayWas) {
+      overlayWas = open;
+      parent.postMessage({ type: 'brdz-overlay', open: open }, location.origin);
+    }
+    report();
+  }
+  if (window.ResizeObserver) new ResizeObserver(report).observe(document.documentElement);
+  window.addEventListener('load', function () { tick(); setTimeout(tick, 600); setTimeout(tick, 1800); });
+  setInterval(tick, 800);
+})();
+</script>
+<!-- ============================================================
+     Big Red Logistics (BRDZ): ROSTERING  (Dispatch tool)  ·  no PIN
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected Operations Center page,
+     below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Rostering" tile on the Dispatch page (#/dispatch), next to the other Dispatch tiles,
+       - shows the tool at #/dispatch/night-roster.
+     Data (read-only, gviz CSV): "BRDZ Late RTS Data" tab RosterInputs (compiled 5:00 PM station time by Lucy from the Cortex schedule,
+     6-week pace by vehicle group, Van Affinity days and 7-day call-outs). The page writes NOTHING anywhere and never changes Cortex:
+     dispatch builds the roster here and enters it in Cortex. Picks are kept in this browser only (localStorage, per station + day).
+     The page holds NO phone numbers, transporter ids, emails or keys.
+     Generated file: edit /workspace/night-roster/src/ and run node build.js.
+     ============================================================ -->
+<div id="nr-root" class="nr-root" data-nr-view="off">
+  <style>
+    body:has(#nr-root[data-nr-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#nr-root[data-nr-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#nr-root[data-nr-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#nr-root[data-nr-view="report"]) #mc-root, body:has(#nr-root[data-nr-view="report"]) #dv-root,
+    body:has(#nr-root[data-nr-view="report"]) #lr-root, body:has(#nr-root[data-nr-view="report"]) #edv-root,
+    body:has(#nr-root[data-nr-view="report"]) #va-root, body:has(#nr-root[data-nr-view="report"]) #ll-root,
+    body:has(#nr-root[data-nr-view="report"]) #pr-root, body:has(#nr-root[data-nr-view="report"]) .sqs-block-code div[id$="-root"]:not(#nr-root) { display: none !important; }
+
+    .nr-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .nr-root[data-nr-view="off"] { display: none !important; }
+    .nr-root[data-nr-view="launch"] { background: transparent; }
+    .nr-root[data-nr-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .nr-root *, .nr-root *::before, .nr-root *::after { box-sizing: border-box; }
+    .nr-root h2, .nr-root h3, .nr-root p { margin: 0; }
+    .nr-root [hidden] { display: none !important; }
+
+    a.nr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; text-align: left; }
+    a.nr-tile:hover, a.nr-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.nr-tile .nr-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.nr-tile .nr-icon svg { width: 34px; height: 34px; }
+    a.nr-tile .nr-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.nr-tile .nr-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .nr-root .nr-launch { padding: 0 32px 28px; }
+    .nr-root .nr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .nr-root .nr-body { padding: 28px 32px; }
+    .nr-root .nr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .nr-root .nr-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .nr-root .nr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .nr-root h2.nr-h { font-size: 22px; font-weight: 800; }
+    .nr-root h3.nr-step { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
+    .nr-root .nr-step .n { display: inline-flex; width: 26px; height: 26px; border-radius: 999px; background: var(--red); color: #fff; font-size: 14px; align-items: center; justify-content: center; margin-right: 8px; vertical-align: 2px; }
+    .nr-root .nr-lede { color: var(--muted); margin: 4px 0 14px; max-width: 920px; }
+    .nr-root .nr-sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+    .nr-root .nr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .nr-root .nr-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .nr-root .nr-btn.big { font-size: 17px; padding: 12px 22px; border-radius: 10px; }
+    .nr-root .nr-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .nr-root .nr-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .nr-root .nr-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .nr-root .nr-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .nr-root .nr-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .nr-root .nr-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .nr-root .nr-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); }
+    .nr-root .nr-note.warn { background: var(--warn-bg); color: var(--warn); }
+    .nr-root .nr-note.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .nr-root .nr-note.good { background: var(--good-bg); color: var(--good); font-weight: 600; }
+    .nr-root .nr-note ul { margin: 4px 0 0; padding-left: 20px; }
+    .nr-root .nr-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .nr-root .nr-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .nr-root .nr-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .nr-root .nr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .nr-root .nr-panel.built { border: 2px solid var(--red); }
+    .nr-root .nr-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+    .nr-root .nr-counts label { display: block; font-size: 13px; font-weight: 700; color: var(--ink); }
+    .nr-root .nr-counts input { width: 100%; font: inherit; font-size: 18px; font-weight: 700; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; background: #fff; color: var(--ink); }
+    .nr-root .nr-counts input:focus { outline: 2px solid var(--red); outline-offset: 0; }
+    .nr-root .nr-counts .hint { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .nr-root .nr-picksum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+    .nr-root .nr-find { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; max-width: 320px; margin-bottom: 10px; background: #fff; color: var(--ink); }
+    .nr-root .nr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .nr-root .nr-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .nr-root .nr-card .k { font-size: 13px; color: var(--muted); }
+    .nr-root .nr-card .v { font-size: 26px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+    .nr-root .nr-card.bud { background: #FFFBEA; border: 2px dashed #A16207; }
+    .nr-root .nr-tablewrap { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; overflow-x: auto; }
+    .nr-root .nr-scroll { max-height: 560px; overflow: auto; }
+    .nr-root table.nr-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .nr-root .nr-t th, .nr-root .nr-t td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .nr-root .nr-t th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+    .nr-root .nr-t td.nw { white-space: nowrap; }
+    .nr-root .nr-t td.nm { font-weight: 700; }
+    .nr-root .nr-t tr.bud td { background: #FFFBEA; }
+    .nr-root .nr-t tr.locked td { color: #4B5563; }
+    .nr-root .nr-t select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+    .nr-root .nr-t input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--red); cursor: pointer; margin: 0 6px 0 0; vertical-align: -3px; }
+    .nr-root .nr-t label.ov { font-size: 13px; white-space: nowrap; cursor: pointer; }
+    .nr-root .nr-role { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12.5px; white-space: nowrap; border: 1px solid transparent; }
+    .nr-root .r-C0 { background: #7CCEE9; color: #0B3B4C; }
+    .nr-root .r-LD { background: #E9C6E4; color: #5B2150; }
+    .nr-root .r-ORE-Driver, .nr-root .r-ORE-Trainer, .nr-root .r-ORE { background: #B5EBF3; color: #0E4B57; }
+    .nr-root .r-Nursery { background: var(--good-bg); color: var(--good); }
+    .nr-root .r-Sweeper { background: #E5E7EB; color: #374151; }
+    .nr-root .r-EDV { background: #DBEAFE; color: #1E40AF; }
+    .nr-root .r-Gas { background: #FFEDD5; color: #9A3412; }
+    .nr-root .r-BUD { background: #FCDE4D; color: #5C3D00; border: 2px dashed #A16207; letter-spacing: .6px; }
+    .nr-root .r-Not-needed { background: #F3F4F6; color: #6B7280; }
+    .nr-root .r-Unrostered { background: var(--bad-bg); color: var(--bad); }
+    .nr-root .r-Driver { background: #FFE4DC; color: #8A2E12; }
+    .nr-root .nr-flag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin: 0 4px 3px 0; white-space: nowrap; background: #F3F4F6; color: #374151; }
+    .nr-root .nr-flag.bad { background: var(--bad-bg); color: var(--bad); }
+    .nr-root .nr-flag.warn { background: var(--warn-bg); color: var(--warn); }
+    .nr-root .nr-flag.good { background: var(--good-bg); color: var(--good); }
+    .nr-root .nr-ovtag { display: inline-block; margin-left: 6px; font-size: 11.5px; font-weight: 800; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 0 5px; }
+    .nr-root .nr-why { font-size: 13px; color: #4B5563; }
+    .nr-root .nr-small { font-size: 12.5px; color: var(--muted); }
+    .nr-root .nr-buildbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .nr-root .nr-dirty { color: var(--warn); font-weight: 700; font-size: 14px; }
+    .nr-root .nr-foot { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+    .nr-root h4.nr-h4 { font-size: 15px; font-weight: 800; margin: 18px 0 8px; }
+    @media (max-width: 720px) {
+      .nr-root .nr-body { padding: 18px 14px; } .nr-root .nr-launch { padding: 0 16px 20px; } .nr-root .nr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+      a.nr-tile { padding: 16px; } a.nr-tile .nr-name { font-size: 16px; }
+      .nr-root .nr-panel { padding: 12px; }
+      .nr-root .nr-counts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .nr-root .nr-tablewrap { overflow-x: visible; } .nr-root .nr-scroll { max-height: none; overflow: visible; }
+      .nr-root table.nr-t, .nr-root .nr-t thead, .nr-root .nr-t tbody { display: block; width: 100%; }
+      .nr-root .nr-t thead { display: none; }
+      .nr-root .nr-t tbody tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 6px; }
+      .nr-root .nr-t tbody td { display: block; border: 0; padding: 2px 6px; white-space: normal !important; }
+      .nr-root .nr-t tbody td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; font-weight: 700; }
+      .nr-root .nr-cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .nr-root .nr-buildbar .nr-btn { width: 100%; }
+      .nr-root .nr-find { max-width: none; }
+    }
+    #nr-root .nr-next { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.06em; background:#C8102E; color:#fff; border-radius:4px; padding:2px 6px; vertical-align:middle; }
+  #nr-root .nr-review { background:#FEF3C7; border:1px solid #F59E0B; border-radius:8px; padding:8px 10px; }
+  #nr-root .nr-prefs label { display:inline-flex; align-items:center; gap:2px; margin-right:6px; font-size:12px; white-space:nowrap; }
+  #nr-root .nr-prefs .al { font-size:11px; color:#6B7280; display:block; }
+  #nr-root .nr-prefs.dirty { outline:2px dashed #F59E0B; outline-offset:2px; }
+  #nr-root select.nr-vt, #nr-root select.nr-van { font:inherit; font-size:13px; padding:3px 4px; border:1px solid #D1D5DB; border-radius:6px; max-width:240px; }
+  #nr-root .nr-gate { border-radius:8px; padding:8px 12px; font-size:14px; margin:0 0 10px; }
+  #nr-root .nr-gate.closed { background:#FEE2E2; border:1px solid #B91C1C; color:#7F1D1D; font-weight:700; }
+  #nr-root .nr-compile { border-radius:8px; padding:8px 12px; font-size:14px; margin:0 0 10px; background:#EFF6FF; border:1px solid #93C5FD; color:#1E3A8A; }
+  #nr-root .nr-compile.bad { background:#FEF2F2; border-color:#FCA5A5; color:#7F1D1D; }
+  #nr-root .nr-compile.ok { background:#ECFDF5; border-color:#6EE7B7; color:#065F46; }
+  #nr-root .nr-routes { margin:0 0 10px; font-size:14px; }
+  #nr-root .nr-rl { color:#374151; }
+  #nr-root .nr-rflag { margin-top:6px; border:1px solid #F59E0B; border-left:5px solid #D97706; background:#FFFBEB; color:#78350F; border-radius:8px; padding:8px 12px; }
+  #nr-root .nr-rflag ul { margin:4px 0 4px 18px; padding:0; }
+  #nr-root .nr-orph { margin:4px 0; color:#7F1D1D; }
+  #nr-root .nr-rchg { display:inline-block; margin-left:6px; font-size:11px; font-weight:700; background:#FEF3C7; color:#92400E; border:1px solid #F59E0B; border-radius:4px; padding:1px 6px; vertical-align:middle; }
+  #nr-root .nr-rchg.orphan { background:#FEE2E2; color:#7F1D1D; border-color:#F87171; }
+  #nr-root .nr-pending { border:1px dashed #9CA3AF; border-radius:8px; padding:6px 12px; font-size:13px; margin:0 0 10px; background:#F9FAFB; color:#374151; }
+  #nr-root .nr-pending b { color:#111827; }
+  #nr-root .nr-pending ul { margin:4px 0 2px 18px; padding:0; }
+  #nr-root .nr-cwarn { font-size:12px; margin-top:3px; }
+  #nr-root .nr-cwarn.over { color:#B91C1C; font-weight:700; }
+  #nr-root .nr-cwarn.under { color:#92400E; }
+  #nr-root .nr-cwarn.ok { color:#047857; }
+  #nr-root .nr-card.overc { border-color:#B91C1C; background:#FEF2F2; }
+  #nr-root .nr-gate.open { background:#ECFDF5; border:1px solid #6EE7B7; color:#065F46; }
+  #nr-root .nr-bump { background:#FEF3C7; border:2px solid #F59E0B; border-radius:8px; padding:10px 12px; margin:10px 0; }
+  #nr-root .nr-bump p { margin:6px 0; font-size:14px; }
+  #nr-root .nr-bump ul { margin:6px 0 6px 18px; padding:0; font-size:14px; }
+  #nr-root .nr-bump label { display:block; margin:8px 0; font-weight:700; font-size:14px; }
+  #nr-root .nr-bump select { font:inherit; font-size:14px; padding:4px; max-width:100%; }
+  #nr-root .nr-bump button { margin:6px 8px 0 0; }
+  #nr-root select.nr-gt { font:inherit; font-size:13px; font-weight:700; padding:3px 4px; border:1px solid #D1D5DB; border-radius:6px; }
+  #nr-root .nr-bumptag { display:inline-block; margin-left:4px; font-size:10px; font-weight:700; color:#92400E; }
+  #nr-root .nr-link { background:none; border:0; padding:0 0 0 6px; font-size:11px; color:#1D4ED8; text-decoration:underline; cursor:pointer; }
+  #nr-root.nr-ro .nr-tablewrap { opacity:.92; }
+  #nr-root .nr-savebar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; }
+  #nr-root tr.blanked td { background:#FEE2E2; }
+  #nr-root .nr-pin { white-space:nowrap; font-size:12px; }
+  #nr-root .nr-edtag { display:inline-block; margin-left:4px; font-size:10px; font-weight:700; color:#1D4ED8; }
+  #nr-root .nr-conf { background:#FEE2E2; border:1px solid #B91C1C; border-radius:8px; padding:10px; margin-top:10px; }
+  #nr-root .nr-conf button { margin:6px 6px 0 0; }
+</style>
+
+  <div class="nr-launch" data-nr="launch" hidden>
+    <div class="nr-grid">
+      <a class="bd-tile nr-tile" data-nr="tile" href="#/dispatch/night-roster">
+        <div class="nr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/><path d="M8 13h4"/><path d="M8 16.5h6"/></svg></div>
+        <div><div class="nr-name">Rostering</div><div class="nr-desc">Build tomorrow's roster: EDV vs Gas by pace and van affinity, ORE, Nursery, Sweepers and BUDs</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="nr-body" data-nr="report" hidden>
+    <div class="nr-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Rostering</div>
+    <div class="nr-titlerow">
+      <h2 class="nr-h">Rostering · <span data-nr="st">DII5</span></h2>
+      <div class="nr-actions">
+        <button type="button" class="nr-btn" data-nr="reload" title="Read the roster inputs again (any time after 5:00 PM)">&#8635; Refresh</button>
+        <button type="button" class="nr-btn" data-nr="reset" title="Double-click: clear your picks and counts for this station and day">Reset</button>
+      </div>
+    </div>
+    <p class="nr-lede">Tomorrow's scheduled drivers from the Cortex schedule, compiled by Lucy at 5:00 PM station time. <b>Step 1:</b> check the route counts and pick the ORE trainers and sweepers (and any EDV/Gas affinity overrides). <b>Step 2:</b> press <b>Build Roster</b> and work from the table alongside Cortex. Nothing here changes Cortex.</p>
+    <div class="nr-seg" data-nr="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="true">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="false">DII4</button>
+    </div>
+    <div class="nr-gate" data-nr="gate" role="status" hidden></div>
+    <div class="nr-compile" data-nr="compile" role="status" aria-live="polite" hidden></div>
+    <div class="nr-routes" data-nr="routes" hidden></div>
+    <div class="nr-pending" data-nr="pending"></div>
+    <div class="nr-status" data-nr="status" role="status"></div>
+    <div data-nr="notes"></div>
+    <div class="nr-msg" data-nr="msg" hidden></div>
+    <div data-nr="data" hidden>
+      <section class="nr-panel" data-nr="step1">
+        <h3 class="nr-step"><span class="n">1</span>Pre-assignment</h3>
+        <p class="nr-sub" data-nr="s1sub"></p>
+        <div class="nr-counts" data-nr="counts"></div>
+        <div class="nr-picksum" data-nr="picksum"></div>
+        <div data-nr="bump"></div>
+        <input type="search" class="nr-find" data-nr="find" placeholder="Find a driver…" aria-label="Find a driver">
+        <div class="nr-tablewrap"><div class="nr-scroll"><table class="nr-t"><thead><tr>
+          <th>Driver</th><th>Shift</th><th>Cortex block</th><th>Van type (best fit)</th><th>Vehicle prefs</th><th>Flags</th><th>Pick role</th><th>Affinity override</th>
+        </tr></thead><tbody data-nr="tb1"></tbody></table></div></div>
+        <div class="nr-buildbar">
+          <span data-nr="dirty" class="nr-small"></span>
+          <button type="button" class="nr-btn" data-nr="prefsave" hidden>Save preferences</button>
+          <button type="button" class="nr-btn primary big" data-nr="build">Build Roster</button>
+        </div>
+      </section>
+      <section class="nr-panel built" data-nr="step2" hidden>
+        <h3 class="nr-step"><span class="n">2</span>Roster for <span data-nr="day2"></span></h3>
+        <p class="nr-sub" data-nr="s2sub"></p>
+        <div class="nr-cards" data-nr="cards"></div>
+        <div data-nr="warn"></div>
+        <div data-nr="bump2"></div>
+        <div class="nr-tablewrap"><table class="nr-t"><thead><tr>
+          <th>Role</th><th>Driver</th><th>Shift</th><th>Vehicle</th><th>Pace · 6 wk (EDV · Gas · CDV)</th><th>Van days · 30 d</th><th>Flags</th><th>In Cortex now</th><th>Why</th>
+        </tr></thead><tbody data-nr="tb2"></tbody></table></div>
+        <div data-nr="unr"></div>
+        <p class="nr-foot" data-nr="foot2"></p>
+        <div class="nr-buildbar"><span class="nr-small">Next: suggest a van for every driver on a route.</span><button type="button" class="nr-btn primary big" data-nr="vbtn">Suggest vans</button></div>
+      </section>
+      <section class="nr-panel built" data-nr="step3" hidden>
+        <h3 class="nr-step"><span class="n">3</span>Van suggestions for <span data-nr="day3"></span></h3>
+        <p class="nr-sub" data-nr="s3sub"></p>
+        <div class="nr-cards" data-nr="vcards"></div>
+        <div data-nr="vwarn"></div>
+        <div class="nr-tablewrap"><table class="nr-t"><thead><tr>
+          <th>Driver</th><th>Wave</th><th>Type</th><th>Van (suggestion)</th><th>Pin</th><th>Runs · 30 d</th><th>Why</th>
+        </tr></thead><tbody data-nr="tb3"></tbody></table></div>
+        <div class="nr-savebar">
+          <div data-nr="sharedinfo" class="nr-small"></div>
+          <button type="button" class="nr-btn primary big" data-nr="save">Save night plan</button>
+        </div>
+        <div data-nr="savemsg" aria-live="polite"></div>
+      </section>
+    </div>
+  </div>
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('nr-root');
+    if (!root || root.getAttribute('data-nr-ready')) return;
+    root.setAttribute('data-nr-ready', '1');
+    /* ---------- settings (nothing private: the link-shared sheet id only) ---------- */
+    var LRTS_SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // "BRDZ Late RTS Data": RosterInputs, PaceHistory (read only)
+    var VA_SHEET_ID = '1coKGK4AaPw1bfrBSIVO-Hx00vprQgTkf2UUxtnS3Xl0';     // "BRDZ Van Affinity Data": Fleet, VanHistory (read only)
+    var NP_URL = 'https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec';   // BRDZ Robot Tools web app (filled in by build-next.js)
+    var NP_K = 'REPLACE_ME_ROBOT_KEY';     // its shared access value (filled in by build-next.js, same as the Driver Performance page)
+    var FETCH_TIMEOUT_MS = 25000;
+    /* build switches (build-next.js rewrites this block for the production build: production storage keys, no review badge) */
+    var PROD = true, KEY_PREFIX = 'brdzNightRoster:', BY_KEY = 'brdzNightRosterBy', COMPILE_KEY = 'brdzNightRosterCompile:';
+    /* the existing Late RTS Requests Form + sheets (same no-Apps-Script request pattern as the Late RTS Refresh button): the page files a roster-compile row and reads the answer */
+    var REQ_SHEET_ID = '1Q8Yq62M2EEbccarESWzQDESq3jKbDBNkqfHDCOPvshk';   // "BRDZ Late RTS Requests": Form responses (read only)
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var ROUTES_ROUTINE_READY = true;   // round 4: set when Lucy's 10-minute route check (5 to 7 PM) is running (hides that Pending item)
+    var COMPILE_ON = true, COMPILE_ROUTINE_READY = true;   // COMPILE_ROUTINE_READY: set when Lucy's routine answers roster-compile requests (hides the Pending note about it)
+    /*ENGINE-START*/
+var NREngine = (function () {
+  'use strict';
+  var STATIONS = { DII5: { tz: 'America/Detroit', zone: 'ET' }, DII4: { tz: 'America/Chicago', zone: 'CT' } };
+  var DEFAULTS = { affinityWeight: 3, recentDays: 7, paceDays: 42, affinityDays: 30, unknownPenalty: 10, shrinkDays: 2, budDefault: 2 };
+  var ROLE_ORDER = ['C0', 'LD', 'ORE Driver', 'ORE Trainer', 'Nursery', 'Sweeper', 'EDV', 'Gas', 'BUD', 'Not needed', 'Unrostered'];
+
+  function dayIn(ms, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+  function addDays(d, n) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  function nameKey(n) { var t = String(n || '').toLowerCase().replace(/[^a-z\s'-]/g, ' ').replace(/['-]/g, '').split(/\s+/).filter(function (x) { return x && ['jr', 'sr', 'ii', 'iii', 'iv'].indexOf(x) < 0; }); return t.length ? t[0] + ' ' + t[t.length - 1] : ''; }
+
+  /* ---------- service type -> group ---------- */
+  function svcGroup(svc) {
+    var s = String(svc || '');
+    if (/nursery/i.test(s)) return 'Nursery';
+    if (/on-?road experience/i.test(s)) return /rider/i.test(s) ? 'ORE Rider' : 'ORE';
+    if (/electric|rivian|\bedv\b/i.test(s)) return 'EDV';
+    if (/extra large|large van|custom delivery|cdv|standard parcel|step van|prime/i.test(s)) return 'Gas';
+    if (/dsp initiated|cycle ?0|\btx\b/i.test(s)) return 'C0';
+    return 'Other';
+  }
+  /* ---------- Cortex shift name -> block ---------- */
+  function shiftBlock(name) {
+    var n = String(name || '').trim();
+    if (/cycle\s*0|\bc0\b/i.test(n)) return 'C0';
+    if (/^lead\s*(da|driver)/i.test(n)) return 'LD';
+    if (/^training|first.?day|\bore\b|on-?road/i.test(n)) return 'ORE';
+    if (/^bud\b|back.?up/i.test(n)) return 'BUD';
+    if (/^driver/i.test(n)) return 'Driver';
+    if (/call\s*out/i.test(n)) return 'CALL OUT';
+    if (/^vto\b/i.test(n)) return 'VTO';
+    return 'Other';   // Dispatch, Management, Unavailable, Van Maintenance, Performance Ride Along, Light Mobility…
+  }
+  function classifyCallout(comment) { var c = String(comment || '').toLowerCase(); if (/\bncns\b|no[\s-]*call[\s-]*no[\s-]*show/.test(c)) return 'NCNS'; if (/abandon|walked off|walk off|left route/.test(c)) return 'WOJ'; if (/\blate\b/.test(c)) return 'LATE'; if (/\bearly\b/.test(c)) return 'EARLY'; return 'CALL OUT'; }
+
+  /* Dec 14 2026 round 3: Cortex service type -> gas van size (XL / L / CDV) and nursery EDV (service types like 'Nursery Route Level 1 - Electric Vehicle'). */
+  function gasType(svc) { var s = String(svc || ''); if (/extra large|\bxl\b/i.test(s)) return 'XL'; if (/custom delivery|\bcdv\b/i.test(s)) return 'CDV'; if (/large/i.test(s)) return 'L'; return ''; }
+  function nurseryIsEdv(svc) { return /nursery/i.test(String(svc || '')) && /electric|rivian|\bev\b/i.test(String(svc || '')); }
+  /* ---------- route counts from Cortex work buckets ---------- */
+  function countsFromBuckets(buckets, drivers, budDefault) {
+    var c = { edv: 0, gas: 0, nursery: 0, nurseryEdv: 0, ore: 0, c0: 0, ld: 0, bud: budDefault == null ? DEFAULTS.budDefault : budDefault, sweep: 0 };
+    var bt = { EDV: 0, XL: 0, L: 0, CDV: 0, other: 0 };
+    (buckets || []).forEach(function (b) { var g = svcGroup(b.svc), q = +b.offered || 0; if (g === 'EDV') { c.edv += q; bt.EDV += q; } else if (g === 'Gas') { c.gas += q; var t = gasType(b.svc); if (t) bt[t] += q; else bt.other += q; } else if (g === 'Nursery') { c.nursery += q; if (nurseryIsEdv(b.svc)) c.nurseryEdv += q; } else if (g === 'ORE') c.ore += q; });
+    c.byType = bt;
+    (drivers || []).forEach(function (d) { if (d.block === 'C0') c.c0++; if (d.block === 'LD') c.ld++; if (d.block === 'ORE') c.ore = Math.max(c.ore, (drivers || []).filter(function (x) { return x.block === 'ORE'; }).length); if (d.block === 'BUD') c.bud = Math.max(c.bud, (drivers || []).filter(function (x) { return x.block === 'BUD'; }).length); });
+    return c;
+  }
+
+  /* ---------- fit score per vehicle group ---------- */
+  function groupMeans(drivers) {
+    var m = {}; ['EDV', 'Gas'].forEach(function (g) { var s = 0, n = 0; drivers.forEach(function (d) { var p = d.pace && d.pace[g]; if (p && p.n) { s += p.avg * p.n; n += p.n; } }); m[g] = n ? s / n : 0; });
+    return m;
+  }
+  function paceFor(d, g, means, set) {
+    var p = d.pace && d.pace[g];
+    if (!p || !p.n) return means[g] + set.unknownPenalty;
+    return (p.avg * p.n + means[g] * set.shrinkDays) / (p.n + set.shrinkDays);   // few days -> pulled toward the station average
+  }
+  function fit(d, g, means, set) {
+    if (g === 'EDV' && d.edvOk === false) return -Infinity;   // not EDV-qualified in Cortex
+    var aff = (d.aff && d.aff[g]) || 0;
+    var base = -paceFor(d, g, means, set) + set.affinityWeight * aff;
+    /* Dec 14 2026 (Clifford): per-driver vehicle preference flags EDV / Gas / CDV from the shared Driver Vehicle Prefs tab.
+       CDV counts as Gas here (the XL / L / CDV split happens after the roster, in NPCore.splitGas). No flags = no change. */
+    var pf = d.prefs;
+    if (pf && (pf.EDV || pf.Gas || pf.CDV)) base += (g === 'EDV' ? pf.EDV : (pf.Gas || pf.CDV)) ? (set.prefBonus == null ? 25 : set.prefBonus) : -(set.prefPenalty == null ? 60 : set.prefPenalty);
+    return base;
+  }
+
+  /* ---------- best split of one tier between EDV and Gas (optimal for two groups) ---------- */
+  function splitTier(list, capE, capG, means, set, overrides, forcedMap) {
+    var out = { E: [], G: [], left: [] };
+    var forced = [], free = [];
+    list.forEach(function (d) {
+      var fe = fit(d, 'EDV', means, set), fg = fit(d, 'Gas', means, set), nat = fe >= fg ? 'EDV' : 'Gas';
+      d._fe = fe; d._fg = fg; d._nat = nat;
+      /* Dec 14 2026 round 2: an explicit EDV / Gas choice by dispatch (the van-type dropdown). Placed before everyone else, like an override. */
+      var fz = forcedMap && forcedMap[d.name];
+      if (fz === 'EDV' || fz === 'Gas') { if (fz === 'EDV' && fe === -Infinity) free.push(d); else { d._fz = fz; forced.push({ d: d, g: fz }); } }
+      else if (overrides && overrides[d.name]) { var want = nat === 'EDV' ? 'Gas' : 'EDV'; if (want === 'EDV' && fe === -Infinity) free.push(d); else forced.push({ d: d, g: want }); }
+      else free.push(d);
+    });
+    forced.forEach(function (x) { if (x.g === 'EDV' && capE > 0) { out.E.push(x.d); x.d._ov = !x.d._fz; capE--; } else if (x.g === 'Gas' && capG > 0) { out.G.push(x.d); x.d._ov = !x.d._fz; capG--; } else { x.d._ovFail = x.g; free.push(x.d); } });
+    // more drivers than routes: keep the best fits (fastest); the rest are left for BUD / unrostered
+    var best = function (d) { return Math.max(d._fe, d._fg); };
+    free.sort(function (a, b) { return best(b) - best(a) || a.name.localeCompare(b.name); });
+    // fill the room in best-fit order; drivers without the EDV qualification can only use Gas room
+    var room = capE + capG, take = [], unqTaken = 0;
+    free.forEach(function (d) {
+      var unq = d._fe === -Infinity;
+      if (take.length < room && (!unq || unqTaken < capG)) { take.push(d); if (unq) unqTaken++; } else out.left.push(d);
+    });
+    take.sort(function (a, b) { return (b._fe - b._fg) - (a._fe - a._fg) || a.name.localeCompare(b.name); });
+    var m = take.length, unq = take.filter(function (d) { return d._fe === -Infinity; }).length;
+    var lo = Math.max(0, m - capG), hi = Math.min(capE, m - unq);
+    if (hi < lo) { hi = Math.min(capE, m); }
+    var bestX = lo, bestS = -Infinity;
+    for (var x = lo; x <= hi; x++) {
+      var s = 0; for (var i = 0; i < m; i++) { var v = i < x ? take[i]._fe : take[i]._fg; s += (v === -Infinity ? -1e6 : v); }
+      if (s > bestS) { bestS = s; bestX = x; }
+    }
+    take.forEach(function (d, i) { (i < bestX ? out.E : out.G).push(d); });
+    return out;
+  }
+
+  /* ---------- the roster ---------- */
+  function build(inputs, counts, picks, settings) {
+    var set = {}; Object.keys(DEFAULTS).forEach(function (k) { set[k] = settings && settings[k] != null ? settings[k] : DEFAULTS[k]; });
+    picks = picks || {}; var trainers = picks.trainers || {}, sweepers = picks.sweepers || {}, overrides = picks.overrides || {}, forcedPick = picks.forced || {};
+    var c = {}; ['edv', 'gas', 'c0', 'ld', 'ore', 'nursery', 'sweep', 'bud'].forEach(function (k) { var v = parseInt(counts && counts[k], 10); c[k] = isNaN(v) || v < 0 ? 0 : v; });
+    var drivers = (inputs.drivers || []).map(function (d) { var o = {}; for (var k in d) o[k] = d[k]; return o; });
+    var means = groupMeans(drivers), rows = [], warn = [], taken = {};
+    function put(d, role, why, extra) { taken[d.name] = 1; var r = { name: d.name, role: role, why: why, d: d }; if (extra) for (var k in extra) r[k] = extra[k]; rows.push(r); return r; }
+    // 1) Cortex blocks: C0, LD, ORE driver (trainee), BUD
+    drivers.forEach(function (d) {
+      if (d.block === 'C0') put(d, 'C0', 'Cortex Cycle 0 shift');
+      else if (d.block === 'LD') put(d, 'LD', 'Cortex Lead DA shift');
+      else if (d.block === 'ORE') put(d, 'ORE Driver', 'Cortex Training / ORE shift (driving)');
+      else if (d.block === 'BUD') put(d, 'BUD', 'Cortex BUD shift');
+    });
+    // 2) Nursery: most recent route was a Nursery route
+    //    Lowest Nursery level first (newest drivers); a nursery driver with no Nursery block left still gets a regular route block.
+    var lvl = function (d) { var m = /level\s*(\d)/i.exec(d.nursery.svc || ''); return m ? +m[1] : 9; };
+    var nurs = drivers.filter(function (d) { return !taken[d.name] && d.nursery; }).sort(function (a, b) { return lvl(a) - lvl(b) || String(b.nursery.date).localeCompare(String(a.nursery.date)) || a.name.localeCompare(b.name); });
+    var nurseryExtra = 0;
+    nurs.forEach(function (d, i) { if (i < c.nursery) put(d, 'Nursery', 'Most recent route was ' + (d.nursery.svc || 'a Nursery route') + (d.nursery.date ? ' (' + d.nursery.date + ')' : '')); else { d._nurseryExtra = true; nurseryExtra++; } });
+    // 3) Dispatch picks: ORE trainers and Sweepers
+    drivers.forEach(function (d) {
+      if (taken[d.name]) return;
+      if (trainers[d.name]) put(d, 'ORE Trainer', 'Picked by dispatch (ORE trainer)');
+      else if (sweepers[d.name]) put(d, 'Sweeper', 'Picked by dispatch (sweeper)');
+    });
+    Object.keys(trainers).forEach(function (n) { if (trainers[n] && !rows.some(function (r) { return r.name === n && r.role === 'ORE Trainer'; }) && drivers.some(function (d) { return d.name === n; })) warn.push(n + ' was picked as ORE trainer but already has a locked block'); });
+    Object.keys(sweepers).forEach(function (n) { if (sweepers[n] && !rows.some(function (r) { return r.name === n && r.role === 'Sweeper'; }) && drivers.some(function (d) { return d.name === n; })) warn.push(n + ' was picked as sweeper but already has a locked block'); });
+    // 4) EDV / Gas routes by tier: reliable, then recent call-out, then recent NCNS
+    var tier = function (d) { return d.ncns7 ? 2 : (d.co7 && d.co7.length) ? 1 : 0; };
+    var capE = c.edv, capG = c.gas, leftovers = [];
+    // 3b) Round 2: explicit EDV / Gas choices by dispatch are placed first, in any tier, so a swap (one driver up, one down) moves nobody else
+    drivers.forEach(function (d) {
+      var f = forcedPick[d.name]; if (taken[d.name] || (f !== 'EDV' && f !== 'Gas')) return;
+      if (f === 'EDV' && fit(d, 'EDV', means, set) === -Infinity) { d._fzFail = 'not EDV-qualified in Cortex'; return; }
+      if ((f === 'EDV' ? capE : capG) <= 0) { d._fzFail = f + ' routes already full'; return; }
+      if (f === 'EDV') capE--; else capG--;
+      put(d, f, 'Set by dispatch: ' + f, { forced: true, override: false });
+    });
+    [0, 1, 2].forEach(function (t) {
+      var list = drivers.filter(function (d) { return !taken[d.name] && tier(d) === t; });
+      if (!list.length) return;
+      var s = splitTier(list, capE, capG, means, set, overrides, forcedPick);
+      var noteFor = function (d) { return (d._nurseryExtra ? ' · last route was Nursery but no Nursery block was left' : '') + (d._fzFail ? ' · your EDV / Gas choice was not possible: ' + d._fzFail : '') + (d._ovFail ? ' · override to ' + d._ovFail + ' not possible: ' + d._ovFail + ' routes already full' : ''); };
+      var note = t === 2 ? ' · NCNS in last ' + set.recentDays + ' days: placed after reliable drivers' : t === 1 ? ' · call-out in last ' + set.recentDays + ' days: placed after reliable drivers' : '';
+      s.E.forEach(function (d) { capE--; put(d, 'EDV', (d._fz ? 'Set by dispatch: EDV' : d._ov ? 'Override: building EDV affinity' : d._nat === 'EDV' ? 'Best fit EDV' : 'Gas routes full or better overall split') + note + noteFor(d), { override: !!d._ov, forced: !!d._fz }); });
+      s.G.forEach(function (d) { capG--; put(d, 'Gas', (d._fz ? 'Set by dispatch: Gas' : d._ov ? 'Override: building Gas affinity' : d._nat === 'Gas' ? (d._fe === -Infinity ? 'Gas (not EDV-qualified in Cortex)' : 'Best fit Gas') : 'EDV routes full or better overall split') + note + noteFor(d), { override: !!d._ov, forced: !!d._fz }); });
+      s.left.forEach(function (d) { leftovers.push(d); });
+    });
+    // 5) Leftovers: reliable -> BUD slots, then "Not needed"; recent call-out / NCNS -> Unrostered (never BUD)
+    var budLeft = c.bud - rows.filter(function (r) { return r.role === 'BUD'; }).length;
+    leftovers.sort(function (a, b) { return tier(a) - tier(b) || Math.max(b._fe, b._fg) - Math.max(a._fe, a._fg); });
+    leftovers.forEach(function (d) {
+      var t = tier(d);
+      if (t > 0) put(d, 'Unrostered', (t === 2 ? 'NCNS' : 'Call-out') + ' in last ' + set.recentDays + ' days and routes were full: not put on a route or BUD');
+      else if (budLeft > 0) { budLeft--; put(d, 'BUD', 'Routes full: BUD (slowest fit of the reliable drivers left)'); }
+      else put(d, 'Not needed', 'Routes and BUD slots full (VTO candidate)');
+    });
+    // 6) Checks
+    var n = function (role) { return rows.filter(function (r) { return r.role === role; }).length; };
+    if (capE > 0) warn.push(capE + ' EDV route' + (capE > 1 ? 's' : '') + ' still open');
+    if (capG > 0) warn.push(capG + ' Gas route' + (capG > 1 ? 's' : '') + ' still open');
+    if (nurseryExtra) warn.push(nurseryExtra + ' nursery driver(s) more than Nursery blocks: they were given regular route blocks (marked in Why)');
+    if (n('Nursery') < c.nursery) warn.push((c.nursery - n('Nursery')) + ' Nursery block(s) without a nursery driver: give them to new drivers');
+    if (n('ORE Trainer') < Math.max(c.ore, n('ORE Driver'))) warn.push((Math.max(c.ore, n('ORE Driver')) - n('ORE Trainer')) + ' ORE trainer(s) still to pick');
+    if (n('Sweeper') < c.sweep) warn.push((c.sweep - n('Sweeper')) + ' sweeper(s) still to pick');
+    if (n('Sweeper') > c.sweep) warn.push((n('Sweeper') - c.sweep) + ' more sweeper(s) picked than sweeper slots');
+    if (budLeft > 0) warn.push(budLeft + ' BUD slot(s) open');
+    if (n('C0') < c.c0) warn.push((c.c0 - n('C0')) + ' C0 block(s) without a C0 shift in Cortex');
+    if (n('LD') < c.ld) warn.push((c.ld - n('LD')) + ' Lead Driver block(s) without a Lead DA shift in Cortex');
+    rows.sort(function (a, b) { return ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.name.localeCompare(b.name); });
+    rows.forEach(function (r) { r.paceE = r.d.pace && r.d.pace.EDV || null; r.paceG = r.d.pace && r.d.pace.Gas || null; });
+    var summary = { edv: n('EDV'), gas: n('Gas'), edvNeed: c.edv, gasNeed: c.gas, c0: n('C0'), ld: n('LD'), oreD: n('ORE Driver'), oreT: n('ORE Trainer'), nursery: n('Nursery'), sweep: n('Sweeper'), bud: n('BUD'), budNeed: c.bud, notNeeded: n('Not needed'), nurseryExtra: nurseryExtra, unrostered: n('Unrostered'), overrides: rows.filter(function (r) { return r.override; }).length, scheduled: drivers.length };
+    return { rows: rows, warn: warn, summary: summary, means: means, counts: c };
+  }
+
+  function paceText(p) { if (!p || !p.n) return 'no history'; var v = Math.round(p.avg); return (v === 0 ? 'on plan' : v > 0 ? v + ' min behind' : (-v) + ' min ahead') + ' (' + p.n + 'd)'; }
+
+  /* ---------- round 4: route fingerprint + diff (Amazon re-runs). Pure functions: the pipeline CLI and the page share them. ---------- */
+  function hash53(str) { var h1 = 0xdeadbeef, h2 = 0x41c6ce57, ch; for (var i = 0; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0'); }
+  function bucketType(svc) {
+    var g = svcGroup(svc);
+    if (g === 'EDV') return 'EDV';
+    if (g === 'Gas') return gasType(svc) || 'Gas';
+    if (g === 'Nursery') return nurseryIsEdv(svc) ? 'NurseryEDV' : 'Nursery';
+    return g;
+  }
+  function startLabel(min) { var m = +min; if (!isFinite(m)) return ''; var h = Math.floor(m / 60) % 24, mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+  /* Amazon's route plan = the Cortex work buckets (service type, position, start, rescue, primary, how many routes offered). "assigned" is NOT part of it: it changes as people are scheduled. */
+  function routeSet(buckets) {
+    var m = {};
+    (buckets || []).forEach(function (b) {
+      var q = +b.offered || 0; if (q <= 0) return;
+      var svc = String(b.svc || '').replace(/\s+/g, ' ').trim(), key = [svc, String(b.pos || ''), +b.start || 0, b.primary ? 1 : 0, b.rescue ? 1 : 0].join('|');
+      var x = m[key] = m[key] || { key: key, svc: svc, type: bucketType(svc), pos: String(b.pos || ''), start: +b.start || 0, startLabel: startLabel(b.start), primary: !!b.primary, rescue: !!b.rescue, offered: 0 };
+      x.offered += q;
+    });
+    return m;
+  }
+  function routeLines(set) { return Object.keys(set).sort().map(function (k) { return k + '=' + set[k].offered; }); }
+  function routesFingerprint(buckets) { return hash53(routeLines(routeSet(buckets)).join('\n')); }
+  /* what the roster inputs also use from the capture: who is scheduled on the day (names, ACTIVE shift names, blocks) */
+  function rosterFingerprint(people, day) {
+    var lines = (people || []).map(function (p) {
+      var sh = ((p.shifts || {})[day] || []).filter(function (x) { return x.m === 'ACTIVE'; }).map(function (x) { return x.n; }).sort().join(','), res = ((p.res || {})[day] || []).map(function (r) { return r.svc; }).sort().join(',');
+      return (sh || res) ? String(p.name || '').replace(/\s+/g, ' ').trim() + '|' + sh + '|' + res : '';
+    }).filter(Boolean).sort();
+    return hash53(lines.join('\n'));
+  }
+  function setFromRows(rows) { var m = {}; (rows || []).forEach(function (r) { var svc = r[0], key = [svc, r[1], r[2], r[3], r[4]].join('|'); m[key] = { key: key, svc: svc, type: bucketType(svc), pos: r[1], start: r[2], startLabel: startLabel(r[2]), primary: !!r[3], rescue: !!r[4], offered: r[5] }; }); return m; }
+  function rowsFromSet(set) { return Object.keys(set).sort().map(function (k) { var x = set[k]; return [x.svc, x.pos, x.start, x.primary ? 1 : 0, x.rescue ? 1 : 0, x.offered]; }); }
+  /* diff of two route sets (objects from routeSet). added / removed / modified (offered count changed) */
+  function diffRoutes(prev, cur) {
+    var out = { added: [], removed: [], modified: [] }, slim = function (x) { return { type: x.type, svc: x.svc, start: x.start, startLabel: x.startLabel, offered: x.offered, rescue: x.rescue }; };
+    Object.keys(cur).sort().forEach(function (k) { if (!prev[k]) out.added.push(slim(cur[k])); else if (prev[k].offered !== cur[k].offered) { var s = slim(cur[k]); s.from = prev[k].offered; s.to = cur[k].offered; out.modified.push(s); } });
+    Object.keys(prev).sort().forEach(function (k) { if (!cur[k]) out.removed.push(slim(prev[k])); });
+    out.changed = !!(out.added.length || out.removed.length || out.modified.length);
+    return out;
+  }
+  /* The "routes" block stored in RosterInputs (json). prev = the previous inputs' routes block or null. Keeps every earlier change (last 12) so the page can tell what changed since a dispatcher made picks. */
+  function buildRoutesBlock(buckets, people, day, now, prev) {
+    if (!buckets) return null;
+    var set = routeSet(buckets), fp = hash53(routeLines(set).join('\n')), rfp = rosterFingerprint(people, day);
+    var total = Object.keys(set).reduce(function (n, k) { return n + set[k].offered; }, 0), out = { fp: fp, rosterFp: rfp, total: total, firstAt: now, changedAt: now, rosterChangedAt: now, checkedAt: now, changes: [], set: rowsFromSet(set) };
+    if (prev && prev.fp) {
+      out.firstAt = prev.firstAt || prev.changedAt || now; out.changes = (prev.changes || []).slice();
+      if (prev.fp === fp) { out.changedAt = prev.changedAt || now; }
+      else { var d = diffRoutes(setFromRows(prev.set || []), set); out.changes.push({ at: now, fromFp: prev.fp, added: d.added, removed: d.removed, modified: d.modified }); out.changes = out.changes.slice(-12); out.changedAt = now; }
+      out.rosterChangedAt = prev.rosterFp === rfp ? (prev.rosterChangedAt || now) : now;
+    }
+    return out;
+  }
+  var api = { STATIONS: STATIONS, DEFAULTS: DEFAULTS, ROLE_ORDER: ROLE_ORDER, dayIn: dayIn, addDays: addDays, nameKey: nameKey, svcGroup: svcGroup, shiftBlock: shiftBlock, classifyCallout: classifyCallout, countsFromBuckets: countsFromBuckets, gasType: gasType, nurseryIsEdv: nurseryIsEdv, groupMeans: groupMeans, fit: fit, build: build, paceText: paceText, hash53: hash53, bucketType: bucketType, startLabel: startLabel, routeSet: routeSet, routesFingerprint: routesFingerprint, rosterFingerprint: rosterFingerprint, diffRoutes: diffRoutes, setFromRows: setFromRows, buildRoutesBlock: buildRoutesBlock };
+  return api;
+})();
+/*ENGINE-END*/
+    /*ENGINE-START*/
+/* BRDZ Van Affinity engine: pure functions, no DOM, no network. Shared by the code block, the tests and the pipeline. */
+var VAEngine = (function () {
+  'use strict';
+  var TYPES = ['EDV', 'XL', 'L', 'CDV'];
+  var TYPE_NAME = { EDV: 'EDV', XL: 'Extra large', L: 'Large', CDV: 'CDV' };
+  var DEFAULTS = { windowDays: 30, minRuns: 1, nurseryTypes: ['XL', 'L'] };
+
+  function normName(n) {
+    return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  /* Van size from any of: Cortex serviceType, sign-out VAN SIZE, a type code. */
+  function vanType(s) {
+    var t = String(s || '').trim();
+    if (!t) return '';
+    var u = t.toUpperCase();
+    if (u === 'EDV' || /RIVIAN|ELECTRIC/.test(u)) return 'EDV';
+    if (u === 'CDV' || /CUSTOM DELIVERY/.test(u)) return 'CDV';
+    if (u === 'XL' || /EXTRA LARGE/.test(u)) return 'XL';
+    if (u === 'L' || /LARGE VAN/.test(u)) return 'L';
+    return '';
+  }
+  /* Route service type -> {kind, allowed[]}. Nursery and On-Road Experience = nursery (XL or L), Clifford Dec 11 2026. */
+  function routeRule(r, cfg) {
+    cfg = cfg || DEFAULTS;
+    var svc = String(r.svc || '');
+    var code = String(r.code || '').toUpperCase();
+    if (/^TX/.test(code) || /cycle\s*0/i.test(svc)) return { kind: 'CYCLE0', allowed: [], label: 'Cycle 0 (ignored)' };
+    if (+r.nurseryLevel > 0 || /nursery/i.test(svc)) return { kind: 'NURSERY', allowed: cfg.nurseryTypes.slice(), label: 'Nursery' + (+r.nurseryLevel > 0 ? ' L' + (+r.nurseryLevel) : '') };
+    if (/on-?road experience/i.test(svc)) return { kind: 'NURSERY', allowed: cfg.nurseryTypes.slice(), label: 'On-Road Experience (nursery)' };
+    var t = vanType(svc);
+    if (t) return { kind: t, allowed: [t], label: TYPE_NAME[t] + ' route' };
+    return { kind: 'UNKNOWN', allowed: [], label: svc || 'Unknown route type' };
+  }
+  function driverKey(tid, name) { return tid ? 't:' + String(tid).toUpperCase() : 'n:' + normName(name); }
+  function addDays(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+  /* history rows: {date, tid, name, vin4}. Returns {key: {vin4: {runs, last}}} counting distinct days in [today-windowDays, today-1]. */
+  function buildAffinity(history, today, cfg) {
+    cfg = cfg || DEFAULTS;
+    var from = addDays(today, -cfg.windowDays), aff = {}, seen = {};
+    (history || []).forEach(function (h) {
+      var d = String(h.date || '').slice(0, 10), v = String(h.vin4 || '').trim();
+      if (!d || !v || d < from || d >= today) return;
+      var keys = [];
+      if (h.tid) keys.push(driverKey(h.tid));
+      if (h.name) keys.push(driverKey('', h.name));
+      keys.forEach(function (k) {
+        var s = k + '|' + v + '|' + d;
+        if (seen[s]) return; seen[s] = 1;
+        var a = aff[k] || (aff[k] = {}), e = a[v] || (a[v] = { runs: 0, last: '' });
+        e.runs++; if (d > e.last) e.last = d;
+      });
+    });
+    return { aff: aff, from: from, to: addDays(today, -1) };
+  }
+  function histFor(affinity, route) {
+    var a = route.tid && affinity[driverKey(route.tid)];
+    if (!a || !Object.keys(a).length) a = affinity[driverKey('', route.driver)];
+    return a || {};
+  }
+  /* Driver's vans of a type, best first: runs desc, most recent desc, van name. */
+  function ranked(h, fleetByVin, type) {
+    return Object.keys(h).filter(function (v) { return fleetByVin[v] && fleetByVin[v].type === type; })
+      .map(function (v) { return { vin4: v, runs: h[v].runs, last: h[v].last }; })
+      .sort(function (a, b) { return b.runs - a.runs || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || String(fleetByVin[a.vin4].name).localeCompare(String(fleetByVin[b.vin4].name)); });
+  }
+  function vanState(v) { return v.grounded ? 'grounded' : v.unavailable ? 'unavailable' : v.lastResort ? 'lastResort' : 'ok'; }
+
+  /*
+   recommend(input) -> {rows, fleet, vanOwner, summary}
+   input: { today:'YYYY-MM-DD', routes:[{code, driver, tid, svc, nurseryLevel}], fleet:[{vin4, name, type, grounded, lastResort, unavailable, status}],
+            history:[{date, tid, name, vin4}], overrides:[{code, vin4, at}] (vin4 '' = dispatcher chose no van), cfg }
+  */
+  function recommend(input) {
+    var cfg = Object.assign({}, DEFAULTS, input.cfg || {});
+    var fleet = (input.fleet || []).filter(function (v) { return v.vin4 && TYPES.indexOf(v.type) >= 0; });
+    var byVin = {}; fleet.forEach(function (v) { byVin[v.vin4] = v; });
+    var A = buildAffinity(input.history, input.today, cfg);
+    var rows = [];
+    (input.routes || []).forEach(function (r) {
+      var rule = routeRule(r, cfg);
+      if (rule.kind === 'CYCLE0') return;
+      var h = histFor(A.aff, r), top = {};
+      TYPES.forEach(function (t) { top[t] = ranked(h, byVin, t); });
+      var cand = [];
+      rule.allowed.forEach(function (t) { cand = cand.concat(top[t]); });
+      cand.sort(function (a, b) { return b.runs - a.runs || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0); });
+      var total = cand.reduce(function (s, c) { return s + c.runs; }, 0);
+      rows.push({ code: r.code, driver: r.driver, tid: r.tid || '', svc: r.svc || '', rule: rule, top: top, cand: cand, total: total,
+        vin4: '', runs: 0, rank: -1, kind: '', why: '', flag: '', override: false });
+    });
+    rows.sort(function (a, b) { return String(a.code).localeCompare(String(b.code), 'en', { numeric: true }); });
+    var byCode = {}; rows.forEach(function (r) { byCode[r.code] = r; });
+    var owner = {};          // vin4 -> code
+    function give(row, vin4, kind, rank, runs) { row.vin4 = vin4; row.kind = kind; row.rank = rank; row.runs = runs || 0; owner[vin4] = row.code; }
+    function nm(v) { return byVin[v] ? byVin[v].name : v; }
+
+    /* 1. Saved overrides are fixed first (oldest first; a later override of the same van wins). */
+    var notes = [], ovs = (input.overrides || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }), ovByCode = {};
+    ovs.forEach(function (o) { if (byCode[o.code]) ovByCode[o.code] = o; });
+    Object.keys(ovByCode).map(function (c) { return ovByCode[c]; }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (o) {
+      var row = byCode[o.code], v = byVin[o.vin4];
+      row.override = true;
+      if (!o.vin4) { row.kind = 'manualBlank'; row.why = 'Dispatch chose no van'; return; }
+      if (!v) { row.override = false; notes.push(o.code + ': saved override ' + o.vin4 + ' is no longer in the fleet list, so it was dropped.'); return; }
+      if (v.grounded || v.unavailable) { row.override = false; notes.push(o.code + ': saved override ' + v.name + ' is now ' + (v.grounded ? 'grounded' : 'unavailable') + ', so it was dropped.'); return; }
+      if (row.rule.allowed.indexOf(v.type) < 0) { row.override = false; notes.push(o.code + ': saved override ' + v.name + ' is not service-type compliant, so it was dropped.'); return; }
+      if (owner[o.vin4]) { var prev = byCode[owner[o.vin4]]; prev.vin4 = ''; prev.kind = ''; prev.override = false; notes.push(prev.code + ': saved override lost ' + v.name + ' to a later override for ' + o.code + '.'); }
+      var hc = row.cand.filter(function (c) { return c.vin4 === o.vin4; })[0];
+      give(row, o.vin4, 'override', hc ? row.cand.indexOf(hc) : -1, hc ? hc.runs : 0);
+      row.why = 'Set by dispatch' + (v.lastResort ? ' (Last Resort van)' : '');
+    });
+    var open = function (r) { return !r.vin4 && !r.override && r.rule.allowed.length; };
+
+    /* 2. Affinity match: highest run count first, across the whole station. Last Resort, grounded and unavailable vans are skipped. */
+    var pairs = [];
+    rows.forEach(function (r) {
+      if (!open(r)) return;
+      r.cand.forEach(function (c, i) { if (c.runs >= cfg.minRuns && vanState(byVin[c.vin4]) === 'ok') pairs.push({ r: r, c: c, i: i }); });
+    });
+    pairs.sort(function (a, b) {
+      return b.c.runs - a.c.runs || (b.c.runs / (b.r.total || 1)) - (a.c.runs / (a.r.total || 1)) || a.i - b.i ||
+        (b.c.last > a.c.last ? 1 : b.c.last < a.c.last ? -1 : 0) || String(a.r.code).localeCompare(String(b.r.code), 'en', { numeric: true });
+    });
+    pairs.forEach(function (p) { if (!p.r.vin4 && !owner[p.c.vin4]) give(p.r, p.c.vin4, p.i === 0 ? 'top' : 'fallback', p.i, p.c.runs); });
+
+    /* 3. Free non-Last-Resort van of an allowed type (no familiar van left). Nursery: driver's most-driven of XL/L first, else the configured order. */
+    function free(types, lr) {
+      return fleet.filter(function (v) { return types.indexOf(v.type) >= 0 && !owner[v.vin4] && !v.grounded && !v.unavailable && (!!v.lastResort === lr); })
+        .sort(function (a, b) { return types.indexOf(a.type) - types.indexOf(b.type) || String(a.name).localeCompare(String(b.name)); });
+    }
+    function typeOrder(r) {
+      if (r.rule.allowed.length < 2) return r.rule.allowed;
+      var sums = {}; r.rule.allowed.forEach(function (t) { sums[t] = r.top[t].reduce(function (s, c) { return s + c.runs; }, 0); });
+      return r.rule.allowed.slice().sort(function (a, b) { return sums[b] - sums[a] || r.rule.allowed.indexOf(a) - r.rule.allowed.indexOf(b); });
+    }
+    /* Routes that can use only one van type are served before flexible ones (nursery / On-Road Experience: XL or L), so a flexible
+       route does not take the scarce type while its other type is free. */
+    var rigidFirst = rows.filter(function (r) { return r.rule.allowed.length === 1; }).concat(rows.filter(function (r) { return r.rule.allowed.length !== 1; }));
+    rigidFirst.forEach(function (r) { if (!open(r)) return; var f = free(typeOrder(r), false); if (f.length) give(r, f[0].vin4, 'pool', -1, 0); });
+
+    /* 3b. Avoid Last Resort by moving a flexible route (nursery / On-Road Experience) off a normal van that a still-open
+       single-type route needs, onto a free normal van of its other allowed type. Dispatch overrides are never moved.
+       Clifford Dec 11 2026: never recommend a Last Resort van while another compliant van is free. */
+    rows.forEach(function (need) {
+      if (!open(need) || need.rule.allowed.length !== 1) return;
+      var want = need.rule.allowed[0];
+      var flex = rows.filter(function (f) {
+        if (f === need || !f.vin4 || f.override || f.rule.allowed.length < 2 || f.rule.allowed.indexOf(want) < 0) return false;
+        var v = byVin[f.vin4]; return v && v.type === want && !v.lastResort && !v.grounded && !v.unavailable;
+      }).sort(function (a, b) { return (a.runs - b.runs) || String(b.code).localeCompare(String(a.code), 'en', { numeric: true }); });
+      for (var k = 0; k < flex.length && open(need); k++) {
+        var f = flex[k], alts = free(typeOrder(f).filter(function (t) { return t !== want; }), false);
+        if (!alts.length) continue;
+        var moved = f.vin4;
+        delete owner[moved];
+        give(f, alts[0].vin4, 'pool', -1, 0);
+        f.movedFor = need.code;
+        give(need, moved, 'pool', -1, 0);
+      }
+    });
+
+    /* 4. Last Resort vans, only after every other van of the type is taken: familiar Last Resort vans first, then any. */
+    var lrPairs = [];
+    rows.forEach(function (r) { if (!open(r)) return; r.cand.forEach(function (c, i) { var v = byVin[c.vin4]; if (v.lastResort && !v.grounded && !v.unavailable) lrPairs.push({ r: r, c: c, i: i }); }); });
+    lrPairs.sort(function (a, b) { return b.c.runs - a.c.runs || a.i - b.i; });
+    lrPairs.forEach(function (p) { if (!p.r.vin4 && !owner[p.c.vin4]) give(p.r, p.c.vin4, 'lastResort', p.i, p.c.runs); });
+    rows.forEach(function (r) { if (!open(r)) return; var f = free(typeOrder(r), true); if (f.length) give(r, f[0].vin4, 'lastResort', -1, 0); });
+
+    /* 5. Explain every row. */
+    rows.forEach(function (r) {
+      if (r.kind === 'override' || r.kind === 'manualBlank') return;
+      if (!r.rule.allowed.length) { r.kind = 'unknownType'; r.flag = 'Unknown route type "' + r.rule.label + '": pick by hand'; return; }
+      var skipped = [], lim = r.rank >= 0 ? r.rank : r.cand.length;
+      for (var i = 0; i < lim; i++) {
+        var c = r.cand[i], v = byVin[c.vin4], s = vanState(v), lab = '#' + (i + 1) + ' ' + v.name;
+        if (s === 'grounded') skipped.push(lab + ' grounded');
+        else if (s === 'unavailable') skipped.push(lab + ' ' + (v.status || 'not at this station'));
+        else if (s === 'lastResort' && r.kind !== 'lastResort') skipped.push(lab + ' Last Resort');
+        else if (owner[c.vin4] && owner[c.vin4] !== r.code) {
+          var o = byCode[owner[c.vin4]];
+          skipped.push(lab + ' taken by ' + o.driver + ' (' + (o.kind === 'override' ? 'set by dispatch' : o.runs + ' vs ' + c.runs) + ')');
+        }
+      }
+      var lead = skipped.length ? skipped.join('; ') + ' \u2192 ' : '';
+      if (r.kind === 'top') r.why = 'Top pick';
+      else if (r.kind === 'fallback') r.why = lead + 'used #' + (r.rank + 1);
+      else if (r.kind === 'pool') r.why = lead + (r.cand.length ? 'no familiar van free: ' : 'no history on this van type: ') + 'free ' + TYPE_NAME[byVin[r.vin4].type] + ' van' +
+        (r.movedFor ? ' (moved from ' + TYPE_NAME[r.rule.allowed.filter(function (t) { return t !== byVin[r.vin4].type; })[0]] + ' so ' + r.movedFor + ' does not need a Last Resort van)' : '');
+      else if (r.kind === 'lastResort') r.why = lead + 'LAST RESORT van: every other ' + TYPE_NAME[byVin[r.vin4].type] + ' van is taken';
+      else {
+        r.kind = 'notCompliant';
+        r.flag = 'Not service-type compliant: no ' + r.rule.allowed.map(function (t) { return TYPE_NAME[t]; }).join(' or ') + ' van available';
+        r.why = lead.replace(/ \u2192 $/, '');
+      }
+    });
+    return { rows: rows, byVin: byVin, owner: owner, notes: notes, window: { from: A.from, to: A.to }, summary: summarize(rows) };
+  }
+  function summarize(rows) {
+    var s = { routes: rows.length, top: 0, fallback: 0, pool: 0, lastResort: 0, notCompliant: 0, override: 0, blank: 0, unknownType: 0 };
+    rows.forEach(function (r) {
+      if (r.kind === 'override') s.override++;
+      else if (r.kind === 'manualBlank' || r.kind === 'conflictBlank') s.blank++;
+      else if (s[r.kind] !== undefined) s[r.kind]++;
+    });
+    return s;
+  }
+  /*
+   Live override between Submits (Clifford rule 5): give vin4 to row `code`. If another row holds that van, that row is blanked
+   and flagged so dispatch re-picks. Returns {result, blanked: {code, driver, van} | null}. Mutates result.
+  */
+  function applyOverride(result, code, vin4) {
+    var row = result.rows.filter(function (r) { return r.code === code; })[0];
+    if (!row) return { result: result, blanked: null, error: 'Unknown route ' + code };
+    var v = vin4 ? result.byVin[vin4] : null;
+    if (vin4 && !v) return { result: result, blanked: null, error: 'Unknown van' };
+    if (v && (v.grounded || v.unavailable)) return { result: result, blanked: null, error: v.name + ' is ' + (v.grounded ? 'grounded' : 'not available') };
+    if (v && row.rule.allowed.indexOf(v.type) < 0) return { result: result, blanked: null, error: v.name + ' is ' + TYPE_NAME[v.type] + ': not service-type compliant for this ' + row.rule.label };
+    var blanked = null;
+    if (row.vin4 && result.owner[row.vin4] === code) delete result.owner[row.vin4];
+    if (vin4 && result.owner[vin4] && result.owner[vin4] !== code) {
+      var other = result.rows.filter(function (r) { return r.code === result.owner[vin4]; })[0];
+      blanked = { code: other.code, driver: other.driver, van: v.name };
+      other.vin4 = ''; other.runs = 0; other.rank = -1; other.kind = 'conflictBlank'; other.override = false;
+      other.flag = 'Blanked: ' + v.name + ' was given to ' + row.driver + ' (' + row.code + ') by dispatch. Pick another van.';
+      other.why = '';
+    }
+    row.override = true; row.flag = '';
+    if (vin4) {
+      var hc = row.cand.filter(function (c) { return c.vin4 === vin4; })[0];
+      row.vin4 = vin4; row.kind = 'override'; row.rank = hc ? row.cand.indexOf(hc) : -1; row.runs = hc ? hc.runs : 0;
+      row.why = 'Set by dispatch' + (v.lastResort ? ' (Last Resort van)' : '');
+      result.owner[vin4] = code;
+    } else { row.vin4 = ''; row.kind = 'manualBlank'; row.runs = 0; row.rank = -1; row.why = 'Dispatch chose no van'; }
+    result.summary = summarize(result.rows);
+    return { result: result, blanked: blanked };
+  }
+  /* Vans a row may be given by hand: compliant types only; grounded/unavailable listed but disabled. */
+  function choicesFor(result, code) {
+    var row = result.rows.filter(function (r) { return r.code === code; })[0];
+    if (!row) return [];
+    var runs = {}; row.cand.forEach(function (c) { runs[c.vin4] = c.runs; });
+    return Object.keys(result.byVin).map(function (k) { return result.byVin[k]; })
+      .filter(function (v) { return row.rule.allowed.indexOf(v.type) >= 0; })
+      .map(function (v) {
+        var holder = result.owner[v.vin4] && result.owner[v.vin4] !== code ? result.rows.filter(function (r) { return r.code === result.owner[v.vin4]; })[0] : null;
+        return { vin4: v.vin4, name: v.name, type: v.type, runs: runs[v.vin4] || 0, disabled: !!(v.grounded || v.unavailable),
+          state: v.grounded ? 'grounded' : v.unavailable ? (v.status || 'unavailable') : v.lastResort ? 'Last Resort' : '', holder: holder ? holder.driver + ' ' + holder.code : '' };
+      })
+      .sort(function (a, b) { return (a.disabled - b.disabled) || (b.runs - a.runs) || (!!a.holder - !!b.holder) || String(a.name).localeCompare(String(b.name)); });
+  }
+  /* Fleet tab rows (objects with lower-case headers) -> engine fleet for one station. */
+  function fleetFromRows(rows, station) {
+    var t = function (x) { return String(x).toUpperCase() === 'TRUE'; };
+    return (rows || []).filter(function (r) { return String(r.station).toUpperCase() === station && r.vin4; }).map(function (r) {
+      var st = t(r.grounded) ? 'Grounded' + (r.cortex_status === 'GROUNDED' ? ' (Cortex)' : r.signout_status ? ' (sign-out: ' + r.signout_status + ')' : '')
+        : t(r.unavailable) ? (r.unavailable_reason || 'Unavailable') : t(r.last_resort) ? 'Last Resort' : (r.signout_status || 'Operational');
+      return { vin4: String(r.vin4), name: r.van_name || '#' + r.vin4, type: vanType(r.van_type), grounded: t(r.grounded), lastResort: t(r.last_resort), unavailable: t(r.unavailable), status: st, vin: /^[A-HJ-NPR-Z0-9]{17}$/i.test(String(r.vin || '').trim()) && String(r.vin).trim().slice(-4) === String(r.vin4) ? String(r.vin).trim().toUpperCase() : '', vanNo: /^\d{1,4}$/.test(String(r.van_no || '').trim()) ? String(+String(r.van_no).trim()) : '' };
+    });
+  }
+  /* Late RTS snapshot JSON -> engine routes (TX / Cycle 0 dropped later by routeRule). */
+  function routesFromSnapshot(snap) {
+    return ((snap && snap.routes) || []).filter(function (r) { return r.code && !/^TX/i.test(r.code); }).map(function (r) {
+      return { code: r.code, driver: r.driver || '', tid: (r.transporterIds && r.transporterIds.length === 1) ? r.transporterIds[0] : '', svc: r.svc || r.serviceTypeName || '', nurseryLevel: r.nurseryLevel || 0 };
+    });
+  }
+  return { fleetFromRows: fleetFromRows, routesFromSnapshot: routesFromSnapshot, TYPES: TYPES, TYPE_NAME: TYPE_NAME, DEFAULTS: DEFAULTS, normName: normName, vanType: vanType, routeRule: routeRule,
+    driverKey: driverKey, addDays: addDays, buildAffinity: buildAffinity, recommend: recommend, applyOverride: applyOverride, choicesFor: choicesFor, summarize: summarize };
+})();
+/*ENGINE-END*/
+    /*NAMES-START*/
+/* BRDZ strict driver-name matching (Dec 14 2026, Clifford: replace silent nameKey merges).
+   - Exact match on the FULL normalized name (case, accents, punctuation, spacing, Jr/Sr/II/III/IV ignored), or on an alias someone saved.
+   - No first+last shortcuts, no first-initial guesses.
+   - A key that points at two different people is AMBIGUOUS and is refused (e.g. two "Ashley Smith" at DII5, or Cortex's "Ashley Smith (2)").
+   Pure functions, no DOM, no network. Same file in the pages, the box tests and the Cortex extension. */
+var BRDZNames = (function () {
+  'use strict';
+  var SUFFIX = { jr: 1, sr: 1, ii: 1, iii: 1, iv: 1 };
+  function dupTag(n) { return /\(\s*\d+\s*\)\s*$/.test(String(n || '')); }
+  function norm(n) {
+    var s = String(n == null ? '' : n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/\(\s*\d+\s*\)\s*$/, ' ').replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    return s.split(' ').filter(function (t) { return t && !SUFFIX[t]; }).join(' ');
+  }
+  /* people: [{id, name, aliases?: [..]}] (id = any stable string; the canonical name is fine when names are unique).
+     extraAliases: [{name|id, alias}] (alias rows from the Driver Vehicle Prefs tab). */
+  function buildIndex(people, extraAliases) {
+    var idx = { keys: {}, byId: {}, dup: {} };
+    function add(key, id) { if (!key) return; var s = idx.keys[key] || (idx.keys[key] = []); if (s.indexOf(id) < 0) s.push(id); }
+    (people || []).forEach(function (p) {
+      if (!p || !p.id) return;
+      idx.byId[p.id] = p;
+      var k = norm(p.name);
+      if (dupTag(p.name)) idx.dup[k] = 1;           // Cortex "(2)": the plain name is shared by two people
+      add(k, p.id);
+      (p.aliases || []).forEach(function (a) { add(norm(a), p.id); });
+    });
+    (extraAliases || []).forEach(function (x) {
+      var id = x.id || null;
+      if (!id && x.name) { var c = idx.keys[norm(x.name)]; if (c && c.length === 1) id = c[0]; }
+      if (id && idx.byId[id]) String(x.alias || '').split(/[;|]/).forEach(function (a) { add(norm(a), id); });
+    });
+    return idx;
+  }
+  /* -> {status:'ok'|'ambiguous'|'none', id, candidates} */
+  function match(idx, name) {
+    var k = norm(name);
+    if (!k) return { status: 'none', id: '', candidates: [] };
+    var c = idx.keys[k] || [];
+    if (dupTag(name) || idx.dup[k] && c.length) return { status: 'ambiguous', id: '', candidates: c.slice() };
+    if (c.length === 1) return { status: 'ok', id: c[0], candidates: c.slice() };
+    if (c.length > 1) return { status: 'ambiguous', id: '', candidates: c.slice() };
+    return { status: 'none', id: '', candidates: [] };
+  }
+  /* Ambiguous keys in an index (for the "fix names" note). */
+  function ambiguous(idx) { return Object.keys(idx.keys).filter(function (k) { return idx.keys[k].length > 1 || idx.dup[k]; }); }
+  /* Match one name against a list of option labels (Cortex DA dropdown): exact full name or alias only; refuses 0 or 2+. */
+  function pickOption(labels, name, aliases) {
+    var want = [norm(name)].concat((aliases || []).map(norm)).filter(Boolean);
+    if (dupTag(name)) return { status: 'ambiguous', index: -1, hits: [] };
+    var hits = [];
+    (labels || []).forEach(function (l, i) { if (want.indexOf(norm(l)) >= 0) hits.push(i); });
+    if (hits.length === 1) return { status: 'ok', index: hits[0], hits: hits };
+    return { status: hits.length ? 'ambiguous' : 'none', index: -1, hits: hits };
+  }
+  var api = { norm: norm, dupTag: dupTag, buildIndex: buildIndex, match: match, ambiguous: ambiguous, pickOption: pickOption };
+  return api;
+})();
+/*NAMES-END*/
+    /*NIGHTPLAN-START*/
+/* BRDZ Night Plan core (Dec 14 2026, Clifford): vehicle-type recommendation for the night roster, van suggestions with pins
+   (ported Van Affinity engine), morning drift check + re-pick, plan diff for the "changed meanwhile" warning, and the printable
+   Driver Sign-In Roster. Pure functions: no DOM, no network, no ids/phones. Needs VAEngine and BRDZNames (globals in the pages). */
+var NPCore = (function () {
+  'use strict';
+  var VA = (typeof VAEngine !== 'undefined') ? VAEngine : (typeof require === 'function' ? require('../van-affinity/src/engine.js') : null);
+  var NM = (typeof BRDZNames !== 'undefined') ? BRDZNames : (typeof require === 'function' ? require('./names.js') : null);
+  var TYPES = ['EDV', 'XL', 'L', 'CDV'];
+  var GROUP = { EDV: 'EDV', XL: 'GAS', L: 'GAS', CDV: 'CDV' };
+  var SET = { paceDays: 42, affinityDays: 30, affinityWeight: 3, shrinkDays: 2, unknownPenalty: 10, prefBonus: 25, prefPenalty: 60 };
+  var VAN_ROLES = { EDV: 1, XL: 1, L: 1, CDV: 1, Gas: 1, Nursery: 1, 'ORE Driver': 1, Sweeper: 1 };
+  function addDays(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  /* Cortex service type -> EDV / XL / L / CDV ('' for nursery, ORE, Cycle 0 or a type without a size). */
+  function typeOfSvc(svc) { var s = String(svc || ''); if (/nursery|on-?road|cycle\s*0|dsp initiated|\btx\b/i.test(s)) return ''; return VA.vanType(s); }
+  function truthy(v) { return v === true || /^(true|yes|y|1|x)$/i.test(String(v == null ? '' : v).trim()); }
+
+  /* ---------- per-driver stats: pace by group (EDV / gas XL+L / CDV, and XL and L alone) + van days by type ---------- */
+  function stats(o) {
+    var st = o.station, day = o.day, idx = o.idx, set = Object.assign({}, SET, o.settings || {});
+    var pFrom = addDays(day, -set.paceDays), aFrom = addDays(day, -set.affinityDays), out = {}, miss = { pace: { none: 0, ambiguous: 0 }, van: { none: 0, ambiguous: 0 } };
+    function rec(id) { return out[id] || (out[id] = { pace: {}, aff: { EDV: 0, XL: 0, L: 0, CDV: 0 }, _p: {}, _a: {} }); }
+    (o.paceRows || []).forEach(function (r) {
+      if (String(r.station).toUpperCase() !== st) return;
+      var d = String(r.date || '').slice(0, 10); if (!d || d < pFrom || d >= day) return;
+      var t = typeOfSvc(r.service_type); if (!t) return;
+      var b = parseFloat(r.behind_min); if (!isFinite(b)) return;
+      var m = NM.match(idx, r.driver_name); if (m.status !== 'ok') { miss.pace[m.status]++; return; }
+      var x = rec(m.id);
+      [GROUP[t], t === 'XL' || t === 'L' ? t : null].forEach(function (g) { if (!g) return; var a = x._p[g] || (x._p[g] = { s: 0, n: 0 }); a.s += b; a.n++; });
+    });
+    (o.vanRows || []).forEach(function (r) {
+      if (String(r.station).toUpperCase() !== st) return;
+      var d = String(r.date || '').slice(0, 10); if (!d || d < aFrom || d >= day) return;
+      var t = VA.vanType(r.van_type); if (!t) return;
+      var m = NM.match(idx, r.driver_name); if (m.status !== 'ok') { miss.van[m.status]++; return; }
+      var x = rec(m.id), k = t + '|' + d; if (x._a[k]) return; x._a[k] = 1; x.aff[t]++;
+    });
+    var sums = {};
+    Object.keys(out).forEach(function (id) {
+      var x = out[id];
+      Object.keys(x._p).forEach(function (g) { var a = x._p[g]; x.pace[g] = { avg: Math.round(a.s / a.n * 10) / 10, n: a.n }; var S = sums[g] || (sums[g] = { s: 0, n: 0 }); S.s += a.s; S.n += a.n; });
+      delete x._p; delete x._a;
+    });
+    var means = {}; ['EDV', 'GAS', 'CDV', 'XL', 'L'].forEach(function (g) { means[g] = sums[g] && sums[g].n ? sums[g].s / sums[g].n : 0; });
+    return { byId: out, means: means, missed: miss, from: { pace: pFrom, aff: aFrom } };
+  }
+  function shrunk(p, mean, set) { if (!p || !p.n) return mean + set.unknownPenalty; return (p.avg * p.n + mean * set.shrinkDays) / (p.n + set.shrinkDays); }
+  /* Score of driver id on type t (higher = better). prefs = {EDV, Gas, CDV} booleans for this driver. */
+  function score(id, t, S, prefs, set) {
+    set = Object.assign({}, SET, set || {});
+    var x = (S.byId && S.byId[id]) || { pace: {}, aff: {} }, g = GROUP[t], pf = prefs || {};
+    var s = -shrunk(x.pace[g], S.means[g] || 0, set) + set.affinityWeight * ((x.aff && x.aff[t]) || 0);
+    var any = truthy(pf.EDV) || truthy(pf.Gas) || truthy(pf.CDV);
+    if (any) {
+      var ok = t === 'EDV' ? truthy(pf.EDV) : t === 'CDV' ? truthy(pf.CDV) : truthy(pf.Gas);
+      s += ok ? set.prefBonus : -set.prefPenalty;
+    }
+    return s;
+  }
+  /* Split gas-route drivers between XL / L / CDV.
+     drivers [{id, name, fixed?}] (fixed = type set by the person rostering: kept and counted first). caps {XL, L, CDV}.
+     Returns {byId: {id: {type, why, over}}, warn: []}. Greedy by regret, then pairwise swaps until no swap improves the total. */
+  function splitGas(drivers, caps, S, prefsById, set) {
+    var G = ['XL', 'L', 'CDV'], left = {}, out = {}, warn = [];
+    G.forEach(function (t) { left[t] = Math.max(0, parseInt(caps && caps[t], 10) || 0); });
+    var free = [];
+    drivers.forEach(function (d) {
+      if (d.fixed && G.indexOf(d.fixed) >= 0) { out[d.id] = { type: d.fixed, why: 'Set by dispatch', fixed: true }; if (left[d.fixed] > 0) left[d.fixed]--; else out[d.id].over = true; }
+      else free.push(d);
+    });
+    var sc = {}; free.forEach(function (d) { sc[d.id] = {}; G.forEach(function (t) { sc[d.id][t] = score(d.id, t, S, prefsById && prefsById[d.id], set); }); });
+    function order(id) { return G.slice().sort(function (a, b) { return sc[id][b] - sc[id][a] || G.indexOf(a) - G.indexOf(b); }); }
+    var q = free.slice().sort(function (a, b) { var oa = order(a.id), ob = order(b.id); return (sc[b.id][ob[0]] - sc[b.id][ob[1]]) - (sc[a.id][oa[0]] - sc[a.id][oa[1]]) || String(a.name).localeCompare(String(b.name)); });
+    q.forEach(function (d) {
+      var o = order(d.id), t = o.filter(function (x) { return left[x] > 0; })[0];
+      if (t) { left[t]--; out[d.id] = { type: t }; } else { out[d.id] = { type: o[0], over: true }; }
+    });
+    /* swap improvement among the free drivers */
+    var ids = free.map(function (d) { return d.id; }), improved = true, guard = 0;
+    while (improved && guard++ < 50) {
+      improved = false;
+      for (var i = 0; i < ids.length; i++) for (var j = i + 1; j < ids.length; j++) {
+        var a = out[ids[i]], b = out[ids[j]]; if (a.type === b.type || a.over || b.over) continue;
+        var gain = sc[ids[i]][b.type] + sc[ids[j]][a.type] - sc[ids[i]][a.type] - sc[ids[j]][b.type];
+        if (gain > 1e-9) { var t = a.type; a.type = b.type; b.type = t; improved = true; }
+      }
+      /* move into free capacity */
+      ids.forEach(function (id) { var a = out[id]; if (a.over) return; G.forEach(function (t) { if (t !== a.type && left[t] > 0 && sc[id][t] > sc[id][a.type] + 1e-9) { left[a.type]++; left[t]--; a.type = t; improved = true; } }); });
+    }
+    free.forEach(function (d) {
+      var a = out[d.id], pf = (prefsById && prefsById[d.id]) || {}, x = (S.byId[d.id] || { pace: {}, aff: {} });
+      var bits = [];
+      if (truthy(pf.CDV) && a.type === 'CDV') bits.push('CDV preference');
+      else if ((truthy(pf.Gas) || truthy(pf.EDV) || truthy(pf.CDV)) && !(a.type === 'CDV' ? truthy(pf.CDV) : truthy(pf.Gas))) bits.push('preference not possible (counts full)');
+      var p = x.pace[GROUP[a.type]]; bits.push(p && p.n ? 'pace ' + (GROUP[a.type] === 'GAS' ? 'gas' : a.type) + ' ' + Math.round(p.avg) + ' min (' + p.n + 'd)' : 'no ' + (GROUP[a.type] === 'GAS' ? 'gas' : a.type) + ' pace');
+      if (x.aff && x.aff[a.type]) bits.push(x.aff[a.type] + ' ' + a.type + ' van day' + (x.aff[a.type] === 1 ? '' : 's'));
+      a.why = (a.over ? 'Over the ' + a.type + ' count: ' : '') + bits.join(' · ');
+    });
+    G.forEach(function (t) { var n = drivers.filter(function (d) { return out[d.id] && out[d.id].type === t; }).length, cap = parseInt(caps && caps[t], 10) || 0; if (n > cap) warn.push((n - cap) + ' more ' + t + ' driver' + (n - cap === 1 ? '' : 's') + ' than ' + t + ' routes'); if (n < cap) warn.push((cap - n) + ' ' + t + ' route' + (cap - n === 1 ? '' : 's') + ' without a driver'); });
+    return { byId: out, warn: warn };
+  }
+  /* Gas count -> XL / L / CDV estimate from the usable vans of each type (largest remainder). Used only when the compiled inputs do not carry countsByType. */
+  function estimateGasSplit(gas, fleet) {
+    var G = ['XL', 'L', 'CDV'], n = {}, tot = 0;
+    G.forEach(function (t) { n[t] = (fleet || []).filter(function (v) { return v.type === t && !v.grounded && !v.unavailable && !v.lastResort; }).length; tot += n[t]; });
+    var out = { XL: 0, L: 0, CDV: 0 }; gas = Math.max(0, +gas || 0);
+    if (!tot) { out.L = gas; return out; }
+    var rem = [], used = 0;
+    G.forEach(function (t) { var e = gas * n[t] / tot; out[t] = Math.floor(e); used += out[t]; rem.push({ t: t, r: e - out[t] }); });
+    rem.sort(function (a, b) { return b.r - a.r || G.indexOf(a.t) - G.indexOf(b.t); });
+    for (var i = 0; used < gas; i = (i + 1) % rem.length) { out[rem[i].t]++; used++; }
+    return out;
+  }
+
+  /* ---------- van suggestions (ported Van Affinity engine) ---------- */
+  var SVC = { EDV: 'Standard Parcel Electric - Rivian', XL: 'Standard Parcel - Extra Large Van', L: 'Standard Parcel - Large Van', CDV: 'Standard Parcel - Custom Delivery Van', NURSERY: 'Nursery', ORE: 'On-Road Experience' };
+  function tidMap(ids) { var m = {}; ids.forEach(function (id, i) { m[id] = 'DRV' + (i + 1); }); return m; }
+  /* VanHistory rows -> engine history keyed by strict-matched driver (ambiguous / unknown names are left out and counted). */
+  function resolveHistory(vanRows, station, idx, tids) {
+    var out = [], miss = { none: 0, ambiguous: 0 };
+    (vanRows || []).forEach(function (h) {
+      if (String(h.station).toUpperCase() !== station || !h.vin4) return;
+      var m = NM.match(idx, h.driver_name); if (m.status !== 'ok') { miss[m.status]++; return; }
+      if (!tids[m.id]) return;
+      out.push({ date: h.date, tid: tids[m.id], name: '', vin4: String(h.vin4) });
+    });
+    return { history: out, missed: miss };
+  }
+  /* rows [{key, id, name, type ('EDV'|'XL'|'L'|'CDV'), role}] -> engine routes. Nursery / ORE driver = nursery rule (XL or L). */
+  function engineRoutes(rows, tids) {
+    return rows.map(function (r) {
+      var svc = r.role === 'Nursery' ? (r.type === 'EDV' ? SVC.EDV : SVC.NURSERY) : r.role === 'ORE Driver' ? SVC.ORE : SVC[r.type] || '';
+      return { code: r.key, driver: r.name, tid: tids[r.id] || '', svc: svc, nurseryLevel: 0 };
+    });
+  }
+  /* pins {key: vin4 | ''} (with at) -> engine overrides; a pin survives every re-plan until it is removed. */
+  function pinsToOverrides(pins) { return Object.keys(pins || {}).map(function (k) { var p = pins[k]; return { code: k, vin4: typeof p === 'object' ? p.vin4 : p, at: typeof p === 'object' ? p.at || 0 : 0 }; }); }
+  function suggestVans(o) {
+    return VA.recommend({ today: o.today, routes: engineRoutes(o.rows, o.tids), fleet: o.fleet, history: o.history, overrides: pinsToOverrides(o.pins) });
+  }
+
+  /* ---------- morning: drift check ---------- */
+  /* plan [{driver, wave, role, route_type, van (vin4), pinned}] ; routes [{code, driver, svc, nurseryLevel, duration, wave}] (Cortex, today)
+     byVin {vin4: {grounded, unavailable, status, name, type}} (Fleet tab: grounded = Cortex GROUNDED or sign-out Down)
+     signout {vin4: status} (direct sign-out read, optional) ; aliases [{name, alias}] */
+  function drift(o) {
+    var routes = (o.routes || []).filter(function (r) { return r.code && !/^TX/i.test(r.code); });
+    var ridx = NM.buildIndex(routes.filter(function (r) { return r.driver; }).map(function (r) { return { id: r.code, name: r.driver }; }), o.aliases);
+    var used = {}, rows = [];
+    (o.plan || []).forEach(function (p, i) {
+      var row = { key: 'P' + i, driver: p.driver, wave: p.wave || '', role: p.role || '', type: p.route_type || '', van: (p.confirmed_at ? (p.confirmed_van || '') : (p.confirmed_van || p.van || p.suggested_van || '')), pinned: truthy(p.pinned), code: '', svc: '', flags: [], fromPlan: true };
+      var m = NM.match(ridx, p.driver);
+      if (m.status === 'ok') {
+        var r = routes.filter(function (x) { return x.code === m.id; })[0];
+        row.code = r.code; row.svc = r.svc; row.duration = r.duration || ''; row.cortexWave = r.wave || ''; used[r.code] = 1;
+        var rule = VA.routeRule(r); if (rule.kind === 'NURSERY' && row.role === 'Nursery' && String(row.type).toUpperCase() === 'EDV') rule = { kind: 'NURSERY', allowed: rule.allowed.concat(['EDV']), label: rule.label + ' on an EDV' };
+        var vt = row.van && o.byVin[row.van] ? o.byVin[row.van].type : (row.type || '');
+        if (rule.kind !== 'UNKNOWN' && vt && rule.allowed.indexOf(vt) < 0) row.flags.push({ k: 'moved', t: 'Moved: now on ' + r.code + ' (' + rule.label + '), not a ' + vt + ' route' });
+        else if (rule.kind !== 'UNKNOWN' && rule.kind !== 'NURSERY' && row.type && rule.allowed.indexOf(row.type) < 0) row.flags.push({ k: 'moved', t: 'Moved: planned ' + row.type + ', Cortex has ' + rule.label });
+        row.rule = rule;
+      } else if (m.status === 'ambiguous') row.flags.push({ k: 'name', t: 'Name matches more than one Cortex driver: pick by hand (add an alias)' });
+      else row.flags.push({ k: 'callout', t: 'Not on a Cortex route today (called out, moved off, or name differs)' });
+      var v = row.van && o.byVin[row.van], so = row.van && o.signout ? o.signout[row.van] : '';
+      if (row.van && (!v || v.grounded || v.unavailable || /down|grounded/i.test(so || ''))) row.flags.push({ k: 'vanDown', t: 'Van ' + (v ? v.name : row.van) + ' is ' + (!v ? 'no longer in the fleet list' : v.grounded || /down|grounded/i.test(so || '') ? 'down' + (so && /down/i.test(so) ? ' (sign-out sheet)' : v.status ? ' (' + v.status + ')' : '') : (v.status || 'not available')) });
+      rows.push(row);
+    });
+    routes.forEach(function (r) {
+      if (used[r.code]) return;
+      rows.push({ key: 'C' + r.code, driver: r.driver || '', wave: r.wave || '', role: '', type: typeOfSvc(r.svc), van: '', pinned: false, code: r.code, svc: r.svc, duration: r.duration || '', rule: VA.routeRule(r), fromPlan: false,
+        flags: [{ k: 'new', t: r.driver ? 'In Cortex but not in the night plan' : 'Route has no driver in Cortex' }] });
+    });
+    /* the same van on two rows */
+    var seen = {}; rows.forEach(function (r) { if (!r.van) return; if (seen[r.van]) { r.flags.push({ k: 'dupVan', t: 'Same van as ' + seen[r.van] }); } else seen[r.van] = r.driver || r.code; });
+    return { rows: rows, flagged: rows.filter(function (r) { return r.flags.length; }).length };
+  }
+  /* Re-pick only flagged rows: every unflagged row keeps its van as a pin. rows from drift() (+ edits). Returns {res, byKey}. */
+  function repick(o) {
+    var rows = o.rows.filter(function (r) { return r.code && r.driver && !r.flags.some(function (f) { return f.k === 'callout' || f.k === 'name'; }); });
+    var pins = {};
+    rows.forEach(function (r) { var flagged = (o.flagged || {})[r.key]; if (!flagged && r.van) pins[r.key] = { vin4: r.van, at: 1 }; });
+    var routes = rows.map(function (r) { return { code: r.key, driver: r.driver, tid: (o.tids && o.tids[r.driver]) || '', svc: (r.role === 'Nursery' && String(r.type).toUpperCase() === 'EDV') ? SVC.EDV : (r.svc || SVC[r.type] || ''), nurseryLevel: 0 }; });
+    var res = VA.recommend({ today: o.today, routes: routes, fleet: o.fleet, history: o.history || [], overrides: pinsToOverrides(pins) });
+    var byKey = {}; res.rows.forEach(function (x) { byKey[x.code] = x; });
+    return { res: res, byKey: byKey };
+  }
+  /* What changed in the shared plan since my base copy: [{driver, field, from, to}] */
+  function diffPlans(base, now) {
+    var F = ['route_type', 'wave', 'role', 'suggested_van', 'pinned', 'confirmed_van', 'route_code'], out = [], b = {}, n = {};
+    (base || []).forEach(function (r) { b[r.driver] = r; }); (now || []).forEach(function (r) { n[r.driver] = r; });
+    Object.keys(n).forEach(function (d) { if (!b[d]) { out.push({ driver: d, field: 'row', from: '', to: 'added' }); return; } F.forEach(function (f) { var x = String(b[d][f] == null ? '' : b[d][f]), y = String(n[d][f] == null ? '' : n[d][f]); if (x !== y) out.push({ driver: d, field: f, from: x, to: y }); }); });
+    Object.keys(b).forEach(function (d) { if (!n[d]) out.push({ driver: d, field: 'row', from: 'present', to: 'removed' }); });
+    return out;
+  }
+  /* ---------- printable Driver Sign-In Roster (modeled on Zatch's layout; columns adjustable with Clifford) ---------- */
+  var SIGNIN_COLS = ['Driver', 'Van', 'Wave', 'Time Out', 'Initials', 'Phone', 'Battery', 'Keys', 'Headlamps'];
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function waveMin(w) { var m = /(\d{1,2}):(\d{2})\s*([AP])M/i.exec(String(w || '')); return m ? (+m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : 9999; }
+  /* rows [{driver, van (label), wave, code, type}] ; Phone / Battery / Keys / Headlamps are left blank to fill in by hand (no phone numbers are printed). */
+  function signInHtml(o) {
+    var rows = (o.rows || []).slice().sort(function (a, b) { return waveMin(a.wave) - waveMin(b.wave) || String(a.driver).localeCompare(String(b.driver)); });
+    var cols = o.columns || SIGNIN_COLS, W = { Driver: 22, Van: 16, Wave: 9, 'Time Out': 11, Initials: 8, Phone: 9, Battery: 8, Keys: 7, Headlamps: 10 };
+    var d = new Date(o.date + 'T12:00:00Z'), dl = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }).format(d);
+    var h = '<div class="np-roster"><div class="np-rtitle"><div><p class="np-eyebrow">BIG RED DELIVERY · ' + esc(o.station) + '</p><h2>Driver Sign-In Roster</h2></div><div class="np-rdate"><strong>' + esc(dl) + '</strong><span>' +
+      rows.filter(function (r) { return r.van; }).length + ' vans assigned' + (o.status ? ' · ' + esc(o.status) : '') + '</span></div></div>';
+    h += '<table class="np-rtable"><colgroup>' + cols.map(function (c) { return '<col style="width:' + (W[c] || 8) + '%">'; }).join('') + '</colgroup><thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      h += '<tr>' + cols.map(function (c) { var v = c === 'Driver' ? r.driver : c === 'Van' ? r.van : c === 'Wave' ? waveLabel(r.wave, true) : ''; return '<td class="' + (c === 'Driver' || c === 'Van' || c === 'Wave' ? 'np-k' : 'np-fill') + '">' + esc(v) + '</td>'; }).join('') + '</tr>';
+    });
+    h += '</tbody></table><div class="np-rfoot"><section><h3>Backup drivers</h3><p>' + (o.bud && o.bud.length ? o.bud.map(esc).join(' · ') : '________________________') + '</p></section><section><h3>Dispatcher signature</h3><p>________________________</p></section></div></div>';
+    return h;
+  }
+  /* ---------- round 2 (Dec 14 2026) ---------- */
+  /* The 10:05 AM shift block is called "Cycle 1" on screen. The stored wave stays "10:05 AM" (the Cortex extension compares it with Cortex). */
+  function waveLabel(w, withTime) { var s = String(w == null ? '' : w).trim(); return /^0?10:05\s*AM$/i.test(s) ? (withTime ? 'Cycle 1 (' + s.replace(/^0/, '').toUpperCase().replace(/\s+/, ' ') + ')' : 'Cycle 1') : s; }
+  /* Rostering window in station time. open: 5:00 PM until 5:00 AM (the roster for the next day stays editable overnight).
+     autoDue: the page is open, the last 6:00 PM has passed since the data was last read (lastAt, ms) -> refresh once. now/lastAt in ms. */
+  var WINDOW = { openHour: 17, closeHour: 5, autoHour: 18 };
+  function localMin(tz, ms) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)), h = 0, m = 0; p.forEach(function (x) { if (x.type === 'hour') h = +x.value; if (x.type === 'minute') m = +x.value; }); return h * 60 + m; }
+  function rosterWindow(tz, now, lastAt, cfg) {
+    var c = Object.assign({}, WINDOW, cfg || {}), m = localMin(tz, now);
+    var open = m >= c.openHour * 60 || m < c.closeHour * 60;
+    var sinceAuto = (m - c.autoHour * 60 + 1440) % 1440, lastAuto = Math.floor(now / 60000) * 60000 - sinceAuto * 60000;
+    return { open: open, phase: m >= c.openHour * 60 ? 'evening' : m < c.closeHour * 60 ? 'overnight' : 'closed', minOfDay: m, closesInMin: open ? (m < c.closeHour * 60 ? c.closeHour * 60 - m : 1440 - m + c.closeHour * 60) : 0, opensInMin: open ? 0 : c.openHour * 60 - m, nextAutoInMin: (1440 - sinceAuto) % 1440 || 1440, lastAuto: lastAuto, autoDue: !!(open && lastAt != null && lastAt < lastAuto) };
+  }
+  /* ---------- round 3 (Dec 14 2026) ---------- */
+  /* Station calendar day (YYYY-MM-DD) at ms. */
+  function dayOfTz(tz, ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+  /* The day being rostered. From 5:00 PM it is tomorrow; from midnight to 5:00 AM it is still that roster (today); from 5:00 AM to 5:00 PM that roster (today's) is closed and read-only,
+     and the next one opens at 5:00 PM. The page does not roll forward early: after 5 AM it keeps showing the roster that just closed until 5 PM. */
+  function rosterDay(tz, now, cfg) { var c = Object.assign({}, WINDOW, cfg || {}), t = dayOfTz(tz, now); return localMin(tz, now) >= c.openHour * 60 ? addDays(t, 1) : t; }
+  /* ---------- page-triggered compile request (rides the existing Late RTS Requests Form + RequestStatus pattern; no Apps Script) ---------- */
+  var COMPILE = { type: 'roster-compile', mode: 'roster', expireMin: 20, minGapMin: 5, fromHour: 17, toHour: 19, windowReason: 'outside the 5-7 PM compile window', terminal: ['done', 'failed', 'expired', 'merged', 'rejected'] };
+  /* Page-triggered compiles are allowed only from 5:00 PM up to (not including) 7:00 PM station time. open: inside the window; startsInMin: minutes to the next 5:00 PM (0 while open). */
+  function compileWindow(tz, now) { var m = localMin(tz, now), a = COMPILE.fromHour * 60, z = COMPILE.toHour * 60, open = m >= a && m < z; return { open: open, startsInMin: open ? 0 : (m < a ? a - m : 1440 - m + a), minsLeft: open ? z - m : 0 }; }
+  function reqMs(r) { var c = Number(r.client_epoch); if (isFinite(c) && c > 1e11) return c; var t = Date.parse(r.timestamp || ''); return isFinite(t) ? t : NaN; }
+  /* reqRows = Requests tab objects (request_id, type, station, status = the roster day, client_epoch, timestamp), statRows = RequestStatus objects (request_id, status, detail).
+     Returns {list, pending, last, canRequest, waitMin, why}: at most ONE pending request per station + roster day; a new one only after minGapMin since the last. */
+  function compileStatus(reqRows, statRows, st, day, now, tz) {
+    var by = {}; (statRows || []).forEach(function (s) { if (s.request_id) by[s.request_id] = s; });
+    var list = [];
+    (reqRows || []).forEach(function (r) {
+      if (String(r.type).toLowerCase() !== COMPILE.type || String(r.station).toUpperCase() !== st || String(r.status).trim() !== day) return;
+      var ms = reqMs(r); if (!isFinite(ms)) return;
+      var s = by[r.request_id], state = s && s.status ? String(s.status) : 'queued';
+      var detail = s ? String(s.detail || '') : '';
+      if ((state === 'queued' || state === 'running') && now - ms > COMPILE.expireMin * 60000) state = 'expired';
+      /* a request nobody picked up before the window closed is dead: the watcher only runs inside 5-7 PM (it files its own reason when it sees one) */
+      else if (tz && state === 'queued' && !compileWindow(tz, now).open) state = 'expired';
+      if (state === 'expired' && !detail && tz && !compileWindow(tz, now).open) detail = COMPILE.windowReason;
+      list.push({ id: r.request_id, ms: ms, state: state, detail: detail });
+    });
+    list.sort(function (a, b) { return a.ms - b.ms; });
+    var pending = list.filter(function (x) { return x.state === 'queued' || x.state === 'running'; }).pop() || null, last = list[list.length - 1] || null;
+    var waitMin = last ? Math.max(0, Math.ceil((last.ms + COMPILE.minGapMin * 60000 - now) / 60000)) : 0;
+    return { list: list, pending: pending, last: last, canRequest: !pending && waitMin === 0, waitMin: waitMin, why: pending ? 'pending' : waitMin ? 'gap' : '' };
+  }
+  function compileFields(id, st, day, by, now) { return { request_id: id, type: COMPILE.type, station: st, route_code: '', status: day, rescuer: '', mode: COMPILE.mode, requested_by: by || 'Operations Center', client_epoch: now }; }
+  /* Nursery drivers on Auto get EDV until the Nursery EDV block count is used: need = Nursery EDV blocks, fixed = {name: 'EDV'|'Gas'} set by dispatch,
+     list = [{name, edvOk, score}] (score: higher = better EDV fit). Returns {name: true}. */
+  function autoNurseryEdv(list, need, fixed) {
+    var out = {}, left = Math.max(0, parseInt(need, 10) || 0);
+    list.forEach(function (d) { if (fixed && fixed[d.name] === 'EDV') left--; });
+    list.filter(function (d) { return !(fixed && fixed[d.name]) && d.edvOk !== false; }).sort(function (a, b) { return (b.score - a.score) || String(a.name).localeCompare(String(b.name)); })
+      .forEach(function (d) { if (left > 0) { out[d.name] = true; left--; } });
+    return out;
+  }
+  function roleMap(res) { var o = {}; (res.rows || []).forEach(function (r) { o[r.name] = r.role; }); return o; }
+  /* who else changed role between two builds (not the driver being edited) */
+  function diffRoles(before, after, except) { var out = []; Object.keys(after).forEach(function (n) { if (n !== except && before[n] !== after[n]) out.push({ name: n, from: before[n] || '—', to: after[n] }); }); return out.sort(function (a, b) { return a.name.localeCompare(b.name); }); }
+  /* EDV / Gas: drivers who could be bumped OUT of toGroup (to the other group) to make room. Lowest loss first. Never locked, dispatch-set or overridden. */
+  function bumpCandidates(res, toGroup, except, forcedMap, overrideMap) {
+    var out = [];
+    (res.rows || []).forEach(function (r) {
+      if (r.role !== toGroup || r.name === except || (forcedMap && forcedMap[r.name]) || (overrideMap && overrideMap[r.name]) || r.override || r.forced) return;
+      var d = r.d || {};
+      if (d.block && d.block !== 'Driver') return;
+      if (toGroup === 'Gas' && (d.edvOk === false || d._fe === -Infinity)) return;     // would have to go to EDV
+      var fe = d._fe, fg = d._fg, loss = (typeof fe === 'number' && typeof fg === 'number' && isFinite(fe) && isFinite(fg)) ? (toGroup === 'EDV' ? fe - fg : fg - fe) : 0;
+      out.push({ name: r.name, loss: loss });
+    });
+    return out.sort(function (a, b) { return a.loss - b.loss || a.name.localeCompare(b.name); });
+  }
+  /* XL / L / CDV / EDV (Step 2): drivers in newT who could swap into oldT. rows = [{name, role, vtype, edited, override, forced, d}] */
+  function typeBumpCandidates(rows, newT, oldT, S, prefsById, except) {
+    var out = [];
+    rows.forEach(function (r) {
+      if (r.vtype !== newT || r.name === except || r.edited || r.override || r.forced || (r.role !== 'EDV' && r.role !== 'Gas')) return;
+      if (oldT === 'EDV' && r.d && r.d.edvOk === false) return;
+      out.push({ name: r.name, loss: score(r.name, newT, S, (prefsById || {})[r.name]) - score(r.name, oldT, S, (prefsById || {})[r.name]) });
+    });
+    return out.sort(function (a, b) { return a.loss - b.loss || a.name.localeCompare(b.name); });
+  }
+  var api = { dayOfTz: dayOfTz, rosterDay: rosterDay, COMPILE: COMPILE, compileStatus: compileStatus, compileWindow: compileWindow, compileFields: compileFields, autoNurseryEdv: autoNurseryEdv, waveLabel: waveLabel, WINDOW: WINDOW, rosterWindow: rosterWindow, roleMap: roleMap, diffRoles: diffRoles, bumpCandidates: bumpCandidates, typeBumpCandidates: typeBumpCandidates, TYPES: TYPES, GROUP: GROUP, SET: SET, VAN_ROLES: VAN_ROLES, SVC: SVC, SIGNIN_COLS: SIGNIN_COLS, addDays: addDays, typeOfSvc: typeOfSvc, truthy: truthy, stats: stats, score: score, splitGas: splitGas,
+    estimateGasSplit: estimateGasSplit, tidMap: tidMap, resolveHistory: resolveHistory, engineRoutes: engineRoutes, pinsToOverrides: pinsToOverrides, suggestVans: suggestVans, drift: drift, repick: repick, diffPlans: diffPlans, signInHtml: signInHtml, esc: esc, waveMin: waveMin };
+  return api;
+})();
+/*NIGHTPLAN-END*/
+    var E = NREngine, STATIONS = E.STATIONS, P = NPCore, NM = BRDZNames, VA = VAEngine;
+    function q(k) { return root.querySelector('[data-nr="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'compile', 'routes', 'pending', 'report', 'st', 'own', 'reload', 'reset', 'status', 'notes', 'msg', 'data', 'step1', 's1sub', 'counts', 'picksum', 'find', 'tb1', 'dirty', 'build', 'step2', 'day2', 's2sub', 'cards', 'warn', 'tb2', 'unr', 'foot2', 'prefsave', 'vbtn', 'step3', 'day3', 's3sub', 'vcards', 'vwarn', 'tb3', 'sharedinfo', 'save', 'savemsg', 'gate', 'bump', 'bump2'].forEach(function (k) { el[k] = q(k); });
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function td(tr, label, content, cls) { var c = mk('td', cls || ''); if (label) c.setAttribute('data-l', label); if (content && content.nodeType) c.appendChild(content); else c.textContent = content == null ? '' : String(content); tr.appendChild(c); return c; }
+    function setStatus(m) { el.status.textContent = m; }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'nr-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; el.data.hidden = true; }
+    function note(content, kind, into) { var n = mk('div', 'nr-note' + (kind ? ' ' + kind : '')); if (typeof content === 'string') n.textContent = content; else n.appendChild(content); (into || el.notes).appendChild(n); return n; }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(id, name, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = objects(parseCsv(text));
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          if (must && !o.length && String(text).toLowerCase().indexOf(must.toLowerCase()) < 0) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpack(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+    function clock(ms, tz) { try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(+ms)); } catch (e) { return ''; } }
+    function niceDay(d) { var t = new Date(d + 'T12:00:00Z'); return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(t); }
+    /* ---------- picks kept in this browser, per station + rostered day ---------- */
+    function dKey(st, d) { return KEY_PREFIX + st + ':' + d; }
+    function loadDraft(st, d) { try { var o = JSON.parse(localStorage.getItem(dKey(st, d)) || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } }
+    function saveDraft() { if (!cur) return; try { localStorage.setItem(dKey(cur.st, cur.day), JSON.stringify(draft)); } catch (e) {} }
+    function pruneOld() { try { var keep = {}; ['DII5', 'DII4'].forEach(function (s) { var t = E.dayIn(Date.now(), STATIONS[s].tz); [t, E.addDays(t, 1), E.addDays(t, 2)].forEach(function (d) { keep[dKey(s, d)] = 1; }); }); for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf(KEY_PREFIX) === 0 && !keep[k]) localStorage.removeItem(k); } } catch (e) {} }
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (x) {} paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+    function onStationChanged() { el.st.textContent = station; paintOwn(); if (view === 'report') { closeConfirms(); applyGate(); load(); } }
+    /* ---------- tile placement: same shared hook as the other Dispatch blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+    /* ---------- state ---------- */
+    var cur = null, draft = null, busy = false, built = null, builtSig = '', vres = null, plan = null;
+    var gateOpen = true, lastAuto = 0, confirmOpen = false, autoNote = '';
+    var COUNT_FIELDS = [['edv', 'EDV routes'], ['xl', 'XL routes'], ['l', 'L routes'], ['cdv', 'CDV routes'], ['nursery', 'Nursery blocks'], ['nurseryEdv', 'Nursery EDV blocks'], ['c0', 'Cycle 0 (C0)'], ['ld', 'Lead Driver'], ['ore', 'ORE pairs'], ['sweep', 'Sweepers'], ['bud', 'BUDs']];
+    function baseCounts(inp) { var c = {}; for (var k in inp.counts) c[k] = inp.counts[k]; var bt = inp.countsByType || null; var est = bt ? { XL: +bt.XL || 0, L: +bt.L || 0, CDV: +bt.CDV || 0 } : P.estimateGasSplit(inp.counts.gas || 0, cur && cur.fleet || []); c.xl = est.XL; c.l = est.L; c.cdv = est.CDV; c._split = bt ? 'cortex' : 'estimate'; c.nurseryEdv = +(inp.counts && inp.counts.nurseryEdv) || 0; c._nedv = !!(inp.counts && inp.counts.nurseryEdv != null); c._other = bt ? (+bt.other || 0) : 0; return c; }
+    function freshDraft(inp) { var b = baseCounts(inp), c = {}; COUNT_FIELDS.forEach(function (f) { c[f[0]] = String(b[f[0]] == null ? 0 : b[f[0]]); }); return { counts: c, trainers: {}, sweepers: {}, overrides: {}, typeEdits: {}, groupEdits: {}, nurseryType: {}, bumps: {}, pins: {}, prefEdits: {}, built: false, vans: false, baseRev: null }; }
+    function sig() { return JSON.stringify([draft.counts, draft.trainers, draft.sweepers, draft.overrides, draft.typeEdits, draft.groupEdits, draft.nurseryType, prefsSig()]); }
+    function engineCounts(dr) { dr = dr || draft; var c = {}; for (var k in dr.counts) c[k] = dr.counts[k]; c.gas = String((parseInt(c.xl, 10) || 0) + (parseInt(c.l, 10) || 0) + (parseInt(c.cdv, 10) || 0)); return c; }
+    /* ---------- shared backend (BRDZ Robot Tools web app): night plan + driver vehicle preferences ---------- */
+    function npOn() { return !!(NP_URL && NP_K); }
+    function npGet(params) {
+      if (!npOn()) return Promise.reject(new Error('shared plan not connected'));
+      var u = NP_URL + '?key=' + encodeURIComponent(NP_K); for (var k in params) u += '&' + k + '=' + encodeURIComponent(params[k]);
+      return fetch(u, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
+    function npPost(body) {
+      if (!npOn()) return Promise.reject(new Error('shared plan not connected'));
+      body.key = NP_K;
+      return fetch(NP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
+    function whoAmI() { var n = ''; try { n = localStorage.getItem(BY_KEY) || ''; } catch (e) {} if (!n) { n = (window.prompt('Your name (saved with the night plan):', '') || '').trim(); if (n) try { localStorage.setItem(BY_KEY, n); } catch (e) {} } return n || 'Operations Center'; }
+    /* ---------- vehicle preferences (shared tab, editable here) ---------- */
+    function prefRow(name) { var m = NM.match(cur.prefIdx, name); return m.status === 'ok' ? cur.prefBy[m.id] : null; }
+    function prefOf(name) {
+      var e = draft.prefEdits && draft.prefEdits[name]; if (e) return { EDV: !!e.EDV, Gas: !!e.Gas, CDV: !!e.CDV };
+      var r = prefRow(name); return r ? { EDV: P.truthy(r.edv), Gas: P.truthy(r.gas), CDV: P.truthy(r.cdv) } : { EDV: false, Gas: false, CDV: false };
+    }
+    function prefsSig() { var o = {}; (cur && cur.inp ? cur.inp.drivers : []).forEach(function (d) { var p = prefOf(d.name); if (p.EDV || p.Gas || p.CDV) o[d.name] = p; }); return o; }
+    function paintPrefSave() { var n = Object.keys(draft.prefEdits || {}).length; el.prefsave.hidden = !n; el.prefsave.textContent = 'Save preferences (' + n + ')'; el.prefsave.disabled = !npOn(); }
+    function indexes() {
+      var aliases = cur.prefRows.filter(function (r) { return r.aliases; }).map(function (r) { return { name: r.driver, alias: r.aliases }; });
+      cur.idx = NM.buildIndex(cur.inp.drivers.map(function (d) { return { id: d.name, name: d.name }; }), aliases);
+      cur.prefIdx = NM.buildIndex(cur.prefRows.map(function (r) { return { id: r.driver, name: r.driver }; }));
+      cur.prefBy = {}; cur.prefRows.forEach(function (r) { cur.prefBy[r.driver] = r; });
+      cur.S = P.stats({ station: cur.st, day: cur.day, idx: cur.idx, paceRows: cur.paceRows, vanRows: cur.vanRows });
+      cur.amb = NM.ambiguous(cur.idx);
+    }
+    function wl(w) { return P.waveLabel(w); }
+    function pt(p) { return E.paceText(p); }
+    function paceLine(d) { var x = cur.S.byId[d.name] || { pace: {} }; return 'EDV ' + pt(x.pace.EDV || (d.pace && d.pace.EDV)) + ' · Gas ' + pt(x.pace.GAS || (d.pace && d.pace.Gas)) + ' · CDV ' + pt(x.pace.CDV); }
+    function affLine(d) { var a = (cur.S.byId[d.name] || {}).aff || {}; return 'EDV ' + (a.EDV || 0) + ' · XL ' + (a.XL || 0) + ' · L ' + (a.L || 0) + ' · CDV ' + (a.CDV || 0); }
+    /* round 3: the roster day is always the one the clock says (tomorrow from 5:00 PM, today from midnight to 5:00 AM and while the closed roster is read-only until 5:00 PM). No fallback to another day. */
+    function pickDay(rows, st) {
+      var rdy = P.rosterDay(STATIONS[st].tz, Date.now());
+      var want = rows.filter(function (x) { return String(x.station).toUpperCase() === st && String(x.status).toLowerCase() === 'ok' && x.tomorrowdate === rdy; });
+      want.sort(function (a, b) { return (+b.compiledat || 0) - (+a.compiledat || 0); });
+      return want[0] || null;
+    }
+    /* ---------- round 4: Amazon re-runs the routes after picks were made ----------
+       RosterInputs carries a "routes" block (fingerprint, changedAt = routes_changed_at, a history of changed routes). When it moves after the dispatcher already has picks in this browser,
+       EVERY pick is kept (nothing is reassigned or wiped); the changed routes and the rows of those types get a "Route changed at X: re-check" badge, picks on routes that are gone or smaller
+       are listed as orphaned, and the badge stays until the dispatcher presses "Mark as checked". Counts the dispatcher typed are kept too; counts never touched follow the new Cortex counts. */
+    function pickNames() { var o = {}; ['typeEdits', 'groupEdits', 'overrides', 'nurseryType', 'trainers', 'sweepers', 'pins', 'bumps'].forEach(function (k) { Object.keys(draft[k] || {}).forEach(function (n) { if (draft[k][n]) o[n] = 1; }); }); return o; }
+    function rowType(r) { if (r.role === 'EDV') return 'EDV'; if (r.role === 'Nursery') return r.vtype === 'EDV' ? 'NurseryEDV' : 'Nursery'; if (r.role === 'Gas') return r.vtype || 'Gas'; return ''; }
+    function typeHit(t, set) { return !!(set[t] || (t === 'XL/L' && (set.XL || set.L))); }
+    function syncRoutes(inp) {
+      var rt = inp.routes || null, nb = baseCounts(inp), kept = [];
+      if (draft.basisCounts) COUNT_FIELDS.forEach(function (f) { var k = f[0], was = draft.basisCounts[k], now = nb[k]; if (was == null || String(was) === String(now)) return;
+        if (String(draft.counts[k]) === String(was)) draft.counts[k] = String(now); else kept.push({ key: k, label: f[1], mine: draft.counts[k], cortex: now }); });
+      draft.basisCounts = {}; COUNT_FIELDS.forEach(function (f) { draft.basisCounts[f[0]] = nb[f[0]] == null ? 0 : nb[f[0]]; });
+      if (!rt) { return; }
+      var seen = draft.routesSeen;
+      if (seen == null) { draft.routesSeen = rt.changedAt; }
+      else if (rt.changedAt > seen) {
+        var since = (rt.changes || []).filter(function (c) { return c.at > seen; });
+        if (Object.keys(pickNames()).length && since.length) { var fl = draft.flags || { since: seen, changes: [] }; fl.at = rt.changedAt; fl.changes = fl.changes.concat(since); fl.keptCounts = kept; draft.flags = fl; }
+        draft.routesSeen = rt.changedAt;
+      }
+      if (draft.flags && kept.length) draft.flags.keptCounts = kept;
+      saveDraft();
+    }
+    function flagInfo() {
+      var fl = draft && draft.flags; if (!fl || !fl.changes || !fl.changes.length) return null;
+      var aff = {}, loss = {}; fl.changes.forEach(function (c) { (c.added || []).forEach(function (x) { aff[x.type] = 1; }); (c.removed || []).forEach(function (x) { aff[x.type] = 1; loss[x.type] = 1; }); (c.modified || []).forEach(function (x) { aff[x.type] = 1; if (x.to < x.from) loss[x.type] = 1; }); });
+      var tot = {}; ((cur.inp.routes && cur.inp.routes.set) || []).forEach(function (r) { var t = E.bucketType(r[0]); tot[t] = (tot[t] || 0) + r[5]; });
+      var picks = pickNames(), assigned = {}, rows = (plan && plan.rows) || [];
+      rows.forEach(function (r) { var t = rowType(r); if (t) assigned[t] = (assigned[t] || 0) + 1; });
+      var orphans = rows.filter(function (r) { var t = rowType(r); return t && picks[r.name] && loss[t] && (tot[t] || 0) < (assigned[t] || 0); }).map(function (r) { return { name: r.name, type: rowType(r), have: tot[rowType(r)] || 0 }; });
+      return { fl: fl, aff: aff, loss: loss, orphans: orphans };
+    }
+    function rchgBadge(r) {
+      var fi = cur && draft ? flagInfo() : null; if (!fi) return null;
+      var t = rowType(r); if (!t || !typeHit(t, fi.aff)) return null;
+      var orph = fi.orphans.some(function (o) { return o.name === r.name; });
+      var b = mk('span', 'nr-rchg' + (orph ? ' orphan' : ''), 'Route changed at ' + clock(fi.fl.at, cur.tz) + ': re-check' + (orph ? ' (route gone or smaller; pick kept)' : '')); b.setAttribute('data-rchg', orph ? 'orphan' : 'changed'); return b;
+    }
+    function chLine(x) { return x.type + ' ' + x.startLabel + (x.rescue ? ' (rescue)' : '') + (x.from != null ? ' ' + x.from + ' \u2192 ' + x.to : ' \u00D7' + x.offered); }
+    function paintRoutes() {
+      var b = el.routes; if (!b) return;
+      if (!cur || !cur.inp) { b.hidden = true; return; }
+      var rt = cur.inp.routes, z = STATIONS[cur.st].zone; clear(b); b.hidden = false; b.className = 'nr-routes';
+      if (!rt) { b.appendChild(mk('div', 'nr-rl', 'Routes last changed: not recorded in these inputs (compiled before the route check existed).')); b.setAttribute('data-routes', 'unknown'); return; }
+      var dayTag = function (ms) { var d = P.dayOfTz(cur.tz, ms); return d !== P.dayOfTz(cur.tz, Date.now()) ? ' on ' + niceDay(d) : ''; };
+      var first = rt.changedAt === rt.firstAt && !(rt.changes && rt.changes.length);
+      var line = mk('div', 'nr-rl'); line.setAttribute('data-routes-label', '');
+      line.appendChild(mk('b', '', 'Routes last changed at ' + clock(rt.changedAt, cur.tz) + ' ' + z + dayTag(rt.changedAt)));
+      line.appendChild(document.createTextNode((first ? ' (first read; no change since)' : '') + ' \u00B7 last checked ' + clock(rt.checkedAt || cur.inp.compiledAt, cur.tz) + ' ' + z + ' \u00B7 ' + (rt.total || 0) + ' routes' + (ROUTES_ROUTINE_READY ? '' : ' \u00B7 the automatic 10-minute check is not switched on yet')));
+      b.appendChild(line); b.setAttribute('data-routes', first ? 'first' : 'changed');
+      var fi = flagInfo();
+      if (!fi) return;
+      var box = mk('div', 'nr-rflag'); box.setAttribute('role', 'alert'); box.setAttribute('data-rflag', '');
+      box.appendChild(mk('b', '', 'Route changed at ' + clock(fi.fl.at, cur.tz) + ' ' + z + ': re-check. Your picks were kept; nothing was reassigned or wiped.'));
+      var ul = mk('ul');
+      [['Removed', 'removed'], ['Added', 'added'], ['Modified', 'modified']].forEach(function (g) { var xs = []; fi.fl.changes.forEach(function (c) { (c[g[1]] || []).forEach(function (x) { xs.push(chLine(x)); }); }); if (xs.length) { var li = mk('li', '', g[0] + ': ' + xs.join(', ')); li.setAttribute('data-rc', g[1]); ul.appendChild(li); } });
+      box.appendChild(ul);
+      if (fi.orphans.length) { var o = mk('div', 'nr-orph'); o.setAttribute('data-orphans', ''); o.appendChild(mk('b', '', 'Picks on routes that are now gone or smaller (kept, please check): ')); o.appendChild(document.createTextNode(fi.orphans.map(function (x) { return x.name + ' (' + x.type + ', Cortex now has ' + x.have + ')'; }).join('; '))); box.appendChild(o); }
+      if (fi.fl.keptCounts && fi.fl.keptCounts.length) box.appendChild(mk('div', 'nr-small', 'Counts you typed were kept: ' + fi.fl.keptCounts.map(function (k) { return k.label + ' ' + k.mine + ' (Cortex now ' + k.cortex + ')'; }).join('; ') + '.'));
+      var ok = mk('button', 'nr-btn', 'Mark as checked'); ok.type = 'button'; ok.setAttribute('data-rcheck', '');
+      ok.addEventListener('click', function () { draft.flags = null; saveDraft(); render(); });
+      box.appendChild(ok); b.appendChild(box);
+    }
+    /* every 2 minutes while the page is open: a newer compile of these inputs (Amazon re-ran and the box recompiled) is loaded by itself; picks are kept */
+    var rpollBusy = false;
+    function pollRoutes() {
+      if (rpollBusy || busy || confirmOpen || !cur || view !== 'report' || !gateOpen || !npOk()) return Promise.resolve();
+      rpollBusy = true; var st = cur.st, at = cur.inp.compiledAt || 0;
+      return fetchTab(LRTS_SHEET_ID, 'RosterInputs', 'tomorrowdate').then(function (rows) {
+        if (!cur || cur.st !== st || busy || confirmOpen) return;
+        var row = pickDay(rows, st); if (row && (+row.compiledat || 0) > at) { autoNote = 'reloaded automatically: new inputs compiled at ' + clock(+row.compiledat, STATIONS[st].tz); return load('routes'); }
+      }).catch(function () {}).then(function () { rpollBusy = false; });
+    }
+    function npOk() { return true; }
+    setInterval(pollRoutes, 120000); root.addEventListener('nr-rpoll', pollRoutes);
+    function load(reason) {
+      if (busy) return Promise.resolve();
+      busy = true; el.reload.disabled = true;
+      var st = station;
+      clear(el.notes); el.msg.hidden = true; setStatus('Reading tomorrow\'s roster inputs…');
+      return Promise.all([
+        fetchTab(LRTS_SHEET_ID, 'RosterInputs', 'tomorrowdate'),
+        fetchTab(LRTS_SHEET_ID, 'PaceHistory', 'behind_min').catch(function () { return null; }),
+        fetchTab(VA_SHEET_ID, 'Fleet', 'vin4').catch(function () { return null; }),
+        fetchTab(VA_SHEET_ID, 'VanHistory', 'vin4').catch(function () { return null; }),
+        npGet({ action: 'driverPrefs', station: st }).catch(function (e) { return { ok: false, error: String(e && e.message || e) }; })
+      ]).then(function (all) {
+        if (st !== station) return;
+        var rows = all[0];
+        var row = pickDay(rows, st), inp = row ? unpack(row) : null;
+        if (!inp) { cur = null; setStatus(''); noInputs(st); return; }
+        cur = { st: st, day: inp.tomorrowDate, tz: STATIONS[st].tz, inp: inp, at: Date.now(), paceRows: all[1] || [], vanRows: all[3] || [], fleetRows: all[2] || [],
+          fleet: VA.fleetFromRows(all[2] || [], st), prefRows: (all[4] && all[4].ok && all[4].rows) || [], prefErr: all[4] && !all[4].ok ? all[4].error : '', miss: { pace: !all[1], fleet: !all[2], van: !all[3] }, shared: null };
+        indexes();
+        draft = loadDraft(st, cur.day) || freshDraft(inp);
+        ['typeEdits', 'pins', 'prefEdits', 'groupEdits', 'nurseryType', 'bumps'].forEach(function (k) { draft[k] = draft[k] || {}; });
+        if (draft.counts.xl == null) { var bc = baseCounts(inp); draft.counts.xl = String(bc.xl); draft.counts.l = String(bc.l); draft.counts.cdv = String(bc.cdv); }
+        loadShared();
+        COUNT_FIELDS.forEach(function (f) { if (draft.counts[f[0]] == null) draft.counts[f[0]] = String(inp.counts[f[0]] || 0); });
+        syncRoutes(inp);
+        vres = null;
+        ['trainers', 'sweepers', 'overrides'].forEach(function (k) { draft[k] = draft[k] || {}; });
+        refreshPlan();
+        built = null; builtSig = '';
+        if (draft.built) doBuild(true);
+        render();
+        if (cstate.phase !== 'idle' && cstate.st === st && cstate.day === cur.day) setCompile({ phase: cstate.phase === 'window' ? 'idle' : 'done' });
+      }).catch(function (e) {
+        var m = String(e && e.message || e); setStatus('');
+        showMsg('Could not read the roster inputs.', /not shared|missing/.test(m) ? 'The sheet is not link-shared or the RosterInputs tab is missing (' + m + ').' : 'Check the connection and press Refresh (' + m + ').', true);
+      }).then(function () { busy = false; applyGate(); });
+    }
+    /* ---------- round 3: page-triggered compile request ----------
+       When the roster inputs for the roster day are missing, the page asks for a compile through the SAME no-Apps-Script pattern the Late RTS Refresh button uses:
+       one row on the "BRDZ Late RTS Requests" Form (type roster-compile, station, roster day in the status field), answered by a box routine through the RequestStatus tab.
+       One pending request per station + roster day (checked in the shared Requests tab AND in this browser), a new one at most every 5 minutes, never while the page is closed. */
+    var cstate = { phase: 'idle', st: '', day: '', id: '', at: 0, detail: '', waitMin: 0, msg: '' }, compileBusy = false, pollBusy = false;
+    function cKey(st, day) { return COMPILE_KEY + st + ':' + day; }
+    function readLocalReq(st, day) { try { var o = JSON.parse(localStorage.getItem(cKey(st, day)) || 'null'); return o && o.id && o.at ? o : null; } catch (e) { return null; } }
+    function writeLocalReq(st, day, o) { try { localStorage.setItem(cKey(st, day), JSON.stringify(o)); } catch (e) {} }
+    function byName() { var n = ''; try { n = localStorage.getItem(BY_KEY) || ''; } catch (e) {} return n || 'Operations Center'; }
+    function setCompile(o) { for (var k in o) cstate[k] = o[k]; paintCompile(); }
+    function paintCompile() {
+      var c = cstate, b = el.compile; if (!b) return;
+      if (!c.phase || c.phase === 'idle' || c.st !== station) { b.hidden = true; b.removeAttribute('data-compile'); return; }
+      var z = STATIONS[c.st].zone, t = c.at ? clock(c.at, STATIONS[c.st].tz) + ' ' + z : '', kind = 'wait', msg;
+      if (c.phase === 'checking') msg = 'Checking whether a compile was already requested for ' + niceDay(c.day) + '…';
+      else if (c.phase === 'waiting') msg = 'Compile requested at ' + t + ', waiting. Lucy\'s routine picks requests up about every 5 minutes; this page checks every 20 seconds and loads the inputs as soon as they appear. Only one request is sent per station and day.';
+      else if (c.phase === 'running') msg = 'Compile requested at ' + t + ' and now running. The inputs load here as soon as they are written.';
+      else if (c.phase === 'done') { msg = 'Compile finished: the roster inputs for ' + niceDay(c.day) + ' are loaded.'; kind = 'ok'; }
+      else if (c.phase === 'window') { var lw = c.lastState; msg = 'Compiles can be requested 5\u20137 PM ' + z + ' (station time). Nothing was requested.' + (lw ? ' The last request for ' + niceDay(c.day) + ' (' + t + ') ended as ' + (lw === 'done' || lw === 'merged' ? 'done' : lw) + (c.detail && c.detail !== lw ? ' (' + c.detail + ')' : '') + '.' : '') + ' Refresh still re-reads the inputs at any time.'; kind = lw === 'failed' || lw === 'expired' || lw === 'rejected' ? 'bad' : 'wait'; }
+      else if (c.phase === 'failed') { msg = 'The compile requested at ' + t + ' failed' + (c.detail ? ' (' + c.detail + ')' : '') + '. Press Refresh to ask again' + (c.waitMin ? ' (allowed in ' + c.waitMin + ' min)' : '') + '.'; kind = 'bad'; }
+      else if (c.phase === 'expired') { msg = 'The compile requested at ' + t + ' expired' + (c.detail ? ' (' + c.detail + ')' : ' with no answer after 20 minutes') + '.' + (P.compileWindow(STATIONS[c.st].tz, Date.now()).open ? ' Press Refresh to ask again (allowed once every 5 minutes).' : ' Compiles can be requested 5\u20137 PM ' + z + '; Refresh still re-reads the inputs.'); kind = 'bad'; }
+      else if (c.phase === 'gap') msg = 'A compile was requested at ' + t + (c.detail ? ' and ended as "' + c.detail + '"' : '') + ' but the inputs are not showing yet. Press Refresh again in ' + (c.waitMin || 1) + ' min (a new request is allowed every 5 minutes).';
+      else { msg = 'Could not ask for a compile (' + (c.msg || 'error') + '). Press Refresh to try again.'; kind = 'bad'; }
+      b.hidden = false; b.className = 'nr-compile ' + kind; b.setAttribute('data-compile', c.phase); b.textContent = msg;
+    }
+    function ensureCompile(st, day) {
+      if (!COMPILE_ON || !win().open || compileBusy) return Promise.resolve();
+      var now0 = Date.now(), loc = readLocalReq(st, day), tz = STATIONS[st].tz;
+      /* compiles can be requested 5:00-7:00 PM station time only: outside it nothing is ever filed; an earlier request's result (failed / expired + reason) is shown instead of waiting */
+      if (!P.compileWindow(tz, now0).open) return showWindowNote(st, day);
+      /* this browser asked a moment ago: never a second request, just keep waiting for that one */
+      if (loc && now0 - loc.at < P.COMPILE.minGapMin * 60000 && cstate.phase !== 'idle' && cstate.id === loc.id) { return Promise.resolve(); }
+      compileBusy = true; setCompile({ st: st, day: day, phase: 'checking', id: '', at: 0, detail: '', msg: '' });
+      return Promise.all([fetchTab(REQ_SHEET_ID, 'Requests', 'request_id'), fetchTab(LRTS_SHEET_ID, 'RequestStatus', 'request_id').catch(function () { return []; })]).then(function (all) {
+        var now = Date.now(), cs = P.compileStatus(all[0], all[1], st, day, now, tz);
+        loc = readLocalReq(st, day);
+        if (cs.pending) { setCompile({ phase: cs.pending.state === 'running' ? 'running' : 'waiting', id: cs.pending.id, at: cs.pending.ms }); return; }
+        if (loc && now - loc.at < P.COMPILE.minGapMin * 60000 && !cs.list.some(function (x) { return x.id === loc.id; })) { setCompile({ phase: 'waiting', id: loc.id, at: loc.at }); return; }   // this browser's own request is not visible in the sheet yet
+        if (!cs.canRequest) { var l = cs.last; setCompile({ phase: l.state === 'failed' ? 'failed' : 'gap', id: l.id, at: l.ms, detail: l.detail || l.state, waitMin: cs.waitMin }); return; }
+        return submitCompile(st, day);
+      }).catch(function (e) { setCompile({ phase: 'error', msg: String(e && e.message || e) }); }).then(function () { compileBusy = false; });
+    }
+    function showWindowNote(st, day) {
+      compileBusy = true; setCompile({ st: st, day: day, phase: 'window', id: '', at: 0, detail: '', lastState: '' });
+      return Promise.all([fetchTab(REQ_SHEET_ID, 'Requests', 'request_id'), fetchTab(LRTS_SHEET_ID, 'RequestStatus', 'request_id').catch(function () { return []; })]).then(function (all) {
+        var l = P.compileStatus(all[0], all[1], st, day, Date.now(), STATIONS[st].tz).last;
+        if (l) setCompile({ at: l.ms, lastState: l.state, detail: l.detail });
+      }).catch(function () {}).then(function () { compileBusy = false; });
+    }
+    function newReqId() { return 'C' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function submitCompile(st, day) {
+      var id = newReqId(), now = Date.now(), f = P.compileFields(id, st, day, byName(), now), body = new URLSearchParams();
+      writeLocalReq(st, day, { id: id, at: now });   // before the network call: a second tab or a quick second press sees it and waits
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], f[k] === undefined ? '' : String(f[k])); });
+      setCompile({ phase: 'waiting', id: id, at: now });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+        .then(function () { return confirmQueued(id, 24000); })
+        .catch(function (e) { setCompile({ phase: 'error', msg: String(e && e.message || e) }); });
+    }
+    function confirmQueued(id, maxMs) {
+      var end = Date.now() + maxMs;
+      function once() {
+        return fetchTab(REQ_SHEET_ID, 'Requests', 'request_id').then(function (rows) { return rows.some(function (r) { return r.request_id === id; }); }, function () { return false; })
+          .then(function (ok) { if (ok) return true; if (Date.now() >= end) throw new Error('The request could not be confirmed in the queue'); return new Promise(function (r) { setTimeout(r, 1000); }).then(once); });
+      }
+      return new Promise(function (r) { setTimeout(r, 400); }).then(once);
+    }
+    /* every 20 s while a request is open: has the compile produced the inputs, or did it fail / expire? */
+    function pollCompile() {
+      var c = cstate; if ((c.phase !== 'waiting' && c.phase !== 'running') || pollBusy || compileBusy || !c.st) return Promise.resolve();
+      if (!gateOpen) { setCompile({ phase: 'idle' }); return Promise.resolve(); }
+      pollBusy = true; var st = c.st, day = c.day;
+      return Promise.all([fetchTab(LRTS_SHEET_ID, 'RosterInputs', 'tomorrowdate').catch(function () { return []; }), fetchTab(REQ_SHEET_ID, 'Requests', 'request_id').catch(function () { return null; }), fetchTab(LRTS_SHEET_ID, 'RequestStatus', 'request_id').catch(function () { return []; })]).then(function (all) {
+        var have = (all[0] || []).some(function (x) { return String(x.station).toUpperCase() === st && x.tomorrowdate === day && String(x.status).toLowerCase() === 'ok'; });
+        if (have) { if (st === station) return load('poll'); setCompile({ phase: 'done' }); return; }
+        if (!all[1]) return;
+        var cs = P.compileStatus(all[1], all[2], st, day, Date.now(), STATIONS[st].tz), mine = cs.list.filter(function (x) { return x.id === c.id; })[0];
+        if (!mine) { if (Date.now() - c.at > P.COMPILE.expireMin * 60000) setCompile({ phase: 'expired' }); return; }
+        if (mine.state === 'running') setCompile({ phase: 'running', at: mine.ms });
+        else if (mine.state === 'failed' || mine.state === 'rejected') setCompile({ phase: 'failed', detail: mine.detail, waitMin: cs.waitMin });
+        else if (mine.state === 'expired') setCompile({ phase: 'expired', at: mine.ms, detail: mine.detail });
+        else if (mine.state === 'done' || mine.state === 'merged') setCompile({ phase: 'gap', detail: mine.state, waitMin: cs.waitMin, at: mine.ms });
+      }).catch(function () {}).then(function () { pollBusy = false; });
+    }
+    setInterval(pollCompile, 20000); root.addEventListener('nr-poll', pollCompile);
+    function noInputs(st) {
+      var z = STATIONS[st].zone, rd = P.rosterDay(STATIONS[st].tz, Date.now());
+      if (!win().open) { showMsg('There are no roster inputs for ' + niceDay(rd) + '.', 'Rostering is closed from 5:00 AM to 5:00 PM ' + z + '. The next roster opens at 5:00 PM ' + z + '.'); return; }
+      showMsg('The roster inputs for ' + niceDay(rd) + ' aren\'t compiled yet.', 'Lucy compiles them from the Cortex schedule at 5:00 PM ' + z + '.' + (COMPILE_ON ? (P.compileWindow(STATIONS[st].tz, Date.now()).open ? ' This page asks for a compile when they are missing (see the message above); you can also press Refresh.' : ' Compiles can be requested 5\u20137 PM ' + z + '; until then Refresh re-reads the inputs but never files a request.') : ' Press Refresh after the next compile.'));
+      ensureCompile(st, rd);
+    }
+    /* ---------- Step 1 ---------- */
+    function bestFit(d, means) {
+      var set = { affinityWeight: cur.inp.settings ? cur.inp.settings.affinityWeight : 3, unknownPenalty: 10, shrinkDays: 2 };
+      var dd = {}; for (var k in d) dd[k] = d[k]; dd.prefs = prefOf(d.name);
+      var fe = E.fit(dd, 'EDV', means, set), fg = E.fit(dd, 'Gas', means, set);
+      return fe === -Infinity ? 'Gas' : fe >= fg ? 'EDV' : 'Gas';
+    }
+    function flagsOf(d, into) {
+      if (d.nursery) into.appendChild(mk('span', 'nr-flag good', 'Nursery'));
+      if (d.ncns7) into.appendChild(mk('span', 'nr-flag bad', 'NCNS 7d'));
+      if (d.co7 && d.co7.length && !(d.ncns7 && d.co7.every(function (x) { return x.type === 'NCNS'; }))) into.appendChild(mk('span', 'nr-flag warn', 'Call-Out 7d' + (d.co7.length > 1 ? ' ×' + d.co7.length : '')));
+      if (d.block === 'C0' || d.block === 'LD' || d.block === 'ORE') into.appendChild(mk('span', 'nr-flag', d.block));
+      if (d.edvOk === false) into.appendChild(mk('span', 'nr-flag', 'No EDV qual'));
+      if (d.co7 && d.co7.length) into.title = d.co7.map(function (x) { return x.date + ' ' + x.type; }).join(', ');
+      return into;
+    }
+    function blockBadge(d) { var b = d.block === 'ORE' ? 'ORE' : d.block, txt = b === 'ORE' ? 'ORE (Training)' : b === 'Driver' ? (d.nursery ? 'Driver · Nursery' : 'Driver') : b; return mk('span', 'nr-role r-' + (d.nursery && b === 'Driver' ? 'Nursery' : b), txt); }
+    function renderCounts() {
+      clear(el.counts);
+      COUNT_FIELDS.forEach(function (f) {
+        var w = mk('div'), lab = mk('label', '', f[1]), inp = document.createElement('input');
+        inp.type = 'number'; inp.min = '0'; inp.step = '1'; inp.inputMode = 'numeric'; inp.value = draft.counts[f[0]]; inp.setAttribute('data-count', f[0]);
+        inp.addEventListener('input', function () { draft.counts[f[0]] = inp.value; saveDraft(); paintDirty(); paintPickSum(); refreshPlan(); syncGroupSelects(); });
+        lab.appendChild(inp); w.appendChild(lab);
+        var bc = baseCounts(cur.inp);
+        if (f[0] === 'nurseryEdv') { w.appendChild(mk('div', 'hint', bc._nedv ? 'Cortex blocks: ' + bc.nurseryEdv + ' (Nursery routes on an EDV; part of the Nursery blocks)' : 'not in this compile: type how many Nursery routes use an EDV')); el.counts.appendChild(w); return; }
+        if (f[0] === 'xl' || f[0] === 'l' || f[0] === 'cdv') { w.appendChild(mk('div', 'hint', bc._split === 'cortex' ? 'Cortex blocks: ' + bc[f[0]] : 'estimate ' + bc[f[0]] + ' of ' + (cur.inp.counts.gas || 0) + ' gas: check Cortex')); el.counts.appendChild(w); return; }
+        var c = cur.inp.counts[f[0]] == null ? 0 : cur.inp.counts[f[0]], src = f[0] === 'sweep' ? 'dispatch picks' : f[0] === 'bud' ? 'default ' + E.DEFAULTS.budDefault + (c > E.DEFAULTS.budDefault ? ' (Cortex BUD shifts ' + c + ')' : '') : (f[0] === 'c0' || f[0] === 'ld' ? 'Cortex shifts: ' : 'Cortex blocks: ') + c;
+        w.appendChild(mk('div', 'hint', src)); el.counts.appendChild(w);
+      });
+      paintCountWarn();
+    }
+    function paintPickSum() {
+      clear(el.picksum);
+      var n = function (o) { return Object.keys(o).filter(function (k) { return o[k]; }).length; };
+      var oreNeed = Math.max(parseInt(draft.counts.ore, 10) || 0, cur.inp.drivers.filter(function (d) { return d.block === 'ORE'; }).length), swNeed = parseInt(draft.counts.sweep, 10) || 0;
+      var a = n(draft.trainers), b = n(draft.sweepers);
+      el.picksum.appendChild(mk('span', 'nr-flag' + (a < oreNeed ? ' warn' : ' good'), 'ORE trainers picked ' + a + ' of ' + oreNeed));
+      el.picksum.appendChild(mk('span', 'nr-flag' + (b < swNeed ? ' warn' : ' good'), 'Sweepers picked ' + b + ' of ' + swNeed));
+      el.picksum.appendChild(mk('span', 'nr-flag', 'Affinity overrides ' + (n(draft.overrides) + n(draft.groupEdits))));
+    }
+    function renderStep1(skipCounts) {
+      var inp = cur.inp, means = E.groupMeans(inp.drivers), f = String(el.find.value || '').toLowerCase();
+      el.s1sub.textContent = inp.drivers.length + ' scheduled in Cortex for ' + niceDay(cur.day) + ' · route counts from ' + inp.countsSource + '. Locked Cortex blocks (C0, Lead DA, Training/ORE, BUD) are kept; everyone else can be picked.';
+      if (!skipCounts) renderCounts();
+      paintPickSum();
+      clear(el.tb1);
+      inp.drivers.forEach(function (d) {
+        if (f && d.name.toLowerCase().indexOf(f) < 0) return;
+        var locked = d.block !== 'Driver';
+        var tr = mk('tr', locked ? 'locked' : ''); tr.setAttribute('data-name', d.name);
+        var nmc = td(tr, '', d.name, 'nm'); (function () { var pr = plan && plan.rows.filter(function (x) { return x.name === d.name; })[0], bg = pr ? rchgBadge(pr) : null; if (bg) nmc.appendChild(bg); })();
+        td(tr, 'Shift', wl(d.start || d.shift || ''), 'nw');
+        td(tr, 'Cortex block', blockBadge(d));
+        var bf = locked ? '—' : bestFit(d, means);
+        td(tr, 'Van type', locked ? mk('span', '', '—') : typeCell(d, bf));
+        td(tr, 'Vehicle prefs', prefCell(d));
+        td(tr, 'Flags', flagsOf(d, mk('span')));
+        var c6;
+        if (locked || d.nursery) { c6 = mk('span', 'nr-small', locked ? 'Locked (' + d.block + ')' : 'Nursery (auto)'); }
+        else {
+          c6 = document.createElement('select'); c6.setAttribute('data-pick', d.name); c6.setAttribute('aria-label', 'Pick a role for ' + d.name);
+          [['', '— Route —'], ['trainer', 'ORE trainer'], ['sweeper', 'Sweeper']].forEach(function (o) { var op = mk('option', '', o[1]); op.value = o[0]; c6.appendChild(op); });
+          c6.value = draft.trainers[d.name] ? 'trainer' : draft.sweepers[d.name] ? 'sweeper' : '';
+          c6.addEventListener('change', function () { delete draft.trainers[d.name]; delete draft.sweepers[d.name]; if (c6.value === 'trainer') draft.trainers[d.name] = true; if (c6.value === 'sweeper') draft.sweepers[d.name] = true; saveDraft(); paintPickSum(); paintDirty(); refreshPlan(); syncGroupSelects(); });
+        }
+        td(tr, 'Pick role', c6);
+        var c7;
+        if (locked || d.nursery) c7 = mk('span', 'nr-small', '—');
+        else {
+          c7 = mk('label', 'ov'); var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!draft.overrides[d.name] || (!!draft.groupEdits[d.name] && draft.groupEdits[d.name] !== bf); cb.setAttribute('data-ov', d.name);
+          var other = bf === 'EDV' ? 'Gas' : 'EDV'; if (other === 'EDV' && d.edvOk === false) { cb.disabled = true; }
+          /* round 2: an override that would push another driver to the other type goes through the same warning as the dropdown */
+          cb.addEventListener('change', function () { requestGroupChange(d.name, cb.checked ? other : null); });
+          c7.appendChild(cb); c7.appendChild(document.createTextNode('Build ' + other));
+        }
+        td(tr, 'Affinity override', c7);
+        el.tb1.appendChild(tr);
+      });
+      paintDirty(); paintPrefSave(); lockUi();
+    }
+    function prefCell(d) {
+      var w = mk('span', 'nr-prefs' + (draft.prefEdits[d.name] ? ' dirty' : '')), p = prefOf(d.name);
+      ['EDV', 'Gas', 'CDV'].forEach(function (k) {
+        var l = mk('label'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!p[k]; cb.setAttribute('data-pref', k); cb.setAttribute('aria-label', k + ' preference for ' + d.name);
+        cb.addEventListener('change', function () { var cp = prefOf(d.name); cp[k] = cb.checked; draft.prefEdits[d.name] = cp; saveDraft(); w.className = 'nr-prefs dirty'; paintPrefSave(); paintDirty(); refreshPlan(); syncGroupSelects(); });
+        l.appendChild(cb); l.appendChild(document.createTextNode(k)); w.appendChild(l);
+      });
+      var r = prefRow(d.name); if (r && (r.aliases || r.note)) w.appendChild(mk('span', 'al', (r.aliases ? 'aka ' + r.aliases : '') + (r.note ? (r.aliases ? ' · ' : '') + r.note : '')));
+      if (NM.match(cur.idx, d.name).status === 'ambiguous') w.appendChild(mk('span', 'nr-flag bad', 'Name not unique: history not used'));
+      return w;
+    }
+    el.prefsave.addEventListener('click', function () {
+      var names = Object.keys(draft.prefEdits || {}); if (!names.length || !cur) return;
+      var st = cur.st, edits = names.map(function (n) { var e = draft.prefEdits[n], r = prefRow(n); return { driver: r ? r.driver : n, edv: !!e.EDV, gas: !!e.Gas, cdv: !!e.CDV, aliases: r ? r.aliases : '', note: r ? r.note : '', baseRev: r ? (parseInt(r.rev, 10) || 0) : 0 }; });
+      el.prefsave.disabled = true; el.prefsave.textContent = 'Saving…';
+      npPost({ type: 'driverPrefsSave', station: st, by: whoAmI(), edits: edits }).then(function (res) {
+        if (!cur || cur.st !== st) return;
+        if (res.rows) { cur.prefRows = res.rows; }
+        (res.saved || []).forEach(function (x) { delete draft.prefEdits[x.driver]; });
+        indexes(); saveDraft();
+        if (res.conflict) setStatus((res.conflicts || []).length + ' preference row(s) were changed by someone else meanwhile and were not saved: ' + (res.conflicts || []).map(function (c) { return c.driver; }).join(', ') + '. Their current values are shown; set them again if needed.');
+        else if (!res.ok) setStatus('Preferences not saved: ' + (res.error || 'error'));
+        else setStatus('Saved ' + (res.saved || []).length + ' preference row(s) to the shared Driver Vehicle Prefs tab.');
+        if (res.conflict) (res.conflicts || []).forEach(function (c) { delete draft.prefEdits[c.driver]; });
+        renderStep1(); paintPrefSave();
+      }).catch(function (e) { setStatus('Preferences not saved (' + (e && e.message || e) + '). They stay in this browser; try again.'); paintPrefSave(); });
+    });
+    function paintDirty() {
+      if (!built) { el.dirty.textContent = 'Pick the ORE trainers and sweepers first, then build.'; el.dirty.className = 'nr-small'; el.build.textContent = 'Build Roster'; return; }
+      if (sig() !== builtSig) { el.dirty.textContent = 'Changes since the last build: press Rebuild Roster.'; el.dirty.className = 'nr-dirty'; el.build.textContent = 'Rebuild Roster'; }
+      else { el.dirty.textContent = 'Roster built ' + clock(built.at, cur.tz) + ' ' + STATIONS[cur.st].zone + '. Change anything above and rebuild.'; el.dirty.className = 'nr-small'; el.build.textContent = 'Rebuild Roster'; }
+    }
+    /* ---------- Step 2 ---------- */
+    function runEngine(dr) {
+      var drivers = cur.inp.drivers.map(function (d) { var o = {}; for (var k in d) o[k] = d[k]; o.prefs = prefOf(d.name); return o; });
+      var inp2 = {}; for (var k in cur.inp) inp2[k] = cur.inp[k]; inp2.drivers = drivers;
+      return E.build(inp2, engineCounts(dr), { trainers: dr.trainers, sweepers: dr.sweepers, overrides: dr.overrides, forced: dr.groupEdits }, cur.inp.settings || {});
+    }
+    function refreshPlan() { plan = cur && draft ? runEngine(draft) : null; if (plan) assignTypes(plan); paintCountWarn(); }
+    function groupOf(name) { var r = plan && plan.rows.filter(function (x) { return x.name === name; })[0]; return r && (r.role === 'EDV' || r.role === 'Gas') ? r.role : ''; }
+    function roleIn(name) { var r = plan && plan.rows.filter(function (x) { return x.name === name; })[0]; return r ? r.role : ''; }
+    function gasCap() { return (parseInt(draft.counts.xl, 10) || 0) + (parseInt(draft.counts.l, 10) || 0) + (parseInt(draft.counts.cdv, 10) || 0); }
+    function cloneDraft() { var c = {}; ['counts', 'trainers', 'sweepers', 'overrides', 'groupEdits', 'bumps'].forEach(function (k) { c[k] = JSON.parse(JSON.stringify(draft[k] || {})); }); return c; }
+    function syncGroupSelects() {
+      if (!plan || !cur) return;
+      Array.prototype.forEach.call(el.tb1.querySelectorAll('select[data-gt]'), function (sel) { var g = groupOf(sel.getAttribute('data-gt')); if (g && sel.value !== g) sel.value = g; });
+    }
+    /* Step 1 van type cell: EDV / Gas dropdown (auto-selected from the engine's result, editable); nursery drivers get Auto / EDV / Gas */
+    function typeCell(d, nat) {
+      var w = mk('span'), role = roleIn(d.name), sel = mk('select', 'nr-gt');
+      if (role === 'Nursery') {
+        sel.setAttribute('data-nt', d.name); sel.setAttribute('aria-label', 'Van type for nursery driver ' + d.name);
+        [['', (function () { var pr = plan && plan.rows.filter(function (x) { return x.name === d.name; })[0]; return pr && pr.vtype === 'EDV' && !draft.nurseryType[d.name] ? 'Auto (EDV)' : 'Auto (XL/L)'; })()], ['EDV', 'EDV'], ['Gas', 'Gas (XL/L)']].forEach(function (o) { var op = mk('option', '', o[1]); op.value = o[0]; if (o[0] === 'EDV' && d.edvOk === false) op.disabled = true; sel.appendChild(op); });
+        sel.value = draft.nurseryType[d.name] || '';
+        sel.addEventListener('change', function () { requestNurseryChange(d.name, sel.value); });
+        w.appendChild(sel); if (draft.nurseryType[d.name]) w.appendChild(mk('span', 'nr-edtag', 'SET'));
+        w.appendChild(mk('div', 'nr-small', 'Nursery block (counted under Nursery / Nursery EDV, not the EDV or Gas route counts) · ' + paceLine(d)));
+        return w;
+      }
+      var g = groupOf(d.name) || nat;
+      sel.setAttribute('data-gt', d.name); sel.setAttribute('aria-label', 'Van type for ' + d.name);
+      ['EDV', 'Gas'].forEach(function (t) { var op = mk('option', '', t === 'EDV' && d.edvOk === false ? 'EDV (not qualified)' : t); op.value = t; if (t === 'EDV' && d.edvOk === false) op.disabled = true; sel.appendChild(op); });
+      sel.value = g;
+      sel.addEventListener('change', function () { requestGroupChange(d.name, sel.value); });
+      w.appendChild(sel);
+      if (draft.groupEdits[d.name]) { w.appendChild(mk('span', 'nr-edtag', 'SET')); var a = mk('button', 'nr-link', 'Auto'); a.type = 'button'; a.setAttribute('data-auto', d.name); a.addEventListener('click', function () { requestGroupChange(d.name, null); }); w.appendChild(a); }
+      if (draft.bumps[d.name]) { var bt = mk('span', 'nr-bumptag', 'BUMPED'); bt.title = 'Moved to make room for ' + draft.bumps[d.name]; w.appendChild(bt); }
+      if (!groupOf(d.name)) w.appendChild(mk('div', 'nr-small', 'Not on a route right now (' + (roleIn(d.name) || 'left out') + '); best fit ' + nat));
+      w.appendChild(mk('div', 'nr-small', paceLine(d)));
+      return w;
+    }
+    /* Step 1: a Nursery driver's van type (val: '' = Auto, 'EDV', 'Gas'). EDV over the Nursery EDV block count is never applied silently. */
+    function nurseryEdvNames(dr) { var res = runEngine(dr); assignTypes(res, dr); return res.rows.filter(function (r) { return r.role === 'Nursery' && r.vtype === 'EDV'; }).map(function (r) { return r.name; }); }
+    function requestNurseryChange(name, val) {
+      if (!cur || !plan || !gateOpen) return;
+      var dr = cloneDraft(); dr.nurseryType = JSON.parse(JSON.stringify(draft.nurseryType || {})); if (val) dr.nurseryType[name] = val; else delete dr.nurseryType[name];
+      var need = parseInt(draft.counts.nurseryEdv, 10) || 0, before = nurseryEdvNames({ counts: draft.counts, trainers: draft.trainers, sweepers: draft.sweepers, overrides: draft.overrides, groupEdits: draft.groupEdits, nurseryType: draft.nurseryType, typeEdits: draft.typeEdits }),
+        after = nurseryEdvNames(Object.assign({ typeEdits: draft.typeEdits }, dr));
+      var moved = before.filter(function (n) { return n !== name && after.indexOf(n) < 0; });
+      if (val !== 'EDV' || (after.length <= need && !moved.length)) { commitNursery(dr.nurseryType, {}); return; }
+      var cands = before.filter(function (n) { return n !== name && draft.nurseryType[n] !== 'EDV'; }), def = moved[0] && cands.indexOf(moved[0]) >= 0 ? moved[0] : cands[0], lines = [];
+      if (before.length >= need) lines.push('Nursery EDV has ' + need + ' route block' + (need === 1 ? '' : 's') + ' and ' + before.length + ' nursery driver' + (before.length === 1 ? ' is' : 's are') + ' on EDV already. Putting ' + name + ' on EDV makes ' + (before.length + 1) + (cands.length ? ', so one nursery driver has to go back to a gas van (XL / L).' : '. Nobody can be moved (everyone on Nursery EDV is set by dispatch), so it will show as over count.'));
+      else lines.push('This also moves another nursery driver, so it is not applied silently:');
+      function sim(choice) { var d2 = JSON.parse(JSON.stringify(dr.nurseryType)); if (choice) d2[choice] = 'Gas'; return d2; }
+      openConfirm(el.bump, {
+        title: 'Put ' + name + ' on EDV?', lines: lines,
+        chooser: cands.length ? { label: 'Who goes back to a gas van (XL / L) instead?', def: def, options: cands.map(function (n) { return { value: n, label: n + (n === def ? ' (suggested)' : '') }; }) } : null,
+        preview: function (choice) { var a2 = nurseryEdvNames(Object.assign({ typeEdits: draft.typeEdits }, dr, { nurseryType: sim(choice) })); return before.filter(function (n) { return a2.indexOf(n) < 0; }).map(function (n) { return n + ': Nursery EDV → Nursery gas (XL / L)'; }).concat(a2.filter(function (n) { return before.indexOf(n) < 0 && n !== name; }).map(function (n) { return n + ': Nursery gas (XL / L) → Nursery EDV'; })); },
+        onConfirm: function (choice) { commitNursery(sim(choice), choice ? { c: choice, by: name } : {}); },
+        onCancel: function () { renderStep1(true); }
+      });
+    }
+    function commitNursery(nt, bump) { draft.nurseryType = nt; if (bump && bump.c) draft.bumps[bump.c] = bump.by; saveDraft(); refreshPlan(); paintDirty(); renderStep1(true); }
+    function paintCountWarn() {
+      if (!el.counts || !cur || !draft || !plan) return;
+      var s = plan.summary || {}, rows = { edv: ['EDV', s.edv], xl: ['XL', s.xl], l: ['L', s.l], cdv: ['CDV', s.cdv], nurseryEdv: ['Nursery EDV', s.nurseryEdv] };
+      Object.keys(rows).forEach(function (k) {
+        var inp = el.counts.querySelector('[data-count="' + k + '"]'); if (!inp) return;
+        var w = inp.parentNode.parentNode, cw = w.querySelector('.nr-cwarn');
+        if (!cw) { cw = mk('div', 'nr-cwarn'); cw.setAttribute('data-cw', k); w.appendChild(cw); }
+        var need = parseInt(draft.counts[k], 10) || 0, got = rows[k][1] || 0, name = rows[k][0], over = got > need, under = got < need;
+        cw.className = 'nr-cwarn' + (over ? ' over' : under ? ' under' : ' ok');
+        cw.textContent = over ? got + ' driver' + (got === 1 ? '' : 's') + ' on ' + name + ', only ' + need + ' block' + (need === 1 ? '' : 's') + ': ' + (got - need) + ' over' : under ? got + ' of ' + need + ' ' + name + ' blocks have a driver' : got + ' of ' + need + ': full';
+      });
+    }
+    function closeConfirms() { confirmOpen = false; clear(el.bump); clear(el.bump2); }
+    /* A change that moves another driver is never applied silently: show who moves, offer a choice of who, then Confirm / Cancel. */
+    function openConfirm(host, spec) {
+      closeConfirms(); confirmOpen = true;
+      var box = mk('div', 'nr-bump'); box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', spec.title);
+      box.appendChild(mk('b', '', spec.title));
+      (spec.lines || []).forEach(function (t) { box.appendChild(mk('p', '', t)); });
+      var sel = null, lh = mk('div');
+      if (spec.chooser && spec.chooser.options.length) {
+        var lab = mk('label', '', spec.chooser.label + ' '); sel = mk('select'); sel.setAttribute('data-bump', '');
+        spec.chooser.options.forEach(function (o) { var op = mk('option', '', o.label); op.value = o.value; sel.appendChild(op); });
+        sel.value = spec.chooser.def; lab.appendChild(sel); box.appendChild(lab);
+      }
+      box.appendChild(lh);
+      function paint() { clear(lh); var items = spec.preview(sel ? sel.value : null); if (items.length) { lh.appendChild(mk('p', '', 'What moves:')); var ul = mk('ul'); items.forEach(function (t) { ul.appendChild(mk('li', '', t)); }); lh.appendChild(ul); } else lh.appendChild(mk('p', '', 'Nobody else moves.')); }
+      if (sel) sel.addEventListener('change', paint); paint();
+      var ok = mk('button', 'nr-btn primary', 'Confirm'); ok.type = 'button'; ok.setAttribute('data-bump-ok', '');
+      var no = mk('button', 'nr-btn', 'Cancel'); no.type = 'button'; no.setAttribute('data-bump-cancel', '');
+      ok.addEventListener('click', function () { var c = sel ? sel.value : null; closeConfirms(); spec.onConfirm(c); });
+      no.addEventListener('click', function () { closeConfirms(); if (spec.onCancel) spec.onCancel(); });
+      box.appendChild(ok); box.appendChild(no); host.appendChild(box);
+      if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
+    }
+    /* Step 1: set a driver's EDV / Gas type (val) or go back to automatic (val = null) */
+    function requestGroupChange(name, val) {
+      if (!cur || !plan || !gateOpen) return;
+      var dr = cloneDraft(); delete dr.overrides[name]; if (val) dr.groupEdits[name] = val; else delete dr.groupEdits[name];
+      var before = P.roleMap(plan), after = runEngine(dr), am = P.roleMap(after), moved = P.diffRoles(before, am, name);
+      if (!moved.length) { commitGroup(dr); return; }
+      var newRole = am[name] || val || '', oldRole = before[name], isG = function (r) { return r === 'EDV' || r === 'Gas'; }, other = newRole === 'EDV' ? 'Gas' : 'EDV';
+      var cap = newRole === 'EDV' ? (parseInt(draft.counts.edv, 10) || 0) : gasCap(), have = plan.rows.filter(function (x) { return x.role === newRole; }).length, lines = [];
+      if (isG(newRole) && oldRole !== newRole && have >= cap) lines.push(newRole + ' has ' + cap + ' route block' + (cap === 1 ? '' : 's') + ' and ' + have + ' driver' + (have === 1 ? ' is' : 's are') + ' on ' + newRole + ' already. Putting ' + name + ' on ' + newRole + ' makes ' + (have + 1) + ', so one driver has to move to ' + other + '.');
+      else lines.push('This also moves other drivers, so it is not applied silently:');
+      var cands = (isG(oldRole) && isG(newRole) && oldRole !== newRole) ? P.bumpCandidates(plan, newRole, name, draft.groupEdits, draft.overrides) : [];
+      var eng = moved.filter(function (m) { return m.from === newRole && m.to === other; })[0];
+      var def = eng && cands.some(function (c) { return c.name === eng.name; }) ? eng.name : (cands[0] && cands[0].name);
+      function sim(choice) { if (!choice) return { dr: dr, res: after }; var d2 = cloneDraft(); d2.overrides = dr.overrides; d2.groupEdits = JSON.parse(JSON.stringify(dr.groupEdits)); d2.groupEdits[choice] = other; return { dr: d2, res: runEngine(d2) }; }
+      openConfirm(el.bump, {
+        title: val ? 'Put ' + name + ' on ' + val + '?' : 'Take ' + name + ' back to automatic?', lines: lines,
+        chooser: cands.length ? { label: 'Who moves to ' + other + ' instead?', def: def, options: cands.map(function (c) { return { value: c.name, label: c.name + (c.name === def ? ' (suggested)' : '') }; }) } : null,
+        preview: function (choice) { return P.diffRoles(before, P.roleMap(sim(choice).res), name).map(function (m) { return m.name + ': ' + m.from + ' → ' + m.to; }); },
+        onConfirm: function (choice) { var s = sim(choice), d3 = s.dr; if (choice) { d3.groupEdits[choice] = other; d3.bumps[choice] = name; } commitGroup(d3); },
+        onCancel: function () { renderStep1(true); }
+      });
+    }
+    function commitGroup(dr) { draft.groupEdits = dr.groupEdits; draft.overrides = dr.overrides; draft.bumps = dr.bumps || draft.bumps; Object.keys(draft.bumps).forEach(function (k) { if (!draft.groupEdits[k] && !(built && draft.typeEdits[k])) delete draft.bumps[k]; }); saveDraft(); refreshPlan(); renderStep1(true); paintDirty(); }
+    /* Step 2: a type change that would go over that type's block count: swap with a chosen driver, never silently */
+    function requestTypeChange(r, newT) {
+      var t0 = r.vtype, rows = built.res.rows, need = parseInt(newT === 'EDV' ? draft.counts.edv : draft.counts[String(newT).toLowerCase()], 10) || 0;
+      var got = rows.filter(function (x) { return x.vtype === newT && x.role !== 'Nursery'; }).length;
+      function apply(z) { draft.typeEdits[r.name] = newT; if (!newT) delete draft.typeEdits[r.name]; if (z) { draft.typeEdits[z] = t0; draft.bumps[z] = r.name; } saveDraft(); doBuild(true); renderStep2(); paintDirty(); if (vres) renderStep3(); }
+      if (!newT || r.role === 'Sweeper' || !t0 || got < need) { apply(null); return; }
+      var prefs = {}; rows.forEach(function (x) { prefs[x.name] = prefOf(x.name); });
+      var cands = P.typeBumpCandidates(rows, newT, t0, cur.S, prefs, r.name), def = cands[0] && cands[0].name;
+      openConfirm(el.bump2, {
+        title: 'Put ' + r.name + ' on ' + newT + '?',
+        lines: [newT + ' has ' + need + ' route block' + (need === 1 ? '' : 's') + ' and ' + got + ' driver' + (got === 1 ? ' is' : 's are') + ' on ' + newT + ' already. Putting ' + r.name + ' on ' + newT + ' makes ' + (got + 1) + ', so one driver has to move to ' + t0 + ' (the type ' + r.name + ' is leaving).' + (cands.length ? '' : ' Nobody can be moved (everyone on ' + newT + ' is set by dispatch, locked or not qualified), so it will show as over count.')],
+        chooser: cands.length ? { label: 'Who moves to ' + t0 + ' instead?', def: def, options: cands.map(function (c) { return { value: c.name, label: c.name + (c.name === def ? ' (suggested: smallest loss)' : '') }; }) } : null,
+        preview: function (choice) { var o = [r.name + ': ' + t0 + ' → ' + newT]; if (choice) o.push(choice + ': ' + newT + ' → ' + t0); return o; },
+        onConfirm: function (choice) { apply(choice); },
+        onCancel: function () { renderStep2(); }
+      });
+    }
+    function doBuild(silent) {
+      var res = runEngine(draft);
+      assignTypes(res);
+      built = { res: res, at: Date.now() }; builtSig = sig(); draft.built = true; saveDraft();
+      if (draft.vans) doVans(true);
+      if (!silent) { renderStep2(); paintDirty(); el.step2.scrollIntoView && el.step2.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    /* EDV / Gas from the roster engine, then gas drivers split XL / L / CDV (prefs + per-type pace + van days). Every type is editable. */
+    function assignTypes(res, dr) {
+      dr = dr || draft;
+      var prefs = {}; res.rows.forEach(function (r) { prefs[r.name] = prefOf(r.name); });
+      var gas = res.rows.filter(function (r) { return r.role === 'Gas'; }).map(function (r) { var f = dr.typeEdits[r.name]; return { id: r.name, name: r.name, fixed: (f === 'XL' || f === 'L' || f === 'CDV') ? f : '' }; });
+      var sp = P.splitGas(gas, { XL: dr.counts.xl, L: dr.counts.l, CDV: dr.counts.cdv }, cur.S, prefs);
+      var setN = {}, nrows = res.rows.filter(function (r) { return r.role === 'Nursery'; }), nset = cur.inp.settings || {};
+      Object.keys(dr.nurseryType || {}).forEach(function (k) { setN[k] = dr.nurseryType[k]; });
+      var autoE = P.autoNurseryEdv(nrows.map(function (r) { return { name: r.name, edvOk: r.d.edvOk, score: E.fit(r.d, 'EDV', res.means, { affinityWeight: nset.affinityWeight == null ? 3 : nset.affinityWeight, unknownPenalty: 10, shrinkDays: 2 }) }; }), dr.counts.nurseryEdv, setN);
+      res.rows.forEach(function (r) {
+        var ed = dr.typeEdits[r.name];
+        if (r.role === 'EDV') { r.vtype = 'EDV'; r.vwhy = ''; }
+        else if (r.role === 'Gas') { r.vtype = sp.byId[r.name].type; r.vwhy = sp.byId[r.name].why; r.over = !!sp.byId[r.name].over; }
+        else if (r.role === 'Nursery') { var nt = dr.nurseryType[r.name]; if (nt === 'EDV' || (!nt && autoE[r.name])) { r.vtype = 'EDV'; r.vwhy = nt ? 'Nursery on an EDV (set by dispatch)' : 'Nursery on an EDV (auto: Nursery EDV block)'; r.nurseryAuto = !nt; } else { r.vtype = 'XL/L'; r.vwhy = nt === 'Gas' ? 'Nursery on a gas van, XL or L (set by dispatch)' : 'Nursery / ORE: XL or L van'; } }
+        else if (r.role === 'ORE Driver') { r.vtype = 'XL/L'; r.vwhy = 'Nursery / ORE: XL or L van'; }
+        else if (r.role === 'Sweeper') { r.vtype = ed || ''; r.vwhy = ed ? 'Set by dispatch' : 'Pick a type if the sweeper needs a van'; }
+        else r.vtype = '';
+        if (ed && (r.role === 'EDV' || r.role === 'Gas') && ed !== r.vtype) { r.vtype = ed; r.vwhy = 'Set by dispatch'; }
+        r.edited = !!ed;
+      });
+      var n = function (t) { return res.rows.filter(function (r) { return r.vtype === t && r.role !== 'Nursery'; }).length; };
+      res.summary.nurseryEdv = res.rows.filter(function (r) { return r.role === 'Nursery' && r.vtype === 'EDV'; }).length;
+      (function () { var ne = parseInt(dr.counts.nurseryEdv, 10) || 0, got = res.summary.nurseryEdv, nb = parseInt(dr.counts.nursery, 10) || 0; if (got > ne) res.warn.push((got - ne) + ' more Nursery driver' + (got - ne === 1 ? '' : 's') + ' on EDV than Nursery EDV blocks (' + ne + ')'); else if (got < ne && nrows.length) res.warn.push((ne - got) + ' Nursery EDV block' + (ne - got === 1 ? '' : 's') + ' without a driver on EDV'); if (ne > nb) res.warn.push('Nursery EDV blocks (' + ne + ') are more than Nursery blocks (' + nb + ')'); })();
+      ['EDV', 'XL', 'L', 'CDV'].forEach(function (t) { var need = parseInt(t === 'EDV' ? dr.counts.edv : dr.counts[t.toLowerCase()], 10) || 0, got = n(t); if (got > need) res.warn.push((got - need) + ' more ' + t + ' driver' + (got - need === 1 ? '' : 's') + ' than ' + t + ' routes (check the types you set)'); });
+      sp.warn.forEach(function (w) { if (!/without a driver/.test(w) || !res.warn.some(function (x) { return /Gas route/.test(x); })) res.warn.push(w); });
+      res.summary.xl = n('XL'); res.summary.l = n('L'); res.summary.cdv = n('CDV'); res.summary.edv = n('EDV');
+      var unq = res.rows.filter(function (r) { return r.vtype === 'EDV' && r.d.edvOk === false; }); if (unq.length) res.warn.push('Not EDV-qualified in Cortex but set to EDV: ' + unq.map(function (r) { return r.name; }).join(', '));
+    }
+    function vehCell(r) {
+      if (r.role === 'EDV' || r.role === 'Gas' || r.role === 'Sweeper') {
+        var w = mk('span'), sel = mk('select', 'nr-vt'); sel.setAttribute('aria-label', 'Vehicle type for ' + r.name); sel.setAttribute('data-vt', r.name);
+        (r.role === 'Sweeper' ? [''] : []).concat(['EDV', 'XL', 'L', 'CDV']).forEach(function (t) { var o = mk('option', '', t || '— no van —'); o.value = t; if (t === 'EDV' && r.d.edvOk === false) o.textContent = 'EDV (not qualified)'; sel.appendChild(o); });
+        sel.value = r.vtype || '';
+        sel.addEventListener('change', function () { requestTypeChange(r, sel.value); });
+        w.appendChild(sel);
+        if (r.edited) w.appendChild(mk('span', 'nr-edtag', 'SET'));
+        if (draft.bumps[r.name]) { var bt = mk('span', 'nr-bumptag', 'BUMPED'); bt.title = 'Moved to make room for ' + draft.bumps[r.name]; w.appendChild(bt); }
+        if (r.forced) w.appendChild(mk('span', 'nr-edtag', 'SET EDV/GAS'));
+        if (r.override) { var t = mk('span', 'nr-ovtag', 'OVERRIDE'); t.title = 'Dispatch override: building ' + (r.role === 'EDV' ? 'EDV' : 'Gas') + ' affinity'; w.appendChild(t); }
+        if (r.over) w.appendChild(mk('span', 'nr-flag warn', 'over count'));
+        return w;
+      }
+      return mk('span', '', r.vtype || '—');
+    }
+    function vehCellOld(r) {
+      var w = mk('span');
+      if (r.role === 'EDV' || r.role === 'Gas') { w.appendChild(mk('b', '', r.role)); if (r.override) { var t = mk('span', 'nr-ovtag', 'OVERRIDE'); t.title = 'Dispatch override: building ' + r.role + ' affinity'; w.appendChild(t); } }
+      else w.textContent = '—';
+      return w;
+    }
+    function cortexNow(d) { if (!d.cortexNow) return 'Not assigned yet'; return d.cortexNow.svc.replace(/^Standard Parcel( Electric)? - /, '').replace(/ - US$/, ''); }
+    function cOver(got, need) { return got > (parseInt(need, 10) || 0) ? 'overc' : ''; }
+    function renderStep2() {
+      var res = built.res, s = res.summary, inp = cur.inp;
+      el.step2.hidden = false; el.day2.textContent = niceDay(cur.day) + ' · ' + cur.st;
+      el.s2sub.textContent = 'EDV vs Gas uses each driver\'s average minutes ahead/behind plan by vehicle group over the last ' + ((inp.settings && inp.settings.paceDays) || 42) + ' days plus ' + ((inp.settings && inp.settings.affinityWeight) || 3) + ' min of credit per Van Affinity day in that group (last ' + ((inp.settings && inp.settings.affinityDays) || 30) + ' days). Drivers with a call-out or NCNS in the last ' + ((inp.settings && inp.settings.recentDays) || 7) + ' days only get routes after reliable drivers and never go on BUD.';
+      clear(el.cards);
+      [['EDV routes', s.edv + ' / ' + (draft.counts.edv || 0), cOver(s.edv, draft.counts.edv)], ['XL routes', s.xl + ' / ' + (draft.counts.xl || 0), cOver(s.xl, draft.counts.xl)], ['L routes', s.l + ' / ' + (draft.counts.l || 0), cOver(s.l, draft.counts.l)], ['CDV routes', s.cdv + ' / ' + (draft.counts.cdv || 0), cOver(s.cdv, draft.counts.cdv)], ['Nursery', s.nursery + ' / ' + (draft.counts.nursery || 0)], ['Nursery EDV', (s.nurseryEdv || 0) + ' / ' + (draft.counts.nurseryEdv || 0), cOver(s.nurseryEdv || 0, draft.counts.nurseryEdv)], ['C0 · LD', s.c0 + ' · ' + s.ld], ['ORE drivers · trainers', s.oreD + ' · ' + s.oreT], ['Sweepers', s.sweep], ['BUD', s.bud + ' / ' + s.budNeed, 'bud'], ['Unrostered', s.unrostered]].forEach(function (c) { var d = mk('div', 'nr-card' + (c[2] ? ' ' + c[2] : '')); d.appendChild(mk('div', 'k', c[0])); d.appendChild(mk('div', 'v', c[1])); el.cards.appendChild(d); });
+      clear(el.warn);
+      if (res.warn.length) { var box = mk('div'); box.appendChild(mk('b', '', 'Check before entering in Cortex:')); var ul = mk('ul'); res.warn.forEach(function (w) { ul.appendChild(mk('li', '', w)); }); box.appendChild(ul); note(box, 'warn', el.warn); }
+      else note('Every slot is filled.', 'good', el.warn);
+      clear(el.tb2);
+      res.rows.filter(function (r) { return r.role !== 'Unrostered' && r.role !== 'Not needed'; }).forEach(function (r) {
+        var d = r.d, tr = mk('tr', r.role === 'BUD' ? 'bud' : ''); tr.setAttribute('data-role', r.role); tr.setAttribute('data-name', r.name);
+        td(tr, '', mk('span', 'nr-role r-' + r.role.replace(/\s+/g, '-'), r.role));
+        var nmc2 = td(tr, 'Driver', r.name, 'nm'); var bg2 = rchgBadge(r); if (bg2) nmc2.appendChild(bg2);
+        td(tr, 'Shift', wl(d.start || ''), 'nw');
+        td(tr, 'Vehicle', vehCell(r), 'nw');
+        td(tr, 'Pace · 6 wk', paceLine(d));
+        td(tr, 'Van days · 30 d', affLine(d), 'nw');
+        td(tr, 'Flags', flagsOf(d, mk('span')));
+        td(tr, 'In Cortex now', cortexNow(d));
+        td(tr, 'Why', mk('span', 'nr-why', r.why + (r.vwhy ? ' · ' + r.vwhy : '')));
+        el.tb2.appendChild(tr);
+      });
+      clear(el.unr);
+      var unr = res.rows.filter(function (r) { return r.role === 'Unrostered'; }), nn = res.rows.filter(function (r) { return r.role === 'Not needed'; });
+      el.unr.appendChild(mk('h4', 'nr-h4', 'Unrostered (Recent Call-Out / NCNS) · ' + unr.length));
+      if (unr.length) {
+        var w = mk('div', 'nr-tablewrap'), t = mk('table', 'nr-t'), th = mk('thead'), hr = mk('tr'); ['Role', 'Driver', 'Shift', 'Call-outs (7 d)', 'Why'].forEach(function (h) { hr.appendChild(mk('th', '', h)); }); th.appendChild(hr); t.appendChild(th);
+        var tb = mk('tbody'); tb.setAttribute('data-nr', 'tbu');
+        unr.forEach(function (r) { var tr = mk('tr'); tr.setAttribute('data-name', r.name); td(tr, '', mk('span', 'nr-role r-Unrostered', 'Unrostered')); td(tr, 'Driver', r.name, 'nm'); td(tr, 'Shift', wl(r.d.start || ''), 'nw'); td(tr, 'Call-outs (7 d)', (r.d.co7 || []).map(function (x) { return x.date.slice(5) + ' ' + x.type; }).join(', ')); td(tr, 'Why', mk('span', 'nr-why', r.why)); tb.appendChild(tr); });
+        t.appendChild(tb); w.appendChild(t); el.unr.appendChild(w);
+      } else el.unr.appendChild(mk('p', 'nr-small', 'Nobody: every driver with a recent call-out or NCNS fit on a route after the reliable drivers.'));
+      if (nn.length) { el.unr.appendChild(mk('h4', 'nr-h4', 'Not needed tonight (VTO candidates) · ' + nn.length)); el.unr.appendChild(mk('p', 'nr-small', nn.map(function (r) { return r.name; }).join(', '))); }
+      var ns = inp.notScheduled || {};
+      lockUi();
+      el.foot2.textContent = (ns.callOut && ns.callOut.length ? 'Already called out in Cortex for ' + niceDay(cur.day) + ': ' + ns.callOut.join(', ') + '. ' : '') + (ns.vto ? ns.vto + ' VTO in Cortex. ' : '') + 'Roles: Cortex C0, Lead DA, Training/ORE and BUD shifts are kept; drivers whose most recent route was Nursery get Nursery blocks (lowest level first); dispatch picks ORE trainers and sweepers; then EDV and Gas routes go to reliable drivers first, then recent call-outs, then recent NCNS. Leftover reliable drivers fill BUD slots.';
+    }
+    /* ---------- Step 3: van suggestions (ported Van Affinity engine) + shared night plan ---------- */
+    function vanRows() {
+      return built.res.rows.filter(function (r) { return P.VAN_ROLES[r.role] && r.vtype; }).map(function (r) { return { key: r.name, id: r.name, name: r.name, type: r.vtype === 'XL/L' ? '' : r.vtype, role: r.role, wave: r.d.start || '' }; });
+    }
+    function doVans(silent) {
+      if (!built) return;
+      var rows = vanRows(); cur.vrows = rows; cur.tids = P.tidMap(rows.map(function (x) { return x.id; }));
+      var H = P.resolveHistory(cur.vanRows, cur.st, cur.idx, cur.tids); cur.hmiss = H.missed;
+      vres = P.suggestVans({ today: cur.day, rows: rows, fleet: cur.fleet, history: H.history, tids: cur.tids, pins: draft.pins });
+      var keep = {}; vres.rows.forEach(function (x) { if (x.override) keep[x.code] = 1; });
+      Object.keys(draft.pins).forEach(function (k) { if (!keep[k]) delete draft.pins[k]; });   // pins that could not be kept (van down, wrong size, driver gone) are dropped with a note
+      draft.vans = true; saveDraft();
+      if (!silent) { renderStep3(); el.step3.scrollIntoView && el.step3.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    var VKIND = { top: 'Top pick', fallback: 'Next van', pool: 'Unfamiliar van', lastResort: 'Last Resort', notCompliant: 'Not compliant', override: 'Pinned', manualBlank: 'No van (pinned)', conflictBlank: 'Blanked', unknownType: 'Pick by hand' };
+    function renderStep3() {
+      if (!vres) { el.step3.hidden = true; return; }
+      el.step3.hidden = false; el.day3.textContent = niceDay(cur.day) + ' · ' + cur.st;
+      var fl = cur.fleetRows.filter(function (x) { return String(x.station).toUpperCase() === cur.st; }), fAt = fl.reduce(function (m, x) { return x.updated_at > m ? x.updated_at : m; }, '');
+      el.s3sub.textContent = 'A suggestion only: dispatch confirms vans in the morning on the Van Affinity page. Same rules as Van Affinity: pinned vans first, then the most pre-trips on a van in the last 30 days, never a down van (Cortex Fleet or sign-out sheet), Last Resort last, never the wrong size; Nursery and ORE take XL or L. Picking a van pins it; pins stay through re-plans until you unpin. Van status from the Fleet tab' + (fAt ? ' (' + clock(Date.parse(fAt), cur.tz) + ' ' + STATIONS[cur.st].zone + ')' : '') + '.';
+      var s = vres.summary; clear(el.vcards);
+      [['Drivers with a van type', vres.rows.length], ['Got their #1 van', s.top], ['Next van', s.fallback], ['Unfamiliar van', s.pool], ['Last Resort', s.lastResort, s.lastResort ? 'warn' : ''], ['Not compliant', s.notCompliant + s.unknownType, (s.notCompliant + s.unknownType) ? 'alert' : ''], ['Pinned', s.override]].forEach(function (c) { var d = mk('div', 'nr-card' + (c[2] ? ' ' + c[2] : '')); d.appendChild(mk('div', 'k', c[0])); d.appendChild(mk('div', 'v', c[1])); el.vcards.appendChild(d); });
+      clear(el.vwarn);
+      vres.notes.forEach(function (n) { note(n.replace(/saved override/g, 'pin'), 'warn', el.vwarn); });
+      if (cur.miss.fleet) note('The Fleet tab could not be read, so no vans can be suggested.', 'bad', el.vwarn);
+      if (cur.hmiss && (cur.hmiss.ambiguous || cur.hmiss.none)) note('Van history rows left out because the name did not match exactly one rostered driver: ' + cur.hmiss.ambiguous + ' ambiguous, ' + cur.hmiss.none + ' not on this roster. Add an alias in Driver Vehicle Prefs when the history of a driver is missing.', '', el.vwarn);
+      clear(el.tb3);
+      var waveOf = {}; (cur.vrows || []).forEach(function (r) { waveOf[r.key] = r.wave; });
+      vres.rows.slice().sort(function (a, b) { return P.waveMin(waveOf[a.code]) - P.waveMin(waveOf[b.code]) || String(a.code).localeCompare(String(b.code)); }).forEach(function (r) {
+        var tr = mk('tr', r.kind === 'conflictBlank' ? 'blanked' : ''); tr.setAttribute('data-name', r.code);
+        td(tr, 'Driver', r.code, 'nm'); td(tr, 'Wave', wl(waveOf[r.code] || ''), 'nw'); td(tr, 'Type', r.rule.allowed.join(' or '), 'nw');
+        var sel = mk('select', 'nr-van'); sel.setAttribute('aria-label', 'Van for ' + r.code); sel.setAttribute('data-van', r.code);
+        var o0 = mk('option', '', '— no van —'); o0.value = ''; sel.appendChild(o0);
+        VA.choicesFor(vres, r.code).forEach(function (c) { var o = mk('option', '', c.name + ' · ' + c.vin4 + (r.rule.allowed.length > 1 ? ' (' + c.type + ')' : '') + (c.runs ? ' · ' + c.runs + ' run' + (c.runs === 1 ? '' : 's') : '') + (c.state ? ' · ' + c.state : '') + (c.holder ? ' · now with ' + c.holder : '')); o.value = c.vin4; o.disabled = c.disabled; sel.appendChild(o); });
+        sel.value = r.vin4 || '';
+        sel.addEventListener('change', function () { onVanPick(r.code, sel.value); });
+        var vc = mk('span'); vc.appendChild(sel); if (r.vin4 && vres.byVin[r.vin4] && vres.byVin[r.vin4].lastResort) vc.appendChild(mk('span', 'nr-flag bad', 'Last Resort'));
+        td(tr, 'Van', vc, 'nw');
+        var pl = mk('label', 'nr-pin'), pc = document.createElement('input'); pc.type = 'checkbox'; pc.checked = !!draft.pins[r.code]; pc.setAttribute('data-pin', r.code); pc.disabled = !draft.pins[r.code] && !r.vin4;
+        pc.addEventListener('change', function () { if (pc.checked) draft.pins[r.code] = { vin4: r.vin4 || '', at: Date.now() }; else delete draft.pins[r.code]; saveDraft(); doVans(true); renderStep3(); });
+        pl.appendChild(pc); pl.appendChild(document.createTextNode(' Pin')); td(tr, 'Pin', pl);
+        td(tr, 'Runs · 30 d', r.vin4 ? String(r.runs || 0) : '', 'n');
+        var w = mk('span'); if (VKIND[r.kind]) w.appendChild(mk('span', 'nr-flag' + (r.kind === 'top' ? ' good' : r.kind === 'lastResort' || r.kind === 'notCompliant' || r.kind === 'conflictBlank' ? ' bad' : ''), VKIND[r.kind]));
+        if (r.flag) w.appendChild(mk('div', 'nr-why', r.flag)); if (r.why && r.kind !== 'top') w.appendChild(mk('div', 'nr-why', r.why));
+        td(tr, 'Why', w);
+        el.tb3.appendChild(tr);
+      });
+      paintShared(); lockUi();
+    }
+    function onVanPick(name, vin4) {
+      var out = VA.applyOverride(vres, name, vin4);
+      if (out.error) { setStatus(out.error); renderStep3(); return; }
+      draft.pins[name] = { vin4: vin4, at: Date.now() };
+      if (out.blanked) { delete draft.pins[out.blanked.code]; setStatus(out.blanked.code + ' is now blank: ' + out.blanked.van + ' was given to ' + name + '. Pick another van for ' + out.blanked.code + '.'); }
+      saveDraft(); renderStep3();
+    }
+    /* shared plan: load, show, save with the revision check */
+    function loadShared() {
+      if (!npOn() || !cur) { paintShared(); return; }
+      var st = cur.st, d = cur.day;
+      npGet({ action: 'nightPlan', station: st, date: d }).then(function (res) {
+        if (!cur || cur.st !== st || cur.day !== d) return;
+        if (!res.ok) { cur.sharedErr = res.error || 'error'; paintShared(); return; }
+        cur.shared = res; cur.sharedErr = '';
+        if (draft.baseRev == null || draft.baseRev !== res.revision) {
+          /* someone saved (or this browser never loaded it): the shared pins and vehicle types become this draft's starting point */
+          if (res.rows.length) {
+            var pins = {}; res.rows.forEach(function (r) { if (P.truthy(r.pinned)) pins[r.driver] = { vin4: r.suggested_van, at: 1 }; });
+            if (draft.baseRev != null || !Object.keys(draft.pins).length) draft.pins = pins;
+          }
+          draft.baseRev = res.revision; saveDraft();
+          if (built) { doBuild(true); renderStep2(); } if (vres) { doVans(true); }
+        }
+        render();
+      }).catch(function (e) { cur.sharedErr = String(e && e.message || e); paintShared(); });
+    }
+    function paintShared() {
+      if (!el.sharedinfo) return;
+      el.save.disabled = !npOn() || !vres;
+      if (!npOn()) { el.sharedinfo.textContent = 'The shared plan is not connected in this build: Save is off.'; return; }
+      if (cur && cur.sharedErr) { el.sharedinfo.textContent = 'Could not read the shared plan (' + cur.sharedErr + '). Save will still check for changes.'; return; }
+      var m = cur && cur.shared && cur.shared.meta;
+      el.sharedinfo.textContent = m ? 'Shared plan revision ' + cur.shared.revision + ': night plan saved by ' + (m.night_saved_by || '?') + (m.night_saved_at ? ' at ' + clock(Date.parse(m.night_saved_at), cur.tz) + ' ' + STATIONS[cur.st].zone : '') + (m.confirmed_at ? ' · confirmed by ' + m.confirmed_by + ' at ' + clock(Date.parse(m.confirmed_at), cur.tz) : '') : 'No shared plan saved yet for ' + (cur ? niceDay(cur.day) : 'this day') + '.';
+    }
+    function planRows() {
+      var waveOf = {}, byKey = {}; (cur.vrows || []).forEach(function (r) { waveOf[r.key] = r.wave; }); (vres ? vres.rows : []).forEach(function (r) { byKey[r.code] = r; });
+      return built.res.rows.filter(function (r) { return r.role !== 'Not needed' && r.role !== 'Unrostered'; }).map(function (r) {
+        var v = byKey[r.name], van = v && v.vin4 ? vres.byVin[v.vin4] : null;
+        var type = r.vtype === 'XL/L' ? (van ? van.type : '') : (r.vtype || '');
+        return { driver: r.name, wave: r.d.start || '', role: r.role, route_type: type, suggested_van: v ? v.vin4 : '', suggested_van_name: van ? van.name : '', pinned: !!draft.pins[r.name] };
+      });
+    }
+    function doSave(force) {
+      if (!cur || !built || !vres) return;
+      var st = cur.st, d = cur.day, rows = planRows(), base = cur.shared ? cur.shared.revision : (draft.baseRev == null ? 0 : draft.baseRev);
+      el.save.disabled = true; el.save.textContent = 'Saving…'; clear(el.savemsg);
+      npPost({ type: 'nightPlanSave', station: st, date: d, baseRevision: base, rows: rows, by: whoAmI(), force: !!force }).then(function (res) {
+        el.save.textContent = 'Save night plan'; el.save.disabled = false;
+        if (!cur || cur.st !== st) return;
+        if (res.ok) { cur.shared = { ok: true, revision: res.revision, meta: res.meta, rows: res.rows }; draft.baseRev = res.revision; saveDraft(); note('Saved: ' + rows.length + ' drivers, revision ' + res.revision + '. Dispatch confirms vans in the morning.', 'good', el.savemsg); paintShared(); return; }
+        if (res.conflict) {
+          var box = mk('div', 'nr-conf'), ch = P.diffPlans(cur.shared ? cur.shared.rows : [], res.rows || []);
+          box.appendChild(mk('b', '', 'The shared plan changed while you were editing (now revision ' + res.revision + (res.meta && res.meta.night_saved_by ? ', saved by ' + res.meta.night_saved_by : '') + '). Nothing was saved.'));
+          if (ch.length) { var ul = mk('ul'); ch.slice(0, 12).forEach(function (c) { ul.appendChild(mk('li', '', c.driver + ': ' + (c.field === 'row' ? c.to : c.field + ' ' + (c.from || '—') + ' → ' + (c.to || '—')))); }); if (ch.length > 12) ul.appendChild(mk('li', '', '… and ' + (ch.length - 12) + ' more')); box.appendChild(ul); }
+          var b1 = mk('button', 'nr-btn', 'Load the shared plan (drop my changes)'); b1.type = 'button'; b1.addEventListener('click', function () { draft.baseRev = -1; saveDraft(); clear(el.savemsg); loadShared(); });
+          var b2 = mk('button', 'nr-btn', 'Save mine anyway (replace theirs)'); b2.type = 'button'; b2.addEventListener('click', function () { doSave(true); });
+          box.appendChild(b1); box.appendChild(b2); el.savemsg.appendChild(box); return;
+        }
+        note('Not saved: ' + (res.error || 'error'), 'bad', el.savemsg);
+      }).catch(function (e) { el.save.textContent = 'Save night plan'; el.save.disabled = false; note('Not saved (' + (e && e.message || e) + '). Your draft stays in this browser; try again.', 'bad', el.savemsg); });
+    }
+    el.vbtn.addEventListener('click', function () { if (cur && built) doVans(false); });
+    el.save.addEventListener('click', function () { doSave(false); });
+    /* changed-meanwhile poll (cheap revision read) while the page is open */
+    setInterval(function () {
+      if (!cur || !npOn() || view !== 'report' || document.hidden) return;
+      var st = cur.st, d = cur.day;
+      npGet({ action: 'nightPlanRev', station: st, date: d }).then(function (res) {
+        if (!cur || cur.st !== st || !res.ok) return;
+        var mine = cur.shared ? cur.shared.revision : 0;
+        if (res.revision !== mine && !el.savemsg.querySelector('.nr-conf')) { clear(el.savemsg); note('Someone saved the shared plan meanwhile (revision ' + res.revision + (res.meta && res.meta.night_saved_by ? ' by ' + res.meta.night_saved_by : '') + '). Saving will ask before replacing it.', 'warn', el.savemsg); }
+      }).catch(function () {});
+    }, 60000);
+    function render() {
+      var inp = cur.inp, st = cur.st;
+      el.msg.hidden = true; el.data.hidden = false; clear(el.notes);
+      var tom = E.addDays(E.dayIn(Date.now(), cur.tz), 1);
+      setStatus('Roster for ' + niceDay(cur.day) + ' · compiled ' + clock(inp.compiledAt, cur.tz) + ' ' + STATIONS[st].zone + ' on ' + niceDay(inp.date) + ' · Cortex read ' + clock(inp.sources && inp.sources.cortexAt, cur.tz) + ' · pace rows since ' + ((inp.sources && inp.sources.paceFrom) || '?'));
+      /* round 3: the roster day always follows the clock (pickDay), so there is no 'today instead of tomorrow' case */
+      renderStep1();
+      if (built) { el.step2.hidden = false; renderStep2(); } else el.step2.hidden = true;
+      if (built && draft.vans && !vres) doVans(true);
+      if (built && vres) renderStep3(); else el.step3.hidden = true;
+      if (cur.miss.pace) note('PaceHistory could not be read: pace by vehicle type falls back to the compiled EDV / Gas pace.', 'warn');
+      if (cur.prefErr) note('Driver vehicle preferences could not be read (' + cur.prefErr + '). Preferences are not applied.', 'warn');
+      if (cur.amb.length) note(cur.amb.length + ' name' + (cur.amb.length === 1 ? ' is' : 's are') + ' shared by more than one driver, so their pace and van history are not used (strict name matching). Add an alias in Driver Vehicle Prefs to fix.', 'warn');
+      if (baseCounts(inp)._split !== 'cortex') note('XL / L / CDV route counts are an estimate from the usable vans (the compiled inputs only carry a gas total). Check them against Cortex before building.', 'warn');
+      var w6 = win();
+      if (w6.open && inp.compiledAt && inp.compiledAt < w6.lastAuto - 3600000) note('These inputs were compiled at ' + clock(inp.compiledAt, cur.tz) + ' ' + STATIONS[st].zone + ', before the 5:00 PM compile. Press Refresh after the next compile.', 'warn');
+      if (baseCounts(inp)._other) note(baseCounts(inp)._other + ' gas route block' + (baseCounts(inp)._other === 1 ? '' : 's') + ' in Cortex have a service type the page cannot size as XL, L or CDV: add them to the right count by hand.', 'warn');
+      paintDirty(); paintShared(); applyGate(); paintRoutes();
+    }
+    /* ---------- Rostering window: opens 5:00 PM station time, inputs refresh by themselves at 6:00 PM ---------- */
+    function win() { return P.rosterWindow(STATIONS[station].tz, Date.now(), cur && cur.st === station ? cur.at : null); }
+    function dur(min) { var h = Math.floor(min / 60), m = min % 60; return (h ? h + ' h ' : '') + m + ' min'; }
+    function applyGate() {
+      var w = win(), z = STATIONS[station].zone; gateOpen = w.open;
+      el.reload.disabled = busy || !gateOpen; el.reload.title = gateOpen ? 'Read the roster inputs again (any time after 5:00 PM)' : 'Opens at 5:00 PM ' + z;
+      el.reset.disabled = !gateOpen;
+      el.gate.hidden = false; el.gate.className = 'nr-gate ' + (gateOpen ? 'open' : 'closed'); el.gate.setAttribute('data-gate', gateOpen ? 'open' : 'closed');
+      var tzS = STATIONS[station].tz, rdNow = P.rosterDay(tzS, Date.now()), todayS = P.dayOfTz(tzS, Date.now());
+      el.gate.setAttribute('data-phase', w.phase);
+      el.gate.textContent = gateOpen
+        ? 'Rostering is open for ' + niceDay(rdNow) + ' (5:00 PM to 5:00 AM ' + z + ', closes in ' + dur(w.closesInMin) + '). The inputs refresh by themselves at 6:00 PM ' + z + (autoNote ? ' · ' + autoNote : '') + '. Press Refresh any time to read them again.'
+        : 'Rostering for ' + niceDay(todayS) + ' closed at 5:00 AM ' + z + ': it is read-only now. Rostering opens at 5:00 PM ' + z + ' (in ' + dur(w.opensInMin) + ') for ' + niceDay(E.addDays(todayS, 1)) + '. You can look at the roster below, but nothing can be changed, built, refreshed or saved until then.';
+      lockUi();
+    }
+    function lockUi() {
+      var on = !gateOpen, restored = false; root.classList.toggle('nr-ro', on);
+      if (!el.data) return;
+      Array.prototype.forEach.call(el.data.querySelectorAll('input,select,button,textarea'), function (n) {
+        if (n === el.find) return;
+        if (on) { if (!n.hasAttribute('data-ro')) n.setAttribute('data-ro', n.disabled ? '0' : '1'); n.disabled = true; }
+        else if (n.hasAttribute('data-ro')) { if (n.getAttribute('data-ro') === '1') n.disabled = false; n.removeAttribute('data-ro'); restored = true; }
+      });
+      if (restored && cur) { paintShared(); paintPrefSave(); }
+    }
+    function tick() {
+      if (view !== 'report') return;
+      var w = win();
+      if (w.open !== gateOpen) { if (!w.open) { closeConfirms(); setCompile({ phase: 'idle' }); } gateOpen = w.open; if (w.open) { load('open'); } else if (cur) render(); else applyGate(); return; }
+      applyGate();
+      if (w.open && w.autoDue && !busy && !confirmOpen && lastAuto !== w.lastAuto) { lastAuto = w.lastAuto; autoNote = 'refreshed automatically at ' + clock(Date.now(), STATIONS[station].tz); load('auto'); }
+    }
+    setInterval(tick, 15000); root.addEventListener('nr-tick', tick);
+    function paintPending() {
+      var items = ['The Send-to-Cortex extension is waiting for a retest on real Cortex (v0.2.0 showed nothing there; v0.2.1 fixes that). Nursery EDV drivers are matched to an "Electric Vehicle" Nursery route, or, when Cortex shows no EV text, on the plan\'s EDV; check each fill before you press Save in Cortex.'];
+      if (!ROUTES_ROUTINE_READY) items.push('Automatic route re-check: Lucy\'s 10-minute check of Amazon\'s route plan (5:00 to 7:00 PM station time) is not switched on yet. Until it is, "Routes last changed" only moves when someone compiles again (Refresh asks for a compile only when the inputs are missing).');
+      if (!COMPILE_ROUTINE_READY) items.push('Automatic compile: this page asks for a compile when the inputs are missing, but Lucy\'s routine is not switched over yet (and the daily compile has not moved from 7:00 PM to 5:00 PM). Until then "Compile requested, waiting" may not clear by itself.');
+      clear(el.pending); el.pending.appendChild(mk('b', '', 'Pending')); var ul = mk('ul'); items.forEach(function (t) { ul.appendChild(mk('li', '', t)); }); el.pending.appendChild(ul);
+    }
+    paintPending();
+    el.build.addEventListener('click', function () { if (cur) doBuild(false); });
+    el.find.addEventListener('input', function () { if (cur) renderStep1(); });
+    var resetArm = 0;
+    el.reset.addEventListener('click', function () { if (Date.now() - resetArm < 1500) return; resetArm = 0; el.reset.textContent = 'Double-click to reset'; setTimeout(function () { el.reset.textContent = 'Reset'; }, 2000); });
+    el.reset.addEventListener('dblclick', function () { if (!cur) return; try { localStorage.removeItem(dKey(cur.st, cur.day)); } catch (e) {} draft = freshDraft(cur.inp); built = null; builtSig = ''; vres = null; el.find.value = ''; loadShared(); el.reset.textContent = 'Reset'; render(); });
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-nr-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && (h[1] === 'night-roster-next' || h[1] === 'night-roster')) v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; paintOwn(); load(); }
+    }
+    el.reload.addEventListener('click', function () { if (gateOpen) { autoNote = ''; load('refresh'); } });
+    window.addEventListener('hashchange', route);
+    pruneOld(); findDash(); placeTile(); route();
+  })();
+  </script>
+</div>
+
+<script>
+(function () {
+  var scope = document.documentElement.getAttribute('data-scope') || '';
+  if (scope === 'BOTH') {
+    var dp = document.querySelector('.js-both');
+    if (dp) dp.checked = true;
+    return;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    var sel = document.querySelector('select.js-scope');
+    if (sel && sel.value !== 'station' && (sel.querySelector('option[value="both"]') || sel.querySelector('option[value="all"]'))) {
+      sel.value = 'station';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (++tries > 25) clearInterval(timer);
+  }, 400);
+})();
+</script>
+</body>
+</html>

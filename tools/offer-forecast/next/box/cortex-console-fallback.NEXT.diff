@@ -1,0 +1,21 @@
+--- box/cortex-console-fallback.js	2026-12-08 00:03:13.805029375 -0500
++++ next/box/cortex-console-fallback.NEXT.js	2026-12-10 22:31:18.742126494 -0500
+@@ -1,5 +1,6 @@
+ /* FALLBACK (use only if box/pull-cdp.js cannot run): paste into DevTools > Console on a signed-in Cortex Capacity Planning page for ONE station
+- * (https://logistics.amazon.com/scheduling/planning?serviceAreaId=<id>). Read-only: calls the page's own weekly-summary API for 13 weeks
++ * (https://logistics.amazon.com/scheduling/planning?serviceAreaId=<id>). Read-only: calls the page's own weekly-summary API for up to 20 weeks
++ * (NEXT 12/10: keeps only the weeks Cortex has published, so the rolling window matches box/pull-cdp.js)
+  * and downloads cortex-routes-<ST>.json into ~/Downloads. Copy that file to /workspace/brdz-offer-cortex/out/ and run:
+  *   node /workspace/brdz-offer-cortex/box/push-routes.js --trigger scheduled
+  * (flex-up is NOT checked by this fallback; the file has flexUp null. Tell Clifford if you used it.)  */
+@@ -27,8 +28,9 @@
+     out.push({ date: dd.fromDate, week: dd.week, target: t, scheduled: s, flexTypes: Object.keys(types) });
+   }
+   return { weeks: out };
+-}))(sa, first, 13);
++}))(sa, first, 20);
+   if (res.signedOut) { console.error('Signed out'); return; }
++  let keep = 0; (res.weeks || []).forEach((w, i) => { if (!w.error && ((+w.target || 0) > 0 || (+w.scheduled || 0) > 0)) keep = i + 1; }); res.weeks = res.weeks.slice(0, keep);
+   const file = { station: st, serviceAreaId: sa, capturedAt: new Date().toISOString(), source: 'console fallback (API only)', weeks: res.weeks.map((w) => ({ date: w.date, target: w.target, scheduled: w.scheduled, flexUp: null, domCheck: null, error: w.error })), notes: ['console fallback: flex-up not checked'] };
+   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
+   a.download = 'cortex-routes-' + st + '.json'; document.body.appendChild(a); a.click(); a.remove();

@@ -1,0 +1,491 @@
+<!-- ============================================================
+     BRDZ Operations Center · HUMAN RESOURCES tools  (its own Code Block, goes BELOW the existing blocks)
+     Views:  #/hr                    adds tiles to the existing Human Resources page
+             #/hr/shift-swaps        Sam approves / denies matched shift swaps (rule checks + recommendation)
+             #/hr/writeups           Sam approves / declines / holds call-out writeups, can change the level
+             #/hr/discord-flags      HR reviews messages flagged from Discord (Flag for HR app)
+     - Follows the existing block's DII4/DII5 toggle (read-only). Never edits any other block.
+     - Talks only to the separate "BRDZ HR Tools" Apps Script web app (HR_URL below).
+     - PIN (Write-Ups, Discord Flags only) is checked by that script; the page only keeps a 6-hour session token in sessionStorage.
+     - Shift Swaps has no PIN (1.2.0): it opens straight to the queue, with a remembered "Your name" field that is recorded on each decision.
+     - Sam decides here; the BRDZ Robot carries out ONLY approved items (Cortex shifts, Discord post, 9mo writeups).
+     ============================================================ -->
+<div id="hr-root" class="hr-root" data-hr-view="off">
+  <style>
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#hr-root[data-hr-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#hr-root[data-hr-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#hr-root) .page-section:has(#hr-root) .sqs-block-code { padding: 0 !important; }
+
+    .hr-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .hr-root[data-hr-view="off"], .hr-root[data-hr-view="launch"] .hr-app { display: none !important; }
+    .hr-root[data-hr-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .hr-root *, .hr-root *::before, .hr-root *::after { box-sizing: border-box; margin: 0; }
+    .hr-root [hidden] { display: none !important; }
+    .hr-root a { color: var(--red); }
+    /* tiles (fallback grid only; on the live HR page the tiles use the existing block's .bd-tile look) */
+    .hr-launch { padding: 0 32px 28px; }
+    .hr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .hr-grid .hr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .hr-grid .hr-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .hr-grid .hr-tile .bd-icon svg { width: 34px; height: 34px; }
+    .hr-grid .hr-tile .bd-name { font-size: 20px; font-weight: 700; } .hr-grid .hr-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .hr-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+    .hr-badge.soon { background: #9CA3AF; }
+
+    .hr-body { padding: 28px 32px; max-width: 1180px; }
+    .hr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .hr-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .hr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .hr-h { font-size: 22px; font-weight: 800; }
+    .hr-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .hr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .hr-btn.primary, .hr-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .hr-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .hr-btn.deny { background: #fff; border-color: var(--bad); color: var(--bad) !important; }
+    .hr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .hr-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .hr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hr-who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .hr-who input { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; width: 180px; }
+    .hr-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .hr-status.bad { color: var(--bad); font-weight: 700; }
+    .hr-tabs { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 6px 0 16px; }
+    .hr-tabs a { text-decoration: none !important; color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 999px; font-size: 14px; }
+    .hr-tabs a[aria-current="true"] { background: var(--red); color: #fff; }
+    .hr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .hr-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .hr-hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .hr-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .hr-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .hr-item.rec-approve { border-left-color: var(--good); } .hr-item.rec-caution { border-left-color: #D97706; }
+    .hr-item.rec-deny { border-left-color: var(--bad); } .hr-item.rec-unclear { border-left-color: #9CA3AF; }
+    .hr-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .hr-item .what { font-size: 17px; font-weight: 800; }
+    .hr-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .hr-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .hr-pill.green { background: var(--good-bg); color: var(--good); } .hr-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .hr-pill.amber { background: var(--warn-bg); color: var(--warn); } .hr-pill.blue { background: var(--blue-bg); color: var(--blue); }
+    .hr-checks { list-style: none; padding: 0; margin: 10px 0 4px; font-size: 14px; }
+    .hr-checks li { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+    .hr-checks .ic { width: 18px; flex: none; font-weight: 900; text-align: center; }
+    .hr-checks .block .ic, .hr-checks .deny .ic { color: var(--bad); } .hr-checks .caution .ic { color: #D97706; }
+    .hr-checks .manual .ic { color: var(--blue); } .hr-checks .ok .ic { color: var(--good); } .hr-checks .unclear .ic { color: #6B7280; }
+    .hr-checks .block { font-weight: 700; color: var(--bad); }
+    .hr-root details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .hr-req { font-size: 13px; background: #F3F4F6; border-radius: 10px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+    .hr-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    .hr-act input[type=text], .hr-root select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .hr-act input[type=text] { flex: 1 1 220px; min-width: 160px; }
+    .hr-stop { font-size: 13px; color: var(--bad); font-weight: 700; }
+    .hr-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .hr-grid2 .k { font-size: 12px; color: var(--muted); }
+    .hr-hist { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; }
+    .hr-hist th, .hr-hist td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .hr-hist th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; }
+    .hr-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+    .hr-login { max-width: 420px; margin: 40px auto; }
+    .hr-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .hr-form input { width: 100%; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .hr-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .hr-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .hr-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .hr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .hr-filters { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; }
+    .hr-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .hr-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    .hr-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .hr-msg.fnote { background: var(--blue-bg); }
+    .hr-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .hr-item.flag-New { border-left-color: var(--red); } .hr-item.flag-Review { border-left-color: #D97706; }
+    .hr-item.flag-Resolved { border-left-color: var(--good); } .hr-item.flag-Dismissed { border-left-color: #9CA3AF; }
+    .hr-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .hr-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .hr-rev select, .hr-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    @media (max-width: 760px) { .hr-rev { grid-template-columns: 1fr 1fr; } .hr-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .hr-body { padding: 16px; } .hr-launch { padding: 0 16px 16px; }
+      .hr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .hr-grid .hr-tile { padding: 14px; border-radius: 12px; } .hr-grid .hr-tile .bd-icon { width: 44px; height: 44px; } .hr-grid .hr-tile .bd-name { font-size: 16px; }
+      .hr-item { padding: 14px; } .hr-item .what { font-size: 15px; }
+      .hr-act .hr-btn { flex: 1 1 auto; text-align: center; }
+      .hr-hist th:nth-child(n+5), .hr-hist td:nth-child(n+5) { display: none; }
+    }
+  </style>
+
+  <div class="hr-launch" data-hr="launch" hidden><div class="hr-grid" data-hr="grid"></div></div>
+  <div class="hr-app" data-hr="app">
+    <div class="hr-body">
+      <div class="hr-own" data-hr="own" hidden><button type="button" data-st="DII4">DII4</button><button type="button" data-st="DII5">DII5</button></div>
+      <div data-hr="main"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    /* ====== CONFIG: paste the web app URL of the "BRDZ HR Tools" Apps Script here ====== */
+    var HR_URL = 'https://script.google.com/macros/s/AKfycbzjoLNOBGM5tiRp1xvzSoYh4blPQwnDGWFsE68QMEoVQ_RdlQUuPnamwOA0trKDLoxwxQ/exec';
+    /* ==================================================================================== */
+    var root = document.getElementById('hr-root');
+    if (!root || root.getAttribute('data-hr-ready')) return;
+    root.setAttribute('data-hr-ready', '1');
+    function q(n) { return root.querySelector('[data-hr="' + n + '"]'); }
+    var el = { launch: q('launch'), grid: q('grid'), app: q('app'), main: q('main'), own: q('own') };
+    function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    function fmtDay(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return esc(s); var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return DOW[d.getUTCDay()] + ' ' + (+m[2]) + '/' + (+m[3]); }
+    function fmtWhen(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return esc(s || '');
+      var out = (+m[2]) + '/' + (+m[3]); if (m[4]) { var h = +m[4], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; out += ' ' + h + ':' + m[5] + ' ' + ap + ' ET'; } return out; }
+    function toast(msg) { var t = document.createElement('div'); t.className = 'hr-toast'; t.textContent = msg; root.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+    function safeUrl(u) { return /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.com|app\.9mo\.ai|logistics\.amazon\.com)\//.test(String(u || '')) ? String(u) : ''; }
+
+    /* ---------- station: follow the existing block (read-only) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; paintOwn(); if (view === 'app') render(); } }
+    var ownBtns = el.own.querySelectorAll('button');
+    function paintOwn() { el.own.hidden = !!document.getElementById('brdz-dash'); for (var i = 0; i < ownBtns.length; i++) ownBtns[i].setAttribute('aria-pressed', ownBtns[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    Array.prototype.forEach.call(ownBtns, function (b) { b.addEventListener('click', function () { station = b.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (e) {} paintOwn(); render(); }); });
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- API ---------- */
+    var TOKEN_KEY = 'brdzHrToken', WHO_KEY = 'brdzHrWho';
+    function token() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+    function api(action, body) {
+      var payload = Object.assign({ action: action, token: token() }, body || {});
+      return fetch(HR_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j && j.error === 'auth') { var had = !!token(); try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} if (had || !openView()) render(); var ae = new Error(j.message || 'Please sign in again.'); ae.auth = true; throw ae; }
+          return j;
+        });
+    }
+
+    /* Shift Swaps is open, no PIN (Clifford, Dec 8 2026). Write-Ups and Discord Flags keep the PIN gate. */
+    function openView() { return view === 'app' && sub === 'shift-swaps'; }
+    function swapWho() { try { return (localStorage.getItem(WHO_KEY) || '').trim(); } catch (e) { return ''; } }
+
+    /* ---------- tiles on the existing Human Resources page ---------- */
+    var ICONS = {
+      swaps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+      writeups: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>',
+      flags: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9 8v5"/><path d="M9 8c2-1 3 1 6 0v4c-3 1-4-1-6 0"/></svg>'
+    };
+    var TILES = [
+      { k: 'swaps', name: 'Shift Swaps', desc: 'Approve or deny matched swaps from #shift-swaps', href: '#/hr/shift-swaps' },
+      { k: 'writeups', name: 'Write-Ups', desc: 'Approve call-out writeups before they go out in 9mo', href: '#/hr/writeups' },
+      { k: 'flags', name: 'Discord Flags', desc: 'Messages flagged from Discord for HR review', href: '#/hr/discord-flags' }
+    ];
+    var tileNodes = TILES.map(function (t) {
+      var a = document.createElement('a'); a.className = 'bd-tile hr-tile'; a.href = t.href; a.setAttribute('data-hr-tile', t.k);
+      a.innerHTML = '<div class="bd-icon">' + ICONS[t.k] + '</div><div><div class="bd-name">' + esc(t.name) + (t.soon ? '<span class="hr-badge soon">Soon</span>' : '<span class="hr-badge js-count" hidden></span>') + '</div><div class="bd-desc">' + esc(t.desc) + '</div></div>';
+      el.grid.appendChild(a); return a;
+    });
+    function findHrGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Human Resources') !== 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    var placing = false;
+    function placeTiles() {
+      if (placing) return; placing = true;
+      try {
+        if (view !== 'launch') { tileNodes.forEach(function (n) { if (n.parentNode !== el.grid) el.grid.appendChild(n); }); el.launch.hidden = true; return; }
+        var grid = findHrGrid();
+        if (grid) {
+          var soon = grid.querySelector('.bd-tile.bd-soon'), next = soon || null;
+          for (var i = tileNodes.length - 1; i >= 0; i--) {
+            var n = tileNodes[i];
+            if (n.parentNode !== grid || n.nextSibling !== next) { if (next) grid.insertBefore(n, next); else grid.appendChild(n); }
+            next = n;
+          }
+          var lede = grid.closest('[data-view="dept"]').querySelector('p.bd-lede');
+          if (lede && /No tools here yet/.test(lede.textContent || '')) lede.hidden = true;
+          el.launch.hidden = true; root.setAttribute('data-hr-view', 'off');
+        } else { tileNodes.forEach(function (n) { if (n.parentNode !== el.grid) el.grid.appendChild(n); }); el.launch.hidden = false; root.setAttribute('data-hr-view', 'launch'); }
+      } finally { placing = false; }
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off', sub = '';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].split('/');
+      if (h[0] !== 'hr') view = 'off';
+      else if (!h[1]) view = 'launch';
+      else { view = 'app'; sub = h[1]; }
+      if (view === 'app') { root.setAttribute('data-hr-view', 'app'); el.launch.hidden = true; placeTiles(); station = readStation(); paintOwn(); render(); window.scrollTo(0, 0); }
+      else { if (view === 'off') root.setAttribute('data-hr-view', 'off'); placeTiles(); }
+    }
+    function tabParam() { var m = (location.hash.split('?')[1] || '').match(/(?:^|&)tab=([a-z]+)/); return m ? m[1] : 'pending'; }
+
+    /* ---------- render ---------- */
+    var TITLES = { 'shift-swaps': 'Shift Swaps', writeups: 'Write-Ups', 'discord-flags': 'Discord Flags' };
+    function crumbs(last) { return '<div class="hr-crumbs"><a href="#/">Home</a> › <a href="#/hr">Human Resources</a>' + (last ? ' › ' + esc(last) : '') + '</div>'; }
+    function setMain(h) { el.main.innerHTML = h; }
+    function status(msg, bad) { var s = el.main.querySelector('.js-status'); if (s) { s.textContent = msg || ''; s.className = 'hr-status js-status' + (bad ? ' bad' : ''); } }
+    function render() {
+      if (view !== 'app') return;
+      var title = TITLES[sub];
+      if (!title) { location.hash = '#/hr'; return; }
+      if (!/^https:\/\/script\.google\.com\//.test(HR_URL)) { setMain(crumbs(title) + '<div class="hr-note">This tool isn\'t connected yet: paste the BRDZ HR Tools web app URL into HR_URL at the top of this Code Block.</div>'); return; }
+      if (!token() && !openView()) return renderLogin(title);
+      if (sub === 'discord-flags') return renderFlags();
+      if (sub === 'shift-swaps') return renderSwaps();
+      if (sub === 'writeups') return renderWriteups();
+    }
+    function failView(title, err) { if (err && err.auth && !openView()) return;   // a PIN view re-renders to the PIN screen; open Shift Swaps shows the error
+      setMain(crumbs(title) + '<div class="hr-status bad">' + esc(err && err.message || err) + '</div><button class="hr-btn js-retry">Try again</button>'); el.main.querySelector('.js-retry').onclick = render; }
+    function renderLogin(title) {
+      var who = ''; try { who = localStorage.getItem(WHO_KEY) || ''; } catch (e) {}
+      setMain(crumbs(title) + '<div class="hr-panel hr-login"><h3>HR PIN</h3><p class="hr-hint">Write-ups and Discord Flags hold discipline records and flagged messages, so they have their own HR PIN. Your name is recorded on every decision.</p>' +
+        '<form class="hr-form js-login"><label>Your name<input name="who" autocomplete="name" value="' + esc(who) + '" required></label>' +
+        '<label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>' +
+        '<button class="hr-btn red" type="submit">Open HR tools</button><div class="hr-status js-status"></div></form></div>');
+      el.main.querySelector('.js-login').onsubmit = function (e) {
+        e.preventDefault(); var f = e.target; status('Checking…');
+        api('login', { who: f.who.value, pin: f.pin.value }).then(function (j) {
+          if (!j.ok) return status(j.message || j.error || 'Could not sign in', true);
+          try { sessionStorage.setItem(TOKEN_KEY, j.token); localStorage.setItem(WHO_KEY, j.who); } catch (e2) {}
+          render();
+        }).catch(function (err) { status(err.message, true); });
+      };
+    }
+    function head(title, lede, count) {
+      var tab = tabParam(), base = '#/hr/' + sub;
+      return crumbs(title) + '<div class="hr-titlerow"><h2 class="hr-h">' + esc(title) + ' · ' + station + '</h2><div class="hr-row"><button class="hr-btn sm js-refresh" type="button">Refresh</button>' + (sub === 'shift-swaps'
+          ? '<label class="hr-who">Your name<input type="text" class="js-swho" maxlength="40" autocomplete="name" placeholder="Recorded on each decision" value="' + esc(swapWho()) + '"></label>'
+          : '<a href="#" class="hr-btn sm js-out">Sign out</a>') + '</div></div>' +
+        '<p class="hr-lede">' + lede + '</p><div class="hr-tabs"><a href="' + base + '" aria-current="' + (tab !== 'history') + '">Pending' + (count != null ? ' (' + count + ')' : '') + '</a><a href="' + base + '?tab=history" aria-current="' + (tab === 'history') + '">History</a></div><div class="hr-status js-status"></div>';
+    }
+    function wireHead() {
+      el.main.querySelector('.js-refresh').onclick = render;
+      var sw = el.main.querySelector('.js-swho');
+      if (sw) sw.oninput = function () { try { localStorage.setItem(WHO_KEY, sw.value.trim()); } catch (e) {} };
+      var out = el.main.querySelector('.js-out'); if (!out) return;
+      out.onclick = function (e) { e.preventDefault(); api('logout', {}).catch(function () {}); try { sessionStorage.removeItem(TOKEN_KEY); } catch (e2) {} render(); };
+    }
+    function decide(queue, items, btn) {
+      var extra = {};
+      if (queue === 'swaps') {   // no PIN session on Shift Swaps: the name comes from the "Your name" field
+        var sw = el.main.querySelector('.js-swho'), name = sw ? sw.value.trim() : swapWho();
+        if (!name) { status('Enter your name at the top of the page so the decision shows who made it.', true); if (sw) sw.focus(); return Promise.resolve(); }
+        try { localStorage.setItem(WHO_KEY, name); } catch (e) {}
+        extra.who = name;
+      }
+      if (btn) btn.disabled = true; status('Saving…');
+      return api('decide', Object.assign({ queue: queue, items: items }, extra)).then(function (j) {
+        if (!j.ok) { status(j.error || 'Could not save', true); if (btn) btn.disabled = false; return; }
+        toast(items.length > 1 ? items.length + ' decisions saved' : 'Saved'); render();
+      }).catch(function (err) { if (err.auth) return; status(err.message, true); if (btn) btn.disabled = false; });
+    }
+    function loading(title) { setMain(crumbs(title) + '<div class="hr-status">Loading…</div>'); }
+    function setCount(k, n) { var t = tileNodes.filter(function (x) { return x.getAttribute('data-hr-tile') === k; })[0]; if (!t) return; var b = t.querySelector('.js-count'); if (b) { b.textContent = n; b.hidden = !n; } }
+
+    /* ---------- Shift Swaps ---------- */
+    var SEV = { block: ['✕', "Can't be made"], deny: ['!', 'Deny'], caution: ['⚠', 'Caution'], manual: ['✋', 'Manual'], unclear: ['?', 'Unclear'], ok: ['✓', ''] };
+    function recClass(rec) { rec = String(rec || ''); return /^DENY/.test(rec) ? 'deny' : /CAUTION/.test(rec) ? 'caution' : /^APPROVE/.test(rec) ? 'approve' : 'unclear'; }
+    function recPill(rec) { var c = recClass(rec); return '<span class="hr-pill ' + ({ deny: 'red', caution: 'amber', approve: 'green', unclear: '' }[c]) + '">' + esc(rec ? 'Recommend ' + rec : 'No recommendation') + '</span>'; }
+    function statusPill(s) { var c = /Approved|Done|Issued/.test(s) ? 'green' : /Denied|Declined|Could not/.test(s) ? 'red' : /Held|Pending|Needs/.test(s) ? 'amber' : ''; return '<span class="hr-pill ' + c + '">' + esc(s) + '</span>'; }
+    function swapTitle(it) {
+      if (/trade/i.test(it.Type)) return esc(it.Giver) + ' ↔ ' + esc(it.Receiver) + ': ' + fmtDay(it['Swap Date']) + (it['Trade Date'] ? ' / ' + fmtDay(it['Trade Date']) : '');
+      return esc(it.Receiver) + ' picks up ' + esc(it.Giver) + '’s ' + fmtDay(it['Swap Date']);
+    }
+    function checksHtml(checks) {
+      checks = checks || [];
+      var bad = checks.filter(function (c) { return c.severity && c.severity !== 'ok'; }), good = checks.filter(function (c) { return !c.severity || c.severity === 'ok'; });
+      function li(c) { var s = SEV[c.severity] || SEV.ok; return '<li class="' + esc(c.severity || 'ok') + '"><span class="ic">' + s[0] + '</span><span>' + (s[1] ? '<b>' + s[1] + ':</b> ' : '') + esc(c.detail || c.label) + '</span></li>'; }
+      return (bad.length ? '<ul class="hr-checks">' + bad.map(li).join('') + '</ul>' : '') +
+        (good.length ? '<details' + (bad.length ? '' : ' open') + '><summary>' + good.length + ' check' + (good.length > 1 ? 's' : '') + ' passed</summary><ul class="hr-checks">' + good.map(li).join('') + '</ul></details>' : '');
+    }
+    function renderSwaps() {
+      var title = 'Shift Swaps', tab = tabParam(); loading(title);
+      api('list', { queue: 'swaps', station: station }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        setCount('swaps', j.pending.length);
+        var lede = 'Matched swaps from ' + station + ' #shift-swaps, checked against the Cortex schedule. Limits: receiver must be off that day, max 40 h Sun–Sat, max 60 h in any 7 days, max 6 days in a row (6 of 7 = caution). After you approve, the BRDZ Robot makes the change in Cortex and posts the update in #shift-swaps (no tags).';
+        var h = head(title, lede, j.pending.length);
+        if (tab === 'history') h += historySwaps(j.history);
+        else if (!j.pending.length) h += '<div class="hr-empty">No shift swaps waiting for a decision at ' + station + '.</div>';
+        else h += j.pending.map(swapCard).join('');
+        setMain(h); wireHead();
+        el.main.querySelectorAll('[data-act]').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), id = card.getAttribute('data-id'), note = card.querySelector('.js-note');
+            var act = b.getAttribute('data-act');
+            if (act === 'undo' && !confirm('Move this back to Pending?')) return;
+            decide('swaps', [{ id: id, decision: act, note: note ? note.value : undefined }], b);
+          };
+        });
+      }).catch(function (e) { failView(title, e); });
+    }
+    function swapCard(it) {
+      var hard = String(it['Hard Stop']).toUpperCase() === 'TRUE', link = safeUrl(it['Discord Link']);
+      return '<div class="hr-item rec-' + recClass(it.Recommendation) + '" data-id="' + esc(it['Item ID']) + '">' +
+        '<div class="top"><div><div class="what">' + swapTitle(it) + '</div><div class="meta">' + esc(it.Type) + (it.Shift ? ' · ' + esc(it.Shift) : '') + (it['Accepted At'] ? ' · accepted ' + fmtWhen(it['Accepted At']) : '') + '</div></div>' + recPill(it.Recommendation) + '</div>' +
+        checksHtml(it.checks) +
+        (it.Request ? '<div class="hr-req">' + esc(it.Request) + '</div>' : '') +
+        (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Discord ↗</a>' : '') +
+        '<div class="hr-act"><input type="text" class="js-note" maxlength="300" placeholder="Note (optional)" value="' + esc(it.Note) + '">' +
+        '<button class="hr-btn approve" data-act="approve"' + (hard ? ' disabled title="Breaks a hard limit"' : '') + '>Approve</button><button class="hr-btn deny" data-act="deny">Deny</button></div>' +
+        (hard ? '<div class="hr-stop">Can’t be approved: it breaks a hard limit, so the robot couldn’t make it.</div>' : '') + '</div>';
+    }
+    function historySwaps(rows) {
+      if (!rows.length) return '<div class="hr-empty">No decisions in the last 60 days at ' + station + '.</div>';
+      return '<div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Swap</th><th>Status</th><th>Decided</th><th></th><th>Robot</th><th>Note</th></tr></thead><tbody>' + rows.map(function (it) {
+        var canUndo = (it.Status === 'Approved' || it.Status === 'Denied') && !it['Executed At'];
+        return '<tr data-id="' + esc(it['Item ID']) + '"><td>' + swapTitle(it) + '</td><td>' + statusPill(it.Status) + '</td><td>' + esc(it['Decided By']) + '<br><span class="hr-hint">' + fmtWhen(it['Decided At']) + '</span></td>' +
+          '<td>' + (canUndo ? '<button class="hr-btn sm" data-act="undo">Undo</button>' : '') + '</td><td>' + (it['Executed At'] ? fmtWhen(it['Executed At']) + '<br>' : 'Waiting<br>') + '<span class="hr-hint">' + esc(it['Execution Result']) + '</span>' + (it['Discord Posted At'] ? '<br><span class="hr-hint">Posted ' + fmtWhen(it['Discord Posted At']) + '</span>' : '') + '</td><td>' + esc(it.Note) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+
+    /* ---------- Write-Ups ---------- */
+    var WU = { levels: [], violations: [] };
+    function opt(list, sel, blank) { return (blank ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); }
+    function renderWriteups() {
+      var title = 'Write-Ups', tab = tabParam(); loading(title);
+      api('list', { queue: 'writeups', station: station, older: tab === 'history' && state.older }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        WU.levels = j.levels || []; WU.violations = j.violations || [];
+        setCount('writeups', j.pending.length);
+        var lede = 'Call-outs found in the Cortex schedule (dispatch note decides the type), checked against 9mo. Approved writeups go out in 9mo that night with Samantha Hill as Coached By. Early call-out = 1-Point; late call-out, NCNS and walked off = 2-Point.';
+        var h = head(title, lede, j.pending.length);
+        if (tab === 'history') h += historyWriteups(j.history, j.older);
+        else if (!j.pending.length) h += '<div class="hr-empty">No writeups waiting for a decision at ' + station + '.</div>';
+        else {
+          var recd = j.pending.filter(function (w) { return w['9mo Violation'] && w['9mo Level']; }).length;
+          h += '<div class="hr-row" style="margin-bottom:12px"><button class="hr-btn primary js-all"' + (recd ? '' : ' disabled') + '>Approve all ' + recd + ' with a recommendation</button><span class="hr-hint" style="margin:0">Items with no recommendation need a violation and level first.</span></div>';
+          h += j.pending.map(wuCard).join('');
+        }
+        setMain(h); wireHead();
+        var all = el.main.querySelector('.js-all');
+        if (all) all.onclick = function () {
+          var items = j.pending.filter(function (w) { return w['9mo Violation'] && w['9mo Level']; }).map(function (w) { var c = cardOf(w['Log ID']); return collect(c, 'approve'); });
+          if (confirm('Approve ' + items.length + ' writeup(s) at ' + station + '?')) decide('writeups', items, all);
+        };
+        el.main.querySelectorAll('[data-act]').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), act = b.getAttribute('data-act');
+            if (act === 'undo' && !confirm('Move this back to Pending?')) return;
+            decide('writeups', [act === 'undo' ? { id: card.getAttribute('data-id'), decision: 'undo' } : collect(card, act)], b);
+          };
+        });
+        var older = el.main.querySelector('.js-older'); if (older) older.onclick = function () { state.older = true; render(); };
+      }).catch(function (e) { failView(title, e); });
+    }
+    var state = { older: false };
+    function cardOf(id) { var all = el.main.querySelectorAll('[data-id]'); for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-id') === id) return all[i]; return null; }
+    function collect(card, act) {
+      var o = { id: card.getAttribute('data-id'), decision: act }, v = card.querySelector('.js-viol'), l = card.querySelector('.js-level'), n = card.querySelector('.js-note');
+      if (n) o.note = n.value;
+      if (act === 'approve') { if (v && v.value) o.violation = v.value; if (l && l.value) o.level = l.value; }
+      return o;
+    }
+    function wuCard(w) {
+      var unk = !w['9mo Violation'], rec = unk ? 'No recommendation (type unclear)' : w['9mo Level'] + ' – ' + w['9mo Violation'];
+      return '<div class="hr-item rec-' + (unk ? 'unclear' : 'approve') + '" data-id="' + esc(w['Log ID']) + '">' +
+        '<div class="top"><div><div class="what">' + esc(w.Driver) + ' – ' + esc(unk ? 'Call out' : w['9mo Violation']) + ' ' + fmtDay(w['Incident Date']) + '</div>' +
+        '<div class="meta">' + esc(w['Cortex Event']) + (w.Status !== 'Pending Sam' ? ' · ' + esc(w.Status) : '') + '</div></div><span class="hr-pill ' + (unk ? '' : 'blue') + '">' + esc(rec) + '</span></div>' +
+        '<div class="hr-grid2"><div><div class="k">Points</div>' + esc(w.Points || '—') + '</div><div><div class="k">Prior attendance writeups (9mo, 90 days)</div>' + esc(w['Prior Attendance Writeups (9mo)'] || '0') + '</div>' +
+        (w['Repeat Note'] ? '<div><div class="k">Repeat</div>' + esc(w['Repeat Note']) + '</div>' : '') + (w['Prior Coaching (6 mo)'] ? '<div style="grid-column:1/-1"><div class="k">Prior coaching (6 months)</div>' + esc(w['Prior Coaching (6 mo)']) + '</div>' : '') + '</div>' +
+        '<div class="hr-act"><select class="js-viol" aria-label="Violation">' + opt(WU.violations, w['Final Violation'] || w['9mo Violation'], unk ? 'Violation…' : '') + '</select>' +
+        '<select class="js-level" aria-label="Level">' + opt(WU.levels, w['Final Level'] || w['9mo Level'], unk ? 'Level…' : '') + '</select></div>' +
+        '<div class="hr-act"><input type="text" class="js-note" maxlength="300" placeholder="Note (optional, e.g. documentation provided)" value="' + esc(w["Sam's Note"]) + '">' +
+        '<button class="hr-btn approve" data-act="approve">Approve</button><button class="hr-btn deny" data-act="decline">Decline</button><button class="hr-btn" data-act="hold">Hold</button></div></div>';
+    }
+    function historyWriteups(rows, older) {
+      var h = !rows.length ? '<div class="hr-empty">No decisions in the last 60 days at ' + station + '.</div>' :
+        '<div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Driver / incident</th><th>Status</th><th>Decided</th><th></th><th>Level</th><th>Issued in 9mo</th></tr></thead><tbody>' + rows.map(function (w) {
+          var canUndo = /Approved|Declined|Held/.test(w.Status) && !w['Issued in 9mo (date/time)'];
+          return '<tr data-id="' + esc(w['Log ID']) + '"><td>' + esc(w.Driver) + '<br><span class="hr-hint">' + esc(w['Final Violation'] || w['9mo Violation'] || 'Call out') + ' ' + fmtDay(w['Incident Date']) + '</span></td><td>' + statusPill(w.Status) + '</td><td>' + esc(w['Decided By']) + '<br><span class="hr-hint">' + fmtWhen(w['Decided At']) + '</span></td>' +
+            '<td>' + (canUndo ? '<button class="hr-btn sm" data-act="undo">Undo</button>' : '') + '</td><td>' + esc(w['Final Level'] || w['9mo Level']) + (w["Sam's Note"] ? '<br><span class="hr-hint">' + esc(w["Sam's Note"]) + '</span>' : '') + '</td><td>' + esc(w['Issued in 9mo (date/time)'] || (w.Status === 'Approved' ? 'Tonight ~11 PM' : '')) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+      if (!older) h += '<p style="margin-top:12px"><button class="hr-btn sm js-older">Show older writeups (BRDZ Writeup Log)</button></p>';
+      else if (older.error) h += '<p class="hr-hint" style="margin-top:12px">' + esc(older.error) + '</p>';
+      else h += '<h3 style="margin:18px 0 8px;font-size:16px">Older (BRDZ Writeup Log)</h3><div class="hr-tablewrap"><table class="hr-hist"><thead><tr><th>Driver / incident</th><th>Status</th><th>Level</th><th>Sam</th><th>Issued in 9mo</th></tr></thead><tbody>' +
+        older.map(function (w) { return '<tr><td>' + esc(w.Driver) + '<br><span class="hr-hint">' + esc(w['9mo Violation'] || 'Call out') + ' ' + fmtDay(w['Incident Date']) + '</span></td><td>' + statusPill(w.Status) + '</td><td>' + esc(w['9mo Level']) + '</td><td>' + esc(w["Sam's Decision"]) + ' ' + esc(w["Sam's Note"]) + '</td><td>' + esc(w['Issued in 9mo (date/time)']) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      return h;
+    }
+
+    /* ---------- Discord Flags (PIN-gated review) ---------- */
+    var flagFilter = 'open';   // open | New | In Review | Resolved | Dismissed | all
+    function flagStatusClass(st) { return st === 'In Review' ? 'Review' : String(st || '').replace(/[^A-Za-z]/g, ''); }
+    function flagPill(st) { var c = st === 'New' ? 'red' : st === 'In Review' ? 'amber' : st === 'Resolved' ? 'green' : ''; return '<span class="hr-pill ' + c + '">' + esc(st || 'New') + '</span>'; }
+    function fmtFlagWhen(s) { var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);   // worker sends MM/DD/YYYY HH:mm (Detroit)
+      if (m) { var o = (+m[1]) + '/' + (+m[2]) + '/' + m[3]; if (m[4]) { var h = +m[4]; o += ' ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM'); } return o + ' ET'; }
+      return fmtWhen(s); }
+    function renderFlags() {
+      var title = 'Discord Flags'; loading(title);
+      api('list', { queue: 'flags' }).then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        var all = (j.pending || []).concat(j.history || []);
+        var statuses = j.flagStatuses || ['New', 'In Review', 'Resolved', 'Dismissed'];
+        var count = function (st) { return all.filter(function (f) { return (f.Status || 'New') === st; }).length; };
+        var openN = count('New') + count('In Review');
+        setCount('flags', count('New'));
+        var shown = all.filter(function (f) { var st = f.Status || 'New'; return flagFilter === 'all' || (flagFilter === 'open' ? (st === 'New' || st === 'In Review') : st === flagFilter); });
+        shown.sort(function (a, b) { return flagSortKey(b).localeCompare(flagSortKey(a)); });   // newest first
+        var chip = function (k, label, n) { return '<button type="button" data-filter="' + esc(k) + '" aria-pressed="' + (flagFilter === k) + '">' + esc(label) + ' (' + n + ')</button>'; };
+        var h = crumbs(title) + '<div class="hr-titlerow"><h2 class="hr-h">' + title + '</h2><div class="hr-row"><button class="hr-btn sm js-refresh" type="button">Refresh</button><a href="#" class="hr-btn sm js-out">Sign out</a></div></div>' +
+          '<p class="hr-lede">Messages teammates flagged with <b>Apps → Flag for HR</b> in Discord (DMs, group DMs and channels). Set a status, name the reviewer and add review notes. Nothing is posted back to Discord.</p>' +
+          '<div class="hr-filters">' + chip('open', 'Open', openN) + statuses.map(function (st) { return chip(st, st, count(st)); }).join('') + chip('all', 'All', all.length) + '</div>' +
+          '<div class="hr-status js-status"></div>';
+        h += shown.length ? shown.map(function (f) { return flagCard(f, statuses); }).join('') : '<div class="hr-empty">No flags' + (flagFilter === 'open' ? ' waiting for review' : flagFilter === 'all' ? ' yet' : ' with status ' + esc(flagFilter)) + '.</div>';
+        setMain(h); wireHead();
+        el.main.querySelectorAll('[data-filter]').forEach(function (b) { b.onclick = function () { flagFilter = b.getAttribute('data-filter'); renderFlags(); }; });
+        el.main.querySelectorAll('.js-fsave').forEach(function (b) {
+          b.onclick = function () {
+            var card = b.closest('[data-id]'), id = card.getAttribute('data-id');
+            b.disabled = true; status('Saving…');
+            api('reviewFlag', { id: id, status: card.querySelector('.js-fstatus').value, reviewer: card.querySelector('.js-freviewer').value.trim(), reviewNotes: card.querySelector('.js-fnotes').value }).then(function (r) {
+              if (!r.ok) { status(r.error || 'Could not save', true); b.disabled = false; return; }
+              toast('Saved'); renderFlags();
+            }).catch(function (e) { if (e.auth) return; status(e.message, true); b.disabled = false; });
+          };
+        });
+      }).catch(function (e) { failView(title, e); });
+    }
+    function flagSortKey(f) { var s = String(f['Flagged At'] || ''), m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) + 'T' + ('0' + (m[4] || '0')).slice(-2) + ':' + (m[5] || '00'); return s; }
+    function flagCard(f, statuses) {
+      var st = f.Status || 'New', link = safeUrl(f['Message Link']);
+      var who = ''; try { who = localStorage.getItem(WHO_KEY) || ''; } catch (e) {}
+      return '<div class="hr-item flag-' + flagStatusClass(st) + '" data-id="' + esc(f['Flag ID']) + '">' +
+        '<div class="top"><div><div class="what">' + esc(f.Reason || 'No reason given') + '</div><div class="meta">' + esc(f['Flag ID']) + ' · flagged ' + fmtFlagWhen(f['Flagged At']) + (f.Context ? ' · ' + esc(f.Context) : '') + '</div></div>' + flagPill(st) + '</div>' +
+        '<div class="hr-grid2"><div><div class="k">Flagged by</div>' + esc(f.Flagger) + '</div><div><div class="k">Message author</div>' + esc(f['Message Author']) + '</div>' +
+        (f.Reviewer || f['Reviewed At'] ? '<div><div class="k">Last reviewed</div>' + esc(f.Reviewer) + (f['Reviewed At'] ? ' · ' + fmtWhen(f['Reviewed At']) : '') + '</div>' : '') + '</div>' +
+        '<div class="hr-msg"><span class="k">Message</span>' + esc(f['Message Text']) + '</div>' +
+        (f.Note ? '<div class="hr-msg fnote"><span class="k">Flagger’s note</span>' + esc(f.Note) + '</div>' : '') +
+        (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open message in Discord ↗</a>' : '') +
+        '<div class="hr-rev"><label>Status<select class="js-fstatus">' + statuses.map(function (s) { return '<option' + (s === st ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Reviewer<input type="text" class="js-freviewer" maxlength="80" value="' + esc(f.Reviewer || who) + '"></label>' +
+        '<label class="wide">Review notes<input type="text" class="js-fnotes" maxlength="2000" value="' + esc(f['Review Notes']) + '" placeholder="What HR did / decided"></label>' +
+        '<button class="hr-btn approve js-fsave" type="button">Save</button></div></div>';
+    }
+
+    /* ---------- boot ---------- */
+    function boot() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        new MutationObserver(function () { if (view === 'launch') placeTiles(); }).observe(dash, { childList: true, subtree: true });
+      }
+      station = readStation(); paintOwn();
+      window.addEventListener('hashchange', route);
+      route();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  })();
+  </script>
+</div>

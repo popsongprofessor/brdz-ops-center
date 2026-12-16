@@ -1,0 +1,73 @@
+--- 
++++ 
+@@ -172 +172 @@
+-      <button type="button" class="bd-btn primary js-refresh" title="Pull Real FTE, trainees and offers from the Onboarding Checklist, and routes from Cortex">&#8635; Refresh</button></div>
++      <button type="button" class="bd-btn primary js-refresh" title="Pull Real FTE, trainees and job offers from the Onboarding Checklist, and ask for a fresh pull of the route numbers from Cortex">&#8635; Refresh</button></div>
+@@ -174 +174 @@
+-    <p class="bd-lede">How many job offers to make each week so we have enough drivers for the routes Amazon is planning. Routes come from the Cortex planning page through the BRDZ Cortex Sync extension, or you can type them in.</p>
++    <p class="bd-lede">How many job offers to make each week so we have enough drivers for the routes Amazon is planning. Routes are pulled from the Cortex planning page automatically (Wednesday night, Thursday morning, Friday morning, and whenever you press Refresh). You can still type a number over one.</p>
+@@ -178 +178 @@
+-    <div class="bd-note js-nodata" hidden>No route numbers for this station yet. Open the Cortex planning page and click <b>Send to Ops Center</b> in the BRDZ Cortex Sync extension, or paste numbers under <b>Import routes</b> below.</div>
++    <div class="bd-note js-nodata" hidden>No route numbers for this station yet. Press <b>Refresh</b> to pull them from Cortex, or paste numbers under <b>Import routes</b> below.</div>
+@@ -385,0 +386,34 @@
++    /* ---------- Cortex route pull: status + on-demand request (BRDZ Robot web app; see /workspace/brdz-offer-cortex) ---------- */
++    var CORTEX_URL = 'NEW_EXEC_URL', CORTEX_KEY = 'NEW_API_KEY';      /* filled in at install; the robot script's URL and key (NOT SHARED_KEY) */
++    var cortexTimer = null, cortexLast = null;
++    function cortexOn() { return CORTEX_URL.indexOf('NEW_') !== 0; }
++    function cortexWhen(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
++    function cortexGet(action) {
++      return fetch(CORTEX_URL + '?key=' + encodeURIComponent(CORTEX_KEY) + '&action=' + action + '&t=' + Date.now())
++        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'failed'); return j; });
++    }
++    function cortexPost(body) {
++      body.key = CORTEX_KEY;
++      return fetch(CORTEX_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
++        .then(function (r) { return r.json(); });
++    }
++    function cortexEsc(x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
++    function cortexNotes(s) { return s.problems && s.problems.length ? ' <span class="muted">Notes: ' + s.problems.slice(0, 6).map(cortexEsc).join(' \u00b7 ') + (s.problems.length > 6 ? ' \u00b7 \u2026' : '') + '</span>' : ''; }
++    function cortexLine(s) {
++      var last = s.asOf ? 'Routes last pulled from Cortex ' + cortexWhen(s.asOf) + (s.summary ? ' (' + s.summary + ')' : '') + '.' : 'No Cortex pull has finished yet.';
++      if (s.state === 'requested') return 'Cortex pull requested\u2026 it takes a few minutes. <span class="muted">' + last + '</span>';
++      if (s.state === 'running') return 'Cortex pull running\u2026 started ' + cortexWhen(s.startedAt) + '. <span class="muted">' + last + '</span>';
++      if (s.state === 'failed') return '<span class="bad">Cortex pull failed: ' + cortexEsc(s.error || 'unknown') + '</span> <span class="muted">Showing the routes ' + (s.asOf ? 'last pulled ' + cortexWhen(s.asOf) : 'already here') + '.</span>';
++      return (s.error ? '<span class="bad">' + cortexEsc(s.error) + '</span> ' : '') + last + cortexNotes(s);
++    }
++    function cortexShow(s) { cortexLast = s; refreshMsg((refreshAll._obc || '') + ' ' + cortexLine(s)); }
++    // Poll until the pull we asked for finishes; then re-read the shared copy so the Routes column updates.
++    function cortexWatch(startedAt) {
++      clearInterval(cortexTimer);
++      cortexTimer = setInterval(function () {
++        cortexGet('cortexPull').then(function (s) {
++          cortexShow(s);
++          if (s.state === 'done' || s.state === 'failed' || Date.now() - startedAt > 12 * 60000) { clearInterval(cortexTimer); pullShared(false); }
++        }).catch(function () {});
++      }, 10000);
++    }
+@@ -388 +422 @@
+-      refreshObc(false).then(function (found) {
++      var obcDone = refreshObc(false).then(function (found) {
+@@ -390,7 +424,12 @@
+-        var obcLine = f ? 'Onboarding Checklist: ' + station + ' Real FTE ' + f.realFte + ', Training ' + f.trainees + ', Onboarding ' + f.offersInProgress + '.' : '';
+-        refreshMsg(obcLine + ' <span class="muted">Routes: in Cortex Planning, go to each week and click the red button \u2192 Refresh &amp; send.</span>');
+-        pullShared(false);
+-        btn.disabled = false;
+-      }).catch(function () {
+-        refreshMsg('<span class="bad">Could not reach the Onboarding Checklist. Try again in a minute.</span>'); btn.disabled = false;
+-      });
++        refreshAll._obc = f ? 'Onboarding Checklist: ' + station + ' Real FTE ' + f.realFte + ', Training ' + f.trainees + ', Onboarding ' + f.offersInProgress + '.' : '';
++      }, function () { refreshAll._obc = '<span class="bad">Could not reach the Onboarding Checklist.</span>'; });
++      obcDone.then(function () {
++        pullShared(false);                                              // show the latest scheduled pull right away
++        if (!cortexOn()) { refreshMsg(refreshAll._obc + ' <span class="muted">Routes: Cortex pull is not connected yet.</span>'); btn.disabled = false; return; }
++        return cortexPost({ type: 'cortexPullRequest', by: 'Operations Center' }).then(function (j) {
++          if (!j.ok) { refreshMsg(refreshAll._obc + ' <span class="bad">' + (j.error || 'Could not start a Cortex pull.') + '</span>'); return; }
++          cortexShow(j); if (j.state === 'requested' || j.state === 'running') cortexWatch(Date.now());
++          if (j.deduped === 'fresh') pullShared(false);
++        });
++      }).catch(function () { refreshMsg(refreshAll._obc + ' <span class="bad">Could not reach the Cortex pull service. Try again in a minute.</span>'); })
++        .then(function () { btn.disabled = false; });
+@@ -650 +689,2 @@
+-    setInterval(function () { if (!root.querySelector('[data-view="offers"]').hidden && !document.hidden) pullShared(false); }, 60000);
++    setTimeout(function () { if (!cortexOn()) return; cortexGet('cortexPull').then(function (s) { cortexShow(s); if (s.state === 'requested' || s.state === 'running') cortexWatch(Date.now()); }).catch(function () {}); }, 2500);   // when were the routes last pulled?
++    setInterval(function () { if (!root.querySelector('[data-view="offers"]').hidden && !document.hidden) { pullShared(false); if (cortexOn() && !cortexTimer) cortexGet('cortexPull').then(cortexShow).catch(function () {}); } }, 60000);

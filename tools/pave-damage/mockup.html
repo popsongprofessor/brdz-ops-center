@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MOCKUP · Fleet → PAVE Damage (Amazon-owned) · Big Red Operations Center</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--red:#C8102E;--ink:#1A1A1A;--muted:#6B7280;--line:#E5E7EB;--bg:#F7F7F8;--good:#15803D;--good-bg:#DCFCE7;--bad:#B91C1C;--bad-bg:#FEE2E2;--warn:#92400E;--warn-bg:#FEF3C7;--blue:#1D4ED8;--blue-bg:#DBEAFE}
+*{box-sizing:border-box;margin:0}
+body{font-family:Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+.banner{background:#1A1A1A;color:#fff;padding:12px 32px;font-size:14px}.banner b{color:#FCD34D}
+.bd-header{background:var(--red);color:#fff;padding:20px 32px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.bd-title{font-size:24px;font-weight:800;letter-spacing:.5px}.bd-sub{font-size:13px;opacity:.85;margin-top:2px}
+.bd-toggle{display:inline-flex;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px}
+.bd-toggle span{font-size:16px;font-weight:700;padding:8px 22px;border-radius:999px}.bd-toggle .on{background:#fff;color:var(--red)}
+.body{padding:28px 32px;max-width:1280px}
+.crumbs{font-size:14px;color:var(--muted);margin-bottom:18px}.crumbs b{color:var(--red);font-weight:600}
+.titlerow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;flex-wrap:wrap}
+.h{font-size:22px;font-weight:800}.h2{font-size:17px;font-weight:800;margin:24px 0 10px}
+.lede{color:var(--muted);margin-bottom:14px;max-width:920px}
+.btn{font:inherit;font-weight:700;font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;display:inline-block;color:var(--ink);text-decoration:none;cursor:pointer}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.save{background:var(--good);border-color:var(--good);color:#fff}
+.sample{display:inline-block;background:var(--warn-bg);color:var(--warn);font-weight:800;font-size:11px;letter-spacing:.5px;border-radius:6px;padding:2px 8px;vertical-align:middle}
+.src{display:inline-block;background:#EDE9FE;color:#5B21B6;font-weight:800;font-size:11px;border-radius:6px;padding:2px 7px;vertical-align:middle}
+.note{border-radius:12px;padding:10px 14px;font-size:14px;margin:8px 0;display:flex;gap:10px;align-items:flex-start}
+.note.blue{background:var(--blue-bg);border:1px solid #BFDBFE;color:#1E3A8A}
+.note.amber{background:var(--warn-bg);border:1px solid #FDE68A;color:#78350F}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.kpi .k{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.kpi .v{font-size:28px;font-weight:800;margin-top:2px}.kpi .d{font-size:13px;margin-top:2px}
+.up{color:var(--good);font-weight:700}.down{color:var(--bad);font-weight:700}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.panel h3{font-size:15px;font-weight:800;margin-bottom:8px}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:7px 8px;background:#FAFAFA;border-bottom:1px solid var(--line)}
+table.t td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t td.n,table.t th.n{text-align:right}
+.g{display:inline-block;min-width:30px;text-align:center;border-radius:8px;font-weight:800;padding:2px 7px;font-size:13px}
+.g5,.g4{background:var(--good-bg);color:var(--good)}.g3{background:#ECFCCB;color:#3F6212}.g2{background:var(--warn-bg);color:var(--warn)}.g1,.g0{background:var(--bad-bg);color:var(--bad)}
+.bar{height:10px;background:#F3F4F6;border-radius:999px;overflow:hidden;min-width:120px;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--red)}
+/* compliance meter */
+.meter{position:relative;height:26px;background:#F3F4F6;border-radius:999px;margin:34px 0 28px;overflow:visible}
+.meter .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#DC2626,#F59E0B);}
+.meter .mk{position:absolute;top:-8px;bottom:-8px;width:3px;background:#1A1A1A}
+.meter .mk span{position:absolute;top:-22px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:800;white-space:nowrap}
+.meter .mk.t90{background:var(--good)}.meter .mk.t90 span{color:var(--good)}
+.meter .now{position:absolute;top:30px;transform:translateX(-50%);font-size:12px;font-weight:800;color:var(--red);white-space:nowrap}
+.comp{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+.comp .stat{font-size:34px;font-weight:800}.comp .stat small{font-size:14px;color:var(--muted);font-weight:500}
+.need{background:var(--bad-bg);color:var(--bad);border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px;margin-bottom:8px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.filters span{font-weight:700;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px}
+.filters span.on{background:var(--red);border-color:var(--red);color:#fff}
+.filters2{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:14px;flex-wrap:wrap}
+.sel{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;color:var(--ink);font-size:13px}
+.item{background:#fff;border:1px solid var(--line);border-left:5px solid #D1D5DB;border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.item.b-now{border-left-color:var(--red)}.item.b-later{border-left-color:#D97706}.item.b-never{border-left-color:#9CA3AF}
+.item.newp{box-shadow:0 0 0 3px #BFDBFE}
+.item .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.item .what{font-size:17px;font-weight:800}.item .meta{font-size:13px;color:var(--muted);margin-top:2px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:800;font-size:12px;background:#F3F4F6;color:#374151;white-space:nowrap}
+.pill.red{background:var(--bad-bg);color:var(--bad)}.pill.amber{background:var(--warn-bg);color:var(--warn)}.pill.green{background:var(--good-bg);color:var(--good)}.pill.blue{background:var(--blue-bg);color:var(--blue)}.pill.solid{background:var(--bad);color:#fff}
+.grid2{display:grid;grid-template-columns:repeat(5,1fr);gap:6px 16px;font-size:14px;margin:10px 0}.grid2 .k{font-size:12px;color:var(--muted)}
+.links{display:flex;gap:14px;margin:10px 0 4px;flex-wrap:wrap}
+.links a{color:var(--red);font-weight:700;font-size:14px;text-decoration:underline}
+.links a.disp{color:var(--blue)}
+.rev{display:grid;grid-template-columns:170px 130px 150px 110px 120px 1fr auto;gap:8px;align-items:end;margin-top:10px}
+.rev label,.clk label{font-size:12px;color:var(--muted);display:block}
+.rev .f{margin-top:3px;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-height:34px}
+.rev .f.p{color:#9CA3AF}
+.clk{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;background:#F9FAFB;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13.5px}
+.clk .f{margin-top:3px;font-size:14px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.chip{border-radius:999px;padding:4px 11px;font-weight:700;font-size:12.5px;white-space:nowrap}
+.chip.ok{background:var(--good-bg);color:var(--good)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.late{background:var(--bad-bg);color:var(--bad)}.chip.idle{background:#F3F4F6;color:#6B7280}
+.cb{display:inline-flex;gap:6px;align-items:center;font-weight:600}
+.cb i{width:16px;height:16px;border:2px solid #9CA3AF;border-radius:4px;display:inline-block;background:#fff;text-align:center;line-height:12px;font-style:normal;font-size:12px;color:#fff}
+.cb.on i{background:var(--good);border-color:var(--good)}
+tr.fix td{background:#F0FDF4}tr.inc td{color:#9CA3AF}
+.chk{color:var(--good);font-weight:900}
+.cap{font-size:13px;color:var(--muted);margin-top:8px}
+.ref{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ref ul{font-size:13.5px}.ref li{margin:3px 0 3px 18px}
+code{background:#F3F4F6;border-radius:4px;padding:1px 5px;font-size:12.5px}
+</style></head><body>
+<div class="banner"><b>MOCKUP ONLY. Nothing is built or connected.</b> Fleet → <b>PAVE Damage</b> for <b>Amazon-owned (AMZL)</b> vans. Scoring and compliance rules come from <b>Source A</b> (Roadworthy &amp; Wear &amp; Tear Guidelines, 02/20/26) and <b>Source B</b> (Wear and Tear Guidelines Enforcement, 10/1/2026). Every van, VIN, damage, cost, count and date is <b>SAMPLE DATA</b>. Prepared Dec 10, 2026.</div>
+<div class="bd-header"><div><div class="bd-title">BIG RED OPERATIONS CENTER</div><div class="bd-sub">Big Red Logistics · BRDZ · DII5</div></div><div class="bd-toggle"><span>DII4</span><span class="on">DII5</span></div></div>
+<div class="body">
+  <div class="crumbs"><b>Home</b> › <b>Fleet</b> › PAVE Damage</div>
+  <div class="titlerow"><div class="h">PAVE Damage · Amazon-owned <span class="sample">SAMPLE DATA</span></div>
+    <div><span class="btn red">↻ Refresh</span> <a class="btn">PAVE dashboard ↗</a> <a class="btn">ISR (Performance › Supplementary Reports) ↗</a> <a class="btn">LSC: Wear &amp; Tear Grounding Disputes ↗</a> <a class="btn" href="#rules">Rules reference</a></div></div>
+  <p class="lede">The latest PAVE condition report for each Amazon-owned van, with change from earlier quarters. A van is compliant at <b>Fair (grade 3) or better</b>: Fleet Condition Score (FCS) of <b>17 or less</b>, with <b>no priority damage</b>. Sort each van below 3 into a repair bucket and track the plan. Rentals will get their own version later.</p>
+  <div class="note blue">🔄 <div><b>Refreshed 10:15 PM ET</b> · <b>2 new PAVEs</b> completed since the last refresh (#22 SAMPLE-B and #31 SAMPLE-F). Scores were recalculated and the list re-ranked; new reports are outlined in blue.</div></div>
+  <div class="note amber">⏸ <div><b>Q4 2026: Wear &amp; Tear groundings are paused.</b> Amazon is setting the pace for 2027. Still track and repair now: the 70% threshold still applies, and Phase 2 rules (Jul–Sep 2026) are shown below for reference. <span class="src">B p3–4</span></div></div>
+
+  <div class="h2">Fleet compliance · % Fair or better <span class="sample">SAMPLE COUNTS</span> <span class="src">B p1, p3–4</span></div>
+  <div class="panel"><div class="comp">
+    <div>
+      <div class="stat" id="pct"></div>
+      <div class="meter" id="meter"></div>
+      <div class="cap" style="margin-top:0">Based on the <b>latest PAVE per vehicle</b>, deployed branded fleet. New deployments don't count toward the 70% (2 excluded here). Compliance is tracked in the ISR on the fleet portal.</div>
+    </div>
+    <div>
+      <div class="need" id="need"></div>
+      <div style="font-size:13.5px" id="needdetail"></div>
+    </div>
+  </div></div>
+
+  <div class="h2">Q4 2026 vs earlier quarters <span class="sample">SAMPLE</span></div>
+  <div class="kpis">
+    <div class="kpi"><div class="k">% Fair or better</div><div class="v" id="k1"></div><div class="d"><span class="up">▲ 9.7 pts</span> vs Q3 (57.0%) · Q2: 52.0%</div></div>
+    <div class="kpi"><div class="k">Below grade 3</div><div class="v" style="color:var(--bad)">14</div><div class="d"><span class="up">▼ 4</span> vs Q3 (18) · Q2: 20</div></div>
+    <div class="kpi"><div class="k">Average FCS</div><div class="v">14.6</div><div class="d"><span class="up">▼ 2.5</span> vs Q3 (17.1) · Q2: 18.0</div></div>
+    <div class="kpi"><div class="k">Vans with a Q4 PAVE</div><div class="v">31 / 44</div><div class="d">13 not yet inspected this quarter</div></div>
+    <div class="kpi"><div class="k">Priority damages detected</div><div class="v" style="color:var(--bad)">9</div><div class="d">vans capped at Poor until repaired</div></div>
+  </div>
+
+  <div class="two" style="margin-top:14px">
+    <div class="panel"><h3>By vehicle type and grade <span class="sample">SAMPLE</span></h3>
+      <table class="t"><tr><th>Type</th><th class="n">Vans</th><th class="n">5 Great</th><th class="n">4 Good</th><th class="n">3 Fair</th><th class="n">2 Poor</th><th class="n">1–0 V.Poor</th><th class="n">New / none</th><th class="n">Priority</th></tr>
+      <tr><td>Rivian EDV 700</td><td class="n">35</td><td class="n">4</td><td class="n">9</td><td class="n">11</td><td class="n">7</td><td class="n">2</td><td class="n">2</td><td class="n">5</td></tr>
+      <tr><td>Ford Transit (cargo)</td><td class="n">4</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">2</td><td class="n">1</td><td class="n">0</td><td class="n">2</td></tr>
+      <tr><td>Ram ProMaster</td><td class="n">3</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">0</td><td class="n">2</td></tr>
+      <tr><td>Ford Transit CDV (14/16 ft)</td><td class="n">2</td><td class="n">0</td><td class="n">1</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+      <tr style="font-weight:800"><td>Total</td><td class="n">44</td><td class="n">4</td><td class="n">10</td><td class="n">14</td><td class="n">10</td><td class="n">4</td><td class="n">2</td><td class="n">9</td></tr></table>
+      <p class="cap">Types from the Cortex fleet dashboard (Amazon-owned only). Counts are sample.</p></div>
+    <div class="panel"><h3>Damage types across below-3 vans <span class="sample">SAMPLE</span></h3>
+      <table class="t"><tr><th>Damage</th><th class="n">Count</th><th class="n">FCS pts</th><th class="n">Priority</th><th class="n">Avg est. $</th></tr>
+      <tr><td>Major dent &gt; 20 in (priority)</td><td class="n">4</td><td class="n">14</td><td class="n">4</td><td class="n">$640</td></tr>
+      <tr><td>Missing trim / molding / cladding (priority)</td><td class="n">4</td><td class="n">8</td><td class="n">4</td><td class="n">$150</td></tr>
+      <tr><td>Bumper cover missing / cracked / dented (priority)</td><td class="n">2</td><td class="n">8</td><td class="n">2</td><td class="n">$480</td></tr>
+      <tr><td>Hole through body (priority)</td><td class="n">1</td><td class="n">4</td><td class="n">1</td><td class="n">$900</td></tr>
+      <tr><td>Body panel dent / scratch / scrape</td><td class="n">31</td><td class="n">86</td><td class="n">0</td><td class="n">$300</td></tr>
+      <tr><td>Part / trim (lamps, mirrors, steps, glass)</td><td class="n">19</td><td class="n">26</td><td class="n">0</td><td class="n">$110</td></tr></table></div>
+  </div>
+
+  <div class="h2">Cheapest path to Fair (grade 3) <span class="sample">COSTS = SAMPLE</span> <span class="src">B p2</span></div>
+  <div class="panel">
+    <p style="font-size:14px;margin-bottom:8px">Rule from Source B: <b>fix all priority damages first</b>, then fix the remaining damages until <b>FCS is 17 or less</b>. The tool always includes priority damages, then adds the fixes with the <b>lowest cost per FCS point</b>. Vans are ranked by total cost, cheapest first. Costs start from the PAVE estimate and can be replaced with a shop quote. Damages marked "Included" are on the same component and are not counted twice.</p>
+    <table class="t" id="cheap"></table>
+    <p class="cap" id="cheapcap"></p>
+  </div>
+
+  <div class="h2">Vans <span class="sample">SAMPLE · 8 of 14 below-3 vans shown</span></div>
+  <div class="filters"><span class="on">Below 3 (14)</span><span>Priority damage (9)</span><span>Repair immediately (3)</span><span>Repair later (2)</span><span>Repair never (1)</span><span>Not triaged (8)</span><span>Grade 3+ (28)</span><span>New deployments (2)</span><span>No PAVE this quarter (13)</span><span>All (44)</span></div>
+  <div class="filters2">Type <span class="sel">All ▾</span> Grade <span class="sel">All ▾</span> Model year <span class="sel">All ▾</span> Sort <span class="sel">Cheapest to fix ▾</span> <span>· New PAVEs since the last refresh are outlined and re-ranked</span></div>
+  <div id="cards"></div>
+
+  <div class="h2" id="rules">Rules reference</div>
+  <div class="ref">
+    <div class="panel"><h3>Grade scale <span class="src">B p2</span></h3>
+      <table class="t"><tr><th>Grade</th><th>Name</th><th>FCS range</th><th>Max individual damage score</th></tr>
+      <tr><td><span class="g g5">5</span></td><td>Great</td><td>1–3</td><td>1</td></tr>
+      <tr><td><span class="g g4">4</span></td><td>Good</td><td>4–9</td><td>3</td></tr>
+      <tr><td><span class="g g3">3</span></td><td>Fair</td><td>10–17</td><td>4</td></tr>
+      <tr><td><span class="g g2">2</span></td><td>Poor</td><td>18–27</td><td>4</td></tr>
+      <tr><td><span class="g g1">1</span></td><td>Very Poor</td><td>28–50</td><td>4</td></tr>
+      <tr><td><span class="g g0">0</span></td><td>Very Poor</td><td>51+</td><td>4</td></tr></table>
+      <p class="cap">FCS = sum of the individual damage scores; lower is better. Compliant = Fair (3) or better = FCS 17 or less <span class="src">A p1, B p2</span>. In the PAVE AUDITS sheet the SCORE column is the FCS.</p>
+      <h3 style="margin-top:12px">Damage score by component and repair method <span class="src">B p2–3</span></h3>
+      <table class="t"><tr><th>Component</th><th>Repair method</th><th class="n">Points</th></tr>
+      <tr><td>Body components</td><td>Replace</td><td class="n">2–4</td></tr><tr><td>Body components</td><td>Repair &amp; refinish</td><td class="n">2–3</td></tr>
+      <tr><td>Part / trim</td><td>Replace</td><td class="n">1–2</td></tr><tr><td>Part / trim</td><td>Repair &amp; refinish</td><td class="n">0–1</td></tr></table></div>
+    <div class="panel"><h3>Priority ("automatic Poor") damages <span class="src">A p2, B p2</span></h3>
+      <p class="cap" style="margin-top:0">Force grade 2 (Poor) whatever the FCS is. Applies to FCA inspections from Q4 2025 on.</p>
+      <ul><li>Missing trim, side molding or cladding</li><li>Major dents over 20 inches, whether or not through paint</li><li>Any hole through any part of the body</li><li>A missing, cracked or dented (over 20 inches) bumper cover</li></ul>
+      <h3 style="margin-top:12px">Fleet and process rules <span class="src">B p1, p3–4, p11–12</span></h3>
+      <ul><li><b>70%</b> of the deployed branded fleet at Fair or better (latest PAVE per vehicle) is the compliance threshold. Amazon's interim target is <b>90% Fair</b>. New deployments don't count.</li>
+      <li><b>Phase 2 (Jul–Sep 2026):</b> a DSP under 70% picks 2 Poor vans per month to repair, <b>model year 2020 or newer</b>. Model year 2018–2019 vans are excluded from selection but still count toward the 70%. Otherwise Amazon grounds up to 2 per month, capped at 6 per quarter.</li>
+      <li><b>Q4 2026:</b> WTG groundings are paused while Amazon sets the 2027 pace.</li>
+      <li>After a repair: a new FCA/PAVE showing Fair or better is needed, and the invoice goes in through LSC (Fleet › Wear &amp; Tear Grounding Disputes).</li>
+      <li>PAVE disputes go through the PAVE portal (60-minute SLA).</li></ul>
+      <h3 style="margin-top:12px">Cosmetic thresholds <span class="src">A p11–12</span></h3>
+      <ul><li><b>Paint chips:</b> 10+ chips of 0.5 in or larger on one panel, or any chip over 3 in.</li>
+      <li><b>Scratches:</b> over 12 in long, or over 3 in wide through to primer; any scratch to bare metal; trim scratches over 12 in long or 3 in wide.</li>
+      <li><b>Dents:</b> over 3 in, or 4+ dents over 1 in on one panel. Roof dents are repaired only if a safety issue or broken through to primer.</li>
+      <li><b>Holes and missing trim</b> are always repaired.</li>
+      <li>Also listed: interior burns or tears over 1 in (carpet over 3 in), poor-quality repairs, paint contamination, cleanliness.</li></ul></div>
+  </div>
+</div>
+
+<script>
+var FAIR_MAX=17, FLEET={deployed:44,newDeploy:2,fair:28,t70:.70,t90:.90};
+function gradeFCS(f){ if(f<=3) return 5; if(f<=9) return 4; if(f<=17) return 3; if(f<=27) return 2; if(f<=50) return 1; return 0; }
+function grade(f,pri){ var g=gradeFCS(f); return pri?Math.min(g,2):g; }
+// damage: [component, class/method, damage, FCS points, priority label or '', est cost (SAMPLE), included?]
+var vans=[
+ {n:'#22 SAMPLE-B',type:'Rivian EDV 700',my:2025,vin:'7FCEHEB2XSN0000B',date:'12/10/2026',newp:1,prev:{q:'Q3',fcs:15},bucket:'Repair immediately',who:'Fleet Manager',shop:'(sample shop)',start:'12/10',sched:'ok',done:'12/24',left:14,lsc:0,repaired:0,notes:'Book dent + cladding',
+  d:[['Roof line, right','Body · Repair & refinish','Dent over 20 in',3,'Major dent over 20 in',620],['Wheel well cladding, front right','Part/trim · Replace','Missing',2,'Missing cladding',160],['Front bumper cover','Body · Repair & refinish','Scrape',3,'',240],['Side panel, left','Body · Repair & refinish','Scratch',2,'',230],['Mirror cap, left','Part/trim · Repair & refinish','Scratch',1,'',90],['Step, rear','Part/trim · Repair & refinish','Scuffed',1,'',60]]},
+ {n:'#31 SAMPLE-F',type:'Ford Transit (cargo)',my:2021,vin:'1FTBR3X8XMKA0000F',date:'12/10/2026',newp:1,prev:{q:'Q3',fcs:11},bucket:'',who:'',shop:'',start:'',notes:'',
+  d:[['Rocker molding, right','Part/trim · Replace','Missing / sagging',2,'Missing molding',140],['Sliding door cladding','Part/trim · Repair & refinish','Loose',1,'',120],['Rear bumper cover','Body · Repair & refinish','Scrape',3,'',320],['Quarter panel, right','Body · Repair & refinish','Dent',3,'',380],['Tail lamp, left','Part/trim · Replace','Cracked lens',2,'',110]]},
+ {n:'#14 SAMPLE-C',type:'Rivian EDV 700',my:2025,vin:'7FCEHEB2XSN0000C',date:'11/21/2026',prev:{q:'Q3',fcs:24},bucket:'Repair immediately',who:'Fleet Manager',shop:'(sample shop)',start:'12/02',sched:'ok',done:'12/16',left:6,lsc:0,repaired:0,notes:'Quote requested',
+  d:[['Upper panel, right','Body · Replace','Dent',4,'',560],['Rear bumper cover','Body · Repair & refinish','Scrape',3,'',380],['Side panel, left lower','Body · Repair & refinish','Dent',3,'',330],['Door skin, left','Body · Repair & refinish','Scratch',3,'',280],['Door skin, left (same component)','Body · Repair & refinish','Dent',2,'','Included'],['Side step','Part/trim · Replace','Bent',2,'',210],['Mirror, right','Part/trim · Replace','Cracked',2,'',140],['Fuel door','Part/trim · Repair & refinish','Scuffed',1,'',60]]},
+ {n:'#09 SAMPLE-D',type:'Rivian EDV 700',my:2025,vin:'7FCEHEB2XSN0000D',date:'11/05/2026',prev:{q:'Q3',fcs:26},bucket:'Repair later',who:'Fleet Manager',shop:'',start:'',notes:'After peak',
+  d:[['Roof line, right','Body · Replace','Major dent over 20 in',4,'Major dent over 20 in',700],['Front bumper cover','Body · Replace','Cracked',4,'Cracked bumper cover',520],['Side panel, left lower','Body · Repair & refinish','Scratch through paint',3,'',300],['Rear panel','Body · Repair & refinish','Dent',3,'',310],['Headlamp, right','Part/trim · Replace','Hazed',2,'',180],['Step, rear','Part/trim · Repair & refinish','Scuffed',1,'',60],['Cladding, rear left','Part/trim · Replace','Loose',2,'',90],['Mirror cap, right','Part/trim · Repair & refinish','Scratch',1,'',70],['Marker lamp','Part/trim · Replace','Broken',1,'',60],['Fender, right','Body · Repair & refinish','Scrape',2,'',210]]},
+ {n:'#38 SAMPLE-G',type:'Ram ProMaster',my:2020,vin:'3C6URVJGXLE0000G',date:'10/29/2026',prev:{q:'Q3',fcs:33},bucket:'Repair never',who:'Fleet Manager',shop:'',start:'',notes:'Repair cost too high (sample); expect Amazon retirement',
+  d:[['Sliding door','Body · Replace','Hole through panel',4,'Hole through body',1400],['Quarter panel, right','Body · Replace','Major dent over 20 in',4,'Major dent over 20 in',900],['Rear doors','Body · Replace','Dent',4,'',650],['Front bumper cover','Body · Replace','Missing / cracked',4,'Cracked bumper cover',480],['Roof line','Body · Repair & refinish','Dent',3,'',600],['Hood','Body · Repair & refinish','Dent',3,'',420],['Fender, left','Body · Repair & refinish','Scrape',3,'',320],['Windshield','Part/trim · Replace','Crack',2,'',520],['Mirror, left','Part/trim · Replace','Broken',2,'',150],['Headlamp, left','Part/trim · Replace','Cracked',2,'',200],['Step','Part/trim · Replace','Bent',2,'',210],['Cladding, right','Part/trim · Replace','Loose',2,'',100]]},
+ {n:'#05 SAMPLE-A',type:'Rivian EDV 700',my:2025,vin:'7FCEHEB2XSN0000A',date:'10/14/2026',prev:{q:'Q3',fcs:16},bucket:'Repair later',who:'Fleet Manager',shop:'',start:'',notes:'',
+  d:[['Front bumper cover','Body · Repair & refinish','Scrape',3,'',420],['Side panel, right lower','Body · Repair & refinish','Scratch',3,'',260],['Rear panel','Body · Repair & refinish','Dent',3,'',330],['Side panel, left','Body · Repair & refinish','Scratch',2,'',240],['Door skin','Body · Repair & refinish','Scratch',2,'',280],['Mirror cap','Part/trim · Replace','Cracked',2,'',140],['Step, rear','Part/trim · Repair & refinish','Scuffed',1,'',60],['Cladding','Part/trim · Repair & refinish','Loose',1,'',90],['Tail lamp, left','Part/trim · Replace','Cracked lens',2,'',110]]},
+ {n:'#27 SAMPLE-E',type:'Rivian EDV 700',my:2025,vin:'7FCEHEB2XSN0000E',date:'10/02/2026',prev:{q:'Q2',fcs:19},bucket:'',who:'',shop:'',start:'',notes:'',
+  d:[['Side panel, left','Body · Repair & refinish','Dent',3,'',330],['Rear bumper cover','Body · Repair & refinish','Scrape',3,'',200],['Front bumper cover','Body · Repair & refinish','Scrape',2,'',210],['Quarter panel, right','Body · Repair & refinish','Scratch',2,'',260],['Hood','Body · Repair & refinish','Scratch',2,'',240],['Tire, rear right','Part/trim · Replace','Sidewall scuff',2,'',220],['Marker lamp','Part/trim · Replace','Broken',1,'',60],['Door handle','Part/trim · Repair & refinish','Scuffed',1,'',50],['Step','Part/trim · Repair & refinish','Scuffed',1,'',40],['Mirror cap, left','Part/trim · Replace','Cracked',2,'',100]]},
+ {n:'#41 SAMPLE-H',type:'Ford Transit (cargo)',my:2019,vin:'1FDDF6P8XKKA0000H',date:'09/30/2026',prev:{q:'Q2',fcs:18},bucket:'Repair immediately',who:'Fleet Manager',shop:'(sample shop)',start:'11/28',sched:'ok',done:'12/12',left:2,lsc:1,repaired:1,notes:'Repaired; waiting on new PAVE (sample)',
+  d:[['Rear bumper cover','Body · Replace','Cracked',3,'Cracked bumper cover',450],['Quarter panel, left','Body · Repair & refinish','Dent',3,'',360],['Sliding door','Body · Repair & refinish','Scratch',3,'',340],['Tail lamp, right','Part/trim · Replace','Cracked',2,'',110],['Mirror, right','Part/trim · Replace','Broken',2,'',140],['Step','Part/trim · Repair & refinish','Scuffed',1,'',50],['Cladding','Part/trim · Repair & refinish','Loose',1,'',70],['Front bumper cover','Body · Repair & refinish','Scrape',3,'',260]]}
+];
+function cnt(x){return x[6]==='Included'?0:x[3]}
+function plan(v){
+  var fcs=v.d.reduce(function(s,x){return s+cnt(x)},0), pri=v.d.some(function(x){return x[4]});
+  var fix=[],pts=fcs;
+  v.d.forEach(function(x,i){ if(x[4]){fix.push(i);pts-=cnt(x);} });
+  var rest=v.d.map(function(x,i){return i}).filter(function(i){return !v.d[i][4]&&cnt(v.d[i])>0}).sort(function(a,b){return v.d[a][5]/cnt(v.d[a])-v.d[b][5]/cnt(v.d[b])});
+  while(pts>FAIR_MAX&&rest.length){var i=rest.shift();fix.push(i);pts-=cnt(v.d[i]);}
+  var cost=fix.reduce(function(s,i){return s+v.d[i][5]},0);
+  return {fcs:fcs,pri:pri,g:grade(fcs,pri),fix:fix,after:pts,gafter:grade(pts,false),cost:cost,npri:v.d.filter(function(x){return x[4]}).length};
+}
+vans.forEach(function(v){v.p=plan(v)});
+vans.sort(function(a,b){return (b.newp||0)-(a.newp||0)||a.p.cost-b.p.cost});
+var ranked=vans.slice().sort(function(a,b){return a.p.cost-b.p.cost});
+
+// compliance
+var counted=FLEET.deployed-FLEET.newDeploy, pct=FLEET.fair/counted*100;
+var n70=Math.ceil(counted*FLEET.t70), n90=Math.ceil(counted*FLEET.t90), need70=Math.max(0,n70-FLEET.fair), need90=Math.max(0,n90-FLEET.fair);
+document.getElementById('pct').innerHTML=pct.toFixed(1)+'% <small>Fair or better · '+FLEET.fair+' of '+counted+' counted vans ('+FLEET.newDeploy+' new deployments excluded)</small>';
+document.getElementById('k1').textContent=pct.toFixed(1)+'%';
+document.getElementById('meter').innerHTML='<div class="fill" style="width:'+pct+'%"></div><div class="mk" style="left:70%"><span>70% required</span></div><div class="mk t90" style="left:90%"><span>90% target</span></div><div class="now" style="left:'+pct+'%">▲ now '+pct.toFixed(1)+'%</div>';
+var cheap2=ranked.slice(0,need70), c70=cheap2.reduce(function(s,v){return s+v.p.cost},0);
+document.getElementById('need').textContent=need70>0?need70+' more vans must reach Fair to hit 70% (need '+n70+' of '+counted+')':'At or above 70%';
+document.getElementById('needdetail').innerHTML='To reach <b>90%</b> Amazon target: <b>'+need90+'</b> more vans (need '+n90+').<br><br>Cheapest '+need70+' of the 8 sample vans to reach 70%: <b>'+cheap2.map(function(v){return v.n}).join(', ')+'</b>, about <b>$'+c70.toLocaleString()+'</b> <span class="sample">SAMPLE</span>.<br><br><b>Model year:</b> Phase 2 Amazon selection only picks Poor vans of model year <b>2020 or newer</b>. MY 2018–2019 vans are excluded from selection but <b>still count</b> toward the 70% (see #41 SAMPLE-H, MY 2019).';
+
+// cheapest table
+var h='<tr><th>#</th><th>Van</th><th>MY</th><th class="n">FCS now</th><th class="n">Grade now</th><th>Fix (★ priority)</th><th class="n">FCS after</th><th class="n">Grade after</th><th class="n">Est. cost</th><th class="n">Cum.</th><th>Bucket</th></tr>',run=0;
+ranked.forEach(function(v,k){run+=v.p.cost;
+ h+='<tr><td>'+(k+1)+'</td><td><b>'+v.n+'</b>'+(v.newp?' <span class="pill blue">NEW PAVE</span>':'')+'</td><td>'+v.my+'</td><td class="n">'+v.p.fcs+'</td><td class="n"><span class="g g'+v.p.g+'">'+v.p.g+'</span></td><td>'+v.p.fix.map(function(i){return v.d[i][0]+(v.d[i][4]?' ★':'')}).join('; ')+'</td><td class="n">'+v.p.after+'</td><td class="n"><span class="g g'+v.p.gafter+'">'+v.p.gafter+'</span></td><td class="n"><b>$'+v.p.cost.toLocaleString()+'</b></td><td class="n" style="color:#6B7280">$'+run.toLocaleString()+'</td><td>'+(v.bucket||'<span style="color:#9CA3AF">Not triaged</span>')+'</td></tr>';});
+document.getElementById('cheap').innerHTML=h;
+document.getElementById('cheapcap').innerHTML='The cheapest '+need70+' vans ('+cheap2.map(function(v){return v.n}).join(', ')+') cost about <b>$'+c70.toLocaleString()+'</b> and would lift the fleet to '+((FLEET.fair+need70)/counted*100).toFixed(1)+'% Fair. These 8 sample vans cost <b>$'+run.toLocaleString()+'</b> in total; the other 6 below-3 vans are not shown. All costs are SAMPLE: the SOPs give no repair prices.';
+
+var bcls={'Repair immediately':'b-now','Repair later':'b-later','Repair never':'b-never'};
+var bpill={'Repair immediately':'red','Repair later':'amber','Repair never':''};
+function chip(c,t){return '<span class="chip '+c+'">'+t+'</span>'}
+document.getElementById('cards').innerHTML=vans.map(function(v){var p=v.p;
+ var rows=v.d.map(function(x,i){var f=p.fix.indexOf(i)>=0,inc=x[6]==='Included';return '<tr class="'+(f?'fix ':'')+(inc?'inc':'')+'"><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td><td class="n">'+(inc?'Included':x[3])+'</td><td>'+(x[4]?'<span class="pill solid">Priority</span> <span style="font-size:12px;color:#B91C1C">'+x[4]+'</span>':'')+'</td><td class="n">'+(inc?'—':'$'+x[5])+'</td><td class="n">'+(f?'<span class="chk">✓ in plan</span>':'')+'</td></tr>'}).join('');
+ var d=p.fcs-v.prev.fcs, all=v.d.reduce(function(s,x){return s+(x[6]==='Included'?0:x[5])},0);
+ var my=v.my<2020?'<span class="pill amber">MY '+v.my+': not selectable by Amazon, still counts toward 70%</span>':'<span class="pill">MY '+v.my+'</span>';
+ var clocks='<div class="clk">'+
+   '<span class="cb '+(v.repaired?'on':'')+'"><i>'+(v.repaired?'✓':'')+'</i> Repair done</span>'+
+   '<span class="cb"><i></i> New PAVE shows Fair or better</span>'+
+   '<span class="cb '+(v.lsc?'on':'')+'"><i>'+(v.lsc?'✓':'')+'</i> Invoice submitted to LSC</span></div>';
+ return '<div class="item '+(bcls[v.bucket]||'')+(v.newp?' newp':'')+'"><div class="top"><div><div class="what">'+v.n+' · '+v.type+' <span class="sample">SAMPLE</span></div><div class="meta">VIN '+v.vin+' · latest PAVE '+v.date+' · Amazon-owned · DII5</div></div>'+
+ '<div class="pills">'+(v.newp?'<span class="pill blue">NEW PAVE</span>':'')+(p.pri?'<span class="pill solid">⚠ Priority damages detected ('+p.npri+')</span>':'')+my+'<span class="g g'+p.g+'" style="font-size:15px">Grade '+p.g+'</span><span class="pill '+(bpill[v.bucket]||'')+'">'+(v.bucket||'Not triaged')+'</span></div></div>'+
+ '<div class="grid2"><div><div class="k">FCS (limit 17 for Fair)</div><b>'+p.fcs+'</b>'+(p.pri?' · capped at 2 by priority damage':(p.fcs<=17?'':' · '+(p.fcs-17)+' over'))+'<div class="bar"><i style="width:'+Math.min(100,p.fcs/34*100)+'%"></i></div></div><div><div class="k">vs '+v.prev.q+' PAVE</div>FCS '+v.prev.fcs+' → '+p.fcs+' · '+(d>0?'<span class="down">+'+d+'</span>':'<span class="up">'+d+'</span>')+'</div><div><div class="k">Damages</div>'+v.d.filter(function(x){return x[6]!=='Included'}).length+' counted ('+p.npri+' priority)</div><div><div class="k">PAVE estimate, all (sample)</div>$'+all.toLocaleString()+'</div><div><div class="k">Cheapest path to 3 (sample)</div><b>$'+p.cost.toLocaleString()+'</b> → FCS '+p.after+', grade '+p.gafter+'</div></div>'+
+ '<table class="t"><tr><th>Component</th><th>Type · repair method</th><th>Damage</th><th class="n">FCS pts</th><th></th><th class="n">Est. cost</th><th class="n">Plan</th></tr>'+rows+'</table>'+
+ '<div class="links"><a>📄 Condition report PDF ↗</a><a>PAVE report page ↗</a><a>Previous PAVE ('+v.prev.q+') ↗</a><a class="disp">Dispute in PAVE ↗ <span style="font-weight:400;color:#6B7280">(60-min SLA)</span></a></div>'+
+ '<div class="rev"><div><label>Bucket</label><div class="f">'+(v.bucket||'Choose…')+' ▾</div></div><div><label>Owner</label><div class="f'+(v.who?'':' p')+'">'+(v.who||'Who')+'</div></div><div><label>Shop</label><div class="f'+(v.shop?'':' p')+'">'+(v.shop||'Shop / vendor')+'</div></div><div><label>Est. cost</label><div class="f">$'+p.cost.toLocaleString()+'</div></div><div><label>Target date</label><div class="f'+(v.done?'':' p')+'">'+(v.done?v.done+'/2026':'mm/dd/yyyy')+'</div></div><div><label>Plan / notes</label><div class="f'+(v.notes?'':' p')+'">'+(v.notes||'How we plan to handle it')+'</div></div><span class="btn save">Save</span></div>'+clocks+'</div>';}).join('');
+</script>
+</body></html>

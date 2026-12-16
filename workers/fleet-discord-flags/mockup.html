@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MOCKUP · Fleet → Vehicle Flags (Discord) · Big Red Operations Center</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--red:#C8102E;--ink:#1A1A1A;--muted:#6B7280;--line:#E5E7EB;--bg:#F7F7F8;--good:#15803D;--good-bg:#DCFCE7;--bad:#B91C1C;--bad-bg:#FEE2E2;--warn:#92400E;--warn-bg:#FEF3C7;--blue:#1D4ED8;--blue-bg:#DBEAFE}
+*{box-sizing:border-box;margin:0}
+body{font-family:Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:#E9EAEC;color:var(--ink);font-size:15px;line-height:1.4;padding:0 0 40px}
+.banner{background:#1A1A1A;color:#fff;padding:14px 32px;font-size:14px}
+.banner b{color:#FCD34D}
+.sec{max-width:1240px;margin:28px auto 0;padding:0 24px}
+.sec>h2{font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:#4B5563;margin-bottom:10px}
+.sec>h2 span{background:var(--red);color:#fff;border-radius:999px;padding:2px 10px;margin-right:8px}
+.cap{font-size:13px;color:#4B5563;margin:8px 2px 0}
+.sample{display:inline-block;background:var(--warn-bg);color:var(--warn);font-weight:800;font-size:11px;letter-spacing:.5px;border-radius:6px;padding:2px 8px;vertical-align:middle}
+/* ---------- BROC frame ---------- */
+.frame{background:var(--bg);border:1px solid #D1D5DB;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+.bd-header{background:var(--red);color:#fff;padding:20px 32px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.bd-title{font-size:24px;font-weight:800;letter-spacing:.5px}
+.bd-sub{font-size:13px;opacity:.85;margin-top:2px}
+.bd-toggle{display:inline-flex;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px}
+.bd-toggle span{font-size:16px;font-weight:700;letter-spacing:.5px;padding:8px 22px;border-radius:999px}
+.bd-toggle .on{background:#fff;color:var(--red)}
+.body{padding:28px 32px}
+.crumbs{font-size:14px;color:var(--muted);margin-bottom:18px}.crumbs b{color:var(--red);font-weight:600}
+.h{font-size:22px;font-weight:800}
+.titlerow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.lede{color:var(--muted);margin-bottom:16px;max-width:860px}
+.btn{font:inherit;font-weight:700;font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;display:inline-block}
+.btn.out{color:var(--red)}
+.btn.save{background:var(--good);border-color:var(--good);color:#fff;font-size:14px;padding:8px 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,200px));gap:20px}
+.tile{height:200px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 2px rgba(0,0,0,.04);position:relative}
+.tile .ic{width:64px;height:64px;border-radius:14px;background:var(--red);color:#fff;display:flex;align-items:center;justify-content:center}
+.tile .ic svg{width:34px;height:34px}
+.tile .nm{font-size:19px;font-weight:700}.tile .ds{font-size:13px;color:var(--muted);margin-top:4px}
+.tile.soon{border-style:dashed;box-shadow:none}.tile.soon .ic{background:#E5E7EB;color:#9CA3AF}.tile.soon .nm{color:#9CA3AF}
+.tile.new{outline:3px solid #FCD34D;outline-offset:3px}
+.tile .newtag{position:absolute;top:-10px;right:10px;background:#FCD34D;color:#78350F;font-size:11px;font-weight:800;border-radius:999px;padding:2px 9px}
+.badge{display:inline-block;margin-left:6px;background:var(--red);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px;font-weight:700;vertical-align:middle}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.filters span{font-weight:700;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px}
+.filters span.on{background:var(--red);border-color:var(--red);color:#fff}
+.filters2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;font-size:13px;color:var(--muted)}
+.filters2 .sel{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;color:var(--ink);font-size:13px}
+.filters2 .tag{background:var(--warn-bg);color:var(--warn);font-weight:800;font-size:10.5px;border-radius:5px;padding:2px 6px}
+.item{background:#fff;border:1px solid var(--line);border-left:5px solid #D1D5DB;border-radius:14px;padding:16px 18px;margin-bottom:12px;position:relative}
+.item.New{border-left-color:var(--red)}.item.Review{border-left-color:#D97706}.item.Resolved{border-left-color:var(--good)}.item.Dismissed{border-left-color:#9CA3AF}
+.item .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.item .what{font-size:17px;font-weight:800}.item .meta{font-size:13px;color:var(--muted);margin-top:2px}
+.pills{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:800;font-size:12px;background:#F3F4F6;color:#374151;white-space:nowrap}
+.pill.green{background:var(--good-bg);color:var(--good)}.pill.red{background:var(--bad-bg);color:var(--bad)}.pill.amber{background:var(--warn-bg);color:var(--warn)}.pill.blue{background:var(--blue-bg);color:var(--blue)}
+.pill.solid{background:var(--bad);color:#fff}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;font-size:14px;margin-top:8px}.grid2 .k{font-size:12px;color:var(--muted)}
+.msg{font-size:14px;background:#F3F4F6;border-radius:10px;padding:10px 12px;margin:8px 0}
+.msg.fnote{background:var(--blue-bg)}
+.msg .k{display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:2px}
+.photos{display:flex;gap:8px;margin:8px 0}
+.photo{width:110px;height:74px;border-radius:8px;background:repeating-linear-gradient(45deg,#E5E7EB,#E5E7EB 8px,#F3F4F6 8px,#F3F4F6 16px);border:1px solid var(--line);display:flex;align-items:flex-end;justify-content:flex-start;font-size:11px;color:#6B7280;padding:4px 6px;font-weight:700}
+.link{color:var(--red);font-size:14px;font-weight:500;text-decoration:underline}
+.rev{display:grid;grid-template-columns:170px 200px 1fr auto;gap:8px;align-items:end;margin-top:10px}
+.rev label{font-size:12px;color:var(--muted);display:block}
+.rev .f{margin-top:3px;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-height:34px}
+.rev .f.ph{color:#9CA3AF}
+.empty{background:#fff;border:1px dashed var(--line);border-radius:14px;padding:18px;text-align:center;color:var(--muted)}
+/* ---------- Discord mock ---------- */
+.dc{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+.dcwin{background:#313338;border-radius:12px;color:#DBDEE1;font-family:"gg sans","Noto Sans",Roboto,Helvetica,Arial,sans-serif;font-size:15px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,.25);display:flex;flex-direction:column;min-height:470px}
+.dchead{background:#2B2D31;padding:10px 14px;font-weight:700;color:#fff;border-bottom:1px solid #1E1F22;font-size:14px}
+.dchead small{font-weight:400;color:#949BA4;margin-left:6px}
+.dcstep{background:#1E1F22;color:#B5BAC1;font-size:11px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;padding:6px 14px}
+.dcb{padding:12px 14px;flex:1;position:relative}
+.dm{display:flex;gap:10px;margin-bottom:12px}
+.av{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:14px}
+.dm .n{font-weight:600;color:#fff;font-size:14px}.dm .t{font-size:11px;color:#949BA4;margin-left:6px;font-weight:400}
+.dm .x{font-size:14px;color:#DBDEE1}
+.dm.hl{background:rgba(250,166,26,.10);border-left:2px solid #F0B232;margin-left:-14px;padding-left:12px;margin-right:-14px;padding-right:14px;padding-top:4px;padding-bottom:4px}
+.dimg{width:150px;height:92px;border-radius:8px;margin-top:6px;background:repeating-linear-gradient(45deg,#3F4147,#3F4147 8px,#383A40 8px,#383A40 16px);font-size:11px;color:#949BA4;display:flex;align-items:flex-end;padding:5px 7px}
+.ctx{position:absolute;left:24px;top:128px;background:#111214;border-radius:8px;width:210px;padding:6px;font-size:13px;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+.ctx div{padding:6px 8px;border-radius:4px;color:#B5BAC1}
+.ctx .sel{background:#4752C4;color:#fff}
+.sub{position:absolute;left:150px;top:226px;background:#111214;border-radius:8px;width:214px;padding:6px;font-size:13px;box-shadow:0 8px 20px rgba(0,0,0,.5);z-index:2}
+.sub div{padding:6px 8px;border-radius:4px;color:#B5BAC1}.sub .hot{background:#4752C4;color:#fff;font-weight:600}
+.modal{background:#313338;border-radius:8px;border:1px solid #1E1F22;padding:14px;margin:4px 0}
+.modal h4{color:#fff;font-size:16px;margin-bottom:2px}
+.modal .ctxline{font-size:12px;color:#949BA4;margin-bottom:10px}
+.modal label{display:block;font-size:11px;font-weight:800;color:#B5BAC1;text-transform:uppercase;margin:9px 0 4px}
+.modal label i{color:#F23F42;font-style:normal}
+.modal .in{background:#1E1F22;border-radius:4px;padding:8px 10px;font-size:14px;color:#DBDEE1;min-height:34px}
+.modal .in.ph{color:#6D6F78}.modal .in.sel{display:flex;justify-content:space-between}
+.modal .in.para{min-height:58px}
+.modal .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:12px;font-size:13px;align-items:center}
+.modal .submit{background:#5865F2;color:#fff;font-weight:600;padding:7px 18px;border-radius:4px}
+.ephem{background:rgba(88,101,242,.0);margin-top:10px}
+.bot{display:flex;gap:10px}
+.botav{background:#C8102E}
+.tag2{background:#5865F2;color:#fff;font-size:10px;font-weight:700;border-radius:3px;padding:1px 4px;margin-left:5px;vertical-align:middle}
+.only{font-size:12px;color:#949BA4;margin-top:6px}
+.only b{color:#B5BAC1}
+/* ---------- flow & spec ---------- */
+.flow{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.flow .st{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;flex:1 1 150px;font-size:13px}
+.flow .st b{display:block;font-size:14px;margin-bottom:3px}
+.flow .ar{align-self:center;color:var(--red);font-weight:900;font-size:20px}
+.spec{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;font-size:13.5px}
+.card h3{font-size:15px;margin-bottom:8px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:6px 8px;background:#FAFAFA;border-bottom:1px solid var(--line)}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+code{background:#F3F4F6;border-radius:4px;padding:1px 5px;font-size:12.5px}
+.same{color:var(--good);font-weight:800}.chg{color:#B45309;font-weight:800}
+</style></head>
+<body>
+<div class="banner"><b>MOCKUP ONLY — nothing is built or deployed.</b> Model of a <b>Fleet → Vehicle Flags</b> tool that copies the HR “Flag for HR” → Discord Flags model. All names, vans, messages and times below are <b>SAMPLE DATA</b>. Prepared Dec 10, 2026.</div>
+
+<!-- ============ 1. DISCORD ============ -->
+<div class="sec">
+<h2><span>1</span>Discord side — how someone flags a vehicle (same gesture as “Flag for HR”) <span class="sample" style="background:var(--warn-bg);color:var(--warn)">SAMPLE DATA</span></h2>
+<div class="dc">
+  <div class="dcwin">
+    <div class="dchead"># dispatch <small>(server channel · also works in DMs and group DMs)</small></div>
+    <div class="dcstep">Step 1 · Right-click (phone: long-press) the message → Apps</div>
+    <div class="dcb">
+      <div class="dm"><div class="av" style="background:#5865F2">PT</div><div><div class="n">Pat Testdriver<span class="t">Today at 6:42 AM</span></div><div class="x">Van 101 has the tire pressure light on and the front left looks low. Pics below.</div><div class="dimg">photo 1 (sample)</div></div></div>
+      <div class="dm hl"><div class="av" style="background:#3BA55D">AT</div><div><div class="n">Alex Testdispatcher<span class="t">Today at 6:44 AM</span></div><div class="x">Thanks, flagging it for Fleet.</div></div></div>
+      <div class="ctx"><div>Add Reaction</div><div>Reply</div><div>Copy Message Link</div><div class="sel">Apps &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;▸</div></div>
+      <div class="sub"><div>Flag for HR</div><div class="hot">🚐 Flag Vehicle Issue</div></div>
+    </div>
+  </div>
+  <div class="dcwin">
+    <div class="dchead">Flag Vehicle Issue <small>pop-up form</small></div>
+    <div class="dcstep">Step 2 · Fill in a short form (message + photos are captured automatically)</div>
+    <div class="dcb">
+      <div class="modal">
+        <h4>Flag Vehicle Issue</h4>
+        <div class="ctxline">Flagging Pat Testdriver’s message in #dispatch · 1 photo attached</div>
+        <label>Vehicle (van number, plate or VIN) <i>*</i></label><div class="in">Van 101</div>
+        <label>Issue type <i>*</i></label><div class="in sel"><span>Tires or wheels</span><span>▾</span></div>
+        <label>Can it be driven? <i>*</i></label><div class="in sel"><span>Drivable – needs repair soon</span><span>▾</span></div>
+        <label>Station</label><div class="in sel"><span>DII5</span><span>▾</span></div>
+        <label>Note (optional)</label><div class="in para">Front left low, TPMS light on since yesterday’s DVIC.</div>
+        <div class="foot"><span style="color:#B5BAC1">Cancel</span><span class="submit">Submit</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dcwin">
+    <div class="dchead">DM / any channel <small>private reply</small></div>
+    <div class="dcstep">Step 3 · Private confirmation (only the flagger sees it)</div>
+    <div class="dcb">
+      <div class="bot"><div class="av botav">🚐</div><div><div class="n" style="color:#fff;font-weight:600;font-size:14px">Flag Vehicle Issue<span class="tag2">APP</span></div>
+        <div class="x" style="font-size:14px;margin-top:3px">✅ Sent to Fleet for review (VFLAG-261210-K3F9). Only you and Fleet can see this; the other person isn’t notified.</div>
+        <div class="only"><b>Only you can see this</b> · Dismiss message</div></div></div>
+      <div class="bot" style="margin-top:22px"><div class="av botav">🚐</div><div><div class="n" style="color:#fff;font-weight:600;font-size:14px">Flag Vehicle Issue<span class="tag2">APP</span></div>
+        <div class="x" style="font-size:14px;margin-top:3px">⚠️ That did NOT reach Fleet: <i>(reason)</i><br>Please try again, or tell Fleet directly.</div>
+        <div class="only"><b>Only you can see this</b> · shown only if the send fails</div></div></div>
+      <div style="margin-top:26px;font-size:12.5px;color:#949BA4;line-height:1.5">Nothing is posted in the channel. Same as HR: the person who wrote the message is never notified, and the dashboard never posts back to Discord.</div>
+    </div>
+  </div>
+</div>
+<p class="cap">Mirrors HR exactly: a <b>user-installed Discord app</b> with a <b>message context-menu command</b> (right-click → Apps), a pop-up form, a private (ephemeral) confirmation, and a flag that lands in the Operations Center. Works in server channels, DMs and group DMs.</p>
+</div>
+
+<!-- ============ 2. FLOW ============ -->
+<div class="sec">
+<h2><span>2</span>Plumbing (same as Flag for HR)</h2>
+<div class="flow">
+  <div class="st"><b>Discord</b>Right-click → Apps → <i>Flag Vehicle Issue</i> → form → Submit</div><div class="ar">→</div>
+  <div class="st"><b>Cloudflare Worker</b>Verifies Discord’s signature, holds the message for 1 hr, builds the flag, retries once</div><div class="ar">→</div>
+  <div class="st"><b>Apps Script web app</b><code>appendVehicleFlag</code> with a shared key; idempotent on Flag ID</div><div class="ar">→</div>
+  <div class="st"><b>Google Sheet tab</b><code>VehicleFlags</code> (one row per flag)</div><div class="ar">→</div>
+  <div class="st"><b>Operations Center</b>Fleet → Vehicle Flags (PIN-gated review page)</div>
+</div>
+</div>
+
+<!-- ============ 3. BROC TILES ============ -->
+<div class="sec">
+<h2><span>3</span>Operations Center → Fleet landing page <span class="sample">SAMPLE DATA</span></h2>
+<div class="frame">
+  <div class="bd-header"><div><div class="bd-title">BIG RED OPERATIONS CENTER</div><div class="bd-sub">Big Red Logistics · BRDZ · DII5</div></div><div class="bd-toggle"><span>DII4</span><span class="on">DII5</span></div></div>
+  <div class="body">
+    <div class="crumbs"><b>Home</b> › Fleet</div>
+    <div class="h" style="margin-bottom:14px">Fleet · DII5</div>
+    <div class="grid">
+      <div class="tile new"><span class="newtag">NEW</span><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17h4V5H2v12h3"/><path d="M14 8h4l4 4v5h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M5 3l14 18" stroke="#fff"/></svg></div><div><div class="nm">Vehicle Flags <span class="badge">2</span></div><div class="ds">Vehicle issues flagged from Discord for Fleet review</div></div></div>
+      <div class="tile soon"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="nm">More tools</div><div class="ds">Coming soon</div></div></div>
+    </div>
+  </div>
+</div>
+<p class="cap">Placement: a new tile on the existing <b>Fleet</b> page (a Fleet department tile exists on the Operations Center home; in the 12/7 main-block copy I found it had no tools listed, so the live Fleet page may already hold other tools). The red badge counts <b>New</b> flags, like Discord Flags does in HR.</p>
+</div>
+
+<!-- ============ 4. DASHBOARD ============ -->
+<div class="sec">
+<h2><span>4</span>Fleet → Vehicle Flags (review page) <span class="sample">SAMPLE DATA</span></h2>
+<div class="frame">
+  <div class="bd-header"><div><div class="bd-title">BIG RED OPERATIONS CENTER</div><div class="bd-sub">Big Red Logistics · BRDZ · DII5</div></div><div class="bd-toggle"><span>DII4</span><span class="on">DII5</span></div></div>
+  <div class="body">
+    <div class="crumbs"><b>Home</b> › <b>Fleet</b> › Vehicle Flags</div>
+    <div class="titlerow"><div class="h">Vehicle Flags</div><div><span class="btn">Refresh</span> <span class="btn out">Sign out</span></div></div>
+    <p class="lede">Vehicle issues teammates flagged with <b>Apps → Flag Vehicle Issue</b> in Discord (DMs, group DMs and channels). Set a status, name who is handling it and add notes. Nothing is posted back to Discord.</p>
+    <div class="filters"><span>Open (3)</span><span>New (2)</span><span>In Review (1)</span><span>Resolved (1)</span><span>Dismissed (0)</span><span class="on">All (4)</span></div>
+    <div class="filters2"><span class="tag">FLEET ADD-ON</span> Issue type <span class="sel">All ▾</span> Drivable? <span class="sel">All ▾</span> Vehicle <span class="sel">Search van / plate / VIN</span> <span>· Do-not-drive flags sort to the top of each status</span></div>
+
+    <div class="item New">
+      <div class="top"><div><div class="what">Brakes · Van 204 <span class="sample">SAMPLE</span></div><div class="meta">VFLAG-261210-B7Q2 · flagged 12/10/2026 5:58 AM ET · Server channel #dispatch · DII5</div></div>
+        <div class="pills"><span class="pill solid">⛔ Do not drive</span><span class="pill red">New</span></div></div>
+      <div class="grid2"><div><div class="k">Flagged by</div>Alex Testdispatcher (@alextd)</div><div><div class="k">Message author</div>Sam Testdriver (@samtd)</div><div><div class="k">Vehicle</div>Van 204</div><div><div class="k">Station</div>DII5</div></div>
+      <div class="msg"><span class="k">Message</span>Brake pedal goes almost to the floor on the first stop. Not taking it out. [attachments] 1 photo</div>
+      <div class="msg fnote"><span class="k">Flagger’s note</span>Needs to be grounded today, route can swap to a spare.</div>
+      <div class="photos"><div class="photo">photo 1 (sample)</div></div>
+      <a class="link">Open message in Discord ↗</a>
+      <div class="rev"><div><label>Status</label><div class="f">New ▾</div></div><div><label>Handled by</label><div class="f">Casey Fleetlead</div></div><div><label>Notes</label><div class="f ph">What Fleet did / decided (e.g. sent to shop, ticket #)</div></div><span class="btn save">Save</span></div>
+    </div>
+
+    <div class="item New">
+      <div class="top"><div><div class="what">Tires or wheels · Van 101 <span class="sample">SAMPLE</span></div><div class="meta">VFLAG-261210-K3F9 · flagged 12/10/2026 6:44 AM ET · Server channel #dispatch · DII5</div></div>
+        <div class="pills"><span class="pill amber">Drivable – repair soon</span><span class="pill red">New</span></div></div>
+      <div class="grid2"><div><div class="k">Flagged by</div>Alex Testdispatcher (@alextd)</div><div><div class="k">Message author</div>Pat Testdriver (@patt)</div><div><div class="k">Vehicle</div>Van 101</div><div><div class="k">Station</div>DII5</div></div>
+      <div class="msg"><span class="k">Message</span>Van 101 has the tire pressure light on and the front left looks low. Pics below. [attachments] 1 photo</div>
+      <div class="msg fnote"><span class="k">Flagger’s note</span>Front left low, TPMS light on since yesterday’s DVIC.</div>
+      <div class="photos"><div class="photo">photo 1 (sample)</div></div>
+      <a class="link">Open message in Discord ↗</a>
+      <div class="rev"><div><label>Status</label><div class="f">New ▾</div></div><div><label>Handled by</label><div class="f">Casey Fleetlead</div></div><div><label>Notes</label><div class="f ph">What Fleet did / decided</div></div><span class="btn save">Save</span></div>
+    </div>
+
+    <div class="item Review">
+      <div class="top"><div><div class="what">Warning light · Van 318 <span class="sample">SAMPLE</span></div><div class="meta">VFLAG-261209-M4D8 · flagged 12/9/2026 3:20 PM ET · Group DM · DII5</div></div>
+        <div class="pills"><span class="pill blue">Drivable – monitor</span><span class="pill amber">In Review</span></div></div>
+      <div class="grid2"><div><div class="k">Flagged by</div>Jamie Testlead (@jamietl)</div><div><div class="k">Message author</div>Jamie Testlead (@jamietl)</div><div><div class="k">Vehicle</div>Van 318</div><div><div class="k">Station</div>DII5</div><div><div class="k">Last reviewed</div>Casey Fleetlead · 12/9/2026 4:05 PM ET</div></div>
+      <div class="msg"><span class="k">Message</span>Check-engine light came on after the last route, runs fine.</div>
+      <a class="link">Open message in Discord ↗</a>
+      <div class="rev"><div><label>Status</label><div class="f">In Review ▾</div></div><div><label>Handled by</label><div class="f">Casey Fleetlead</div></div><div><label>Notes</label><div class="f">Scheduled for shop Fri AM (sample note)</div></div><span class="btn save">Save</span></div>
+    </div>
+
+    <div class="item Resolved">
+      <div class="top"><div><div class="what">Cleanliness · Van 087 <span class="sample">SAMPLE</span></div><div class="meta">VFLAG-261207-R1X5 · flagged 12/7/2026 9:00 AM ET · DM · DII5</div></div>
+        <div class="pills"><span class="pill">Drivable</span><span class="pill green">Resolved</span></div></div>
+      <div class="grid2"><div><div class="k">Flagged by</div>Alex Testdispatcher (@alextd)</div><div><div class="k">Message author</div>Pat Testdriver (@patt)</div><div><div class="k">Vehicle</div>Van 087</div></div>
+      <div class="msg"><span class="k">Message</span>Cargo area has trash left from last night.</div>
+      <a class="link">Open message in Discord ↗</a>
+      <div class="rev"><div><label>Status</label><div class="f">Resolved ▾</div></div><div><label>Handled by</label><div class="f">Casey Fleetlead</div></div><div><label>Notes</label><div class="f">Cleaned (sample note)</div></div><span class="btn save">Save</span></div>
+    </div>
+  </div>
+</div>
+<p class="cap">Card layout, colors, status pills, left-edge status color, filter chips, “Open message in Discord ↗” link and the Status / Handled by / Notes / Save row are copied from the HR Discord Flags page. Fleet-specific additions: Vehicle, Station, Drivable pill, photos, and the extra filter row (marked <b>FLEET ADD-ON</b>).</p>
+</div>
+
+<!-- ============ 5. SPEC ============ -->
+<div class="sec">
+<h2><span>5</span>Fields, statuses and what changes from HR</h2>
+<div class="spec">
+  <div class="card"><h3>Form fields (Discord pop-up; max 5 allowed by Discord)</h3>
+    <table class="t"><tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+    <tr><td>Vehicle *</td><td>short text</td><td>van number, plate or VIN</td></tr>
+    <tr><td>Issue type *</td><td>dropdown</td><td>Mechanical · Brakes · Tires or wheels · Warning light · Body damage / accident · Lights or mirrors · Fluids or leak · Interior or cleanliness · Missing equipment · Other</td></tr>
+    <tr><td>Can it be driven? *</td><td>dropdown</td><td>Do not drive · Drivable – needs repair soon · Drivable – monitor</td></tr>
+    <tr><td>Station</td><td>dropdown</td><td>DII4 · DII5 (could default from the channel later)</td></tr>
+    <tr><td>Note</td><td>paragraph</td><td>optional</td></tr></table>
+    <p style="margin-top:8px;color:var(--muted)">Captured automatically (same as HR): flagger, message author, message text, photo/attachment links, message link, channel context (server / group DM / DM), time (America/Detroit), unique Flag ID.</p></div>
+  <div class="card"><h3>Sheet tab <code>VehicleFlags</code> columns</h3>
+    <p>Flag ID · Flagged At · Flagger · Message Author · Message Text · Message Link · Context · <span class="chg">Station · Vehicle · Issue Type · Drivable · Photos</span> · Note · Status · <span class="chg">Handled By</span> · <span class="chg">Resolution Notes</span> · Reviewed At</p>
+    <h3 style="margin-top:12px">Status workflow</h3>
+    <p><span class="pill red">New</span> → <span class="pill amber">In Review</span> → <span class="pill green">Resolved</span> or <span class="pill">Dismissed</span> — the same four statuses as HR. New flags always arrive as New. The badge on the tile counts New.</p>
+    <h3 style="margin-top:12px">Same vs. changed</h3>
+    <p><span class="same">Same:</span> user-installed app, right-click message command, pop-up form, private confirmation, never posts back, Worker → Apps Script → Sheet, shared-key + idempotent Flag ID, PIN-gated page, status chips, card look, DII4/DII5 toggle.<br>
+    <span class="chg">Changed:</span> command name, reasons → vehicle fields, “Reviewer” → “Handled by”, photos shown, drivable/grounded pill, extra filters, VFLAG- IDs.</p></div>
+</div>
+<p class="cap">Open questions for later (not assumed): who in Fleet reviews and which PIN to use · channel-to-station mapping · whether Do-not-drive should also ping someone · Cortex vehicle-name matching / validating van numbers · separate Discord app vs. adding a second command to the existing one.</p>
+</div>
+</body></html>

@@ -1,0 +1,757 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): VAN AFFINITY  (Dispatch tool)  ·  no PIN (Clifford, Dec 11 2026)
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected
+     Operations Center page, below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Van Affinity" tile on the Dispatch page (#/dispatch), next to the other Dispatch tiles,
+       - shows the tool at #/dispatch/van-affinity.
+     Data (read-only, gviz CSV, same method as Morning Count / DVIC / Late RTS):
+       - "BRDZ Van Affinity Data" (link-shared Viewer): tabs Fleet, VanHistory, Status  -> VA_SHEET_ID below
+       - "BRDZ Late RTS Data" Snapshots tab: today's routes from the pre-loadout read   -> LRTS_SHEET_ID below
+     Overrides are saved in this browser only (localStorage), per station and day. Nothing is written anywhere,
+     and nothing is ever assigned in Cortex: dispatch still assigns vans in Cortex by hand.
+     Generated file: edit /workspace/van-affinity-design/site/src/ and run node build.js.
+     ============================================================ -->
+<div id="va-root" class="va-root" data-va-view="off">
+  <style>
+    body:has(#va-root[data-va-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#va-root[data-va-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#va-root[data-va-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#va-root[data-va-view="report"]) #mc-root, body:has(#va-root[data-va-view="report"]) #dv-root,
+    body:has(#va-root[data-va-view="report"]) #lr-root, body:has(#va-root[data-va-view="report"]) #edv-root { display: none !important; }
+
+    .va-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .va-root[data-va-view="off"] { display: none !important; }
+    .va-root[data-va-view="launch"] { background: transparent; }
+    .va-root[data-va-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .va-root *, .va-root *::before, .va-root *::after { box-sizing: border-box; }
+    .va-root h2, .va-root h3, .va-root p { margin: 0; }
+    .va-root [hidden] { display: none !important; }
+
+    a.va-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; text-align: left; box-sizing: border-box; }
+    a.va-tile:hover, a.va-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.va-tile .va-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.va-tile .va-icon svg { width: 34px; height: 34px; }
+    a.va-tile .va-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.va-tile .va-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .va-root .va-launch { padding: 0 32px 28px; }
+    .va-root .va-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .va-root .va-body { padding: 28px 32px; }
+    .va-root .va-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .va-root .va-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .va-root .va-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .va-root h2.va-h { font-size: 22px; font-weight: 800; }
+    .va-root .va-lede { color: var(--muted); margin: 4px 0 14px; max-width: 900px; }
+    .va-root .va-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .va-root .va-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .va-root .va-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .va-root .va-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .va-root .va-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .va-root .va-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .va-root .va-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .va-root .va-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .va-root .va-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .va-root .va-status.bad { color: var(--bad); font-weight: 700; }
+    .va-root .va-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); }
+    .va-root .va-note.warn { background: var(--warn-bg); color: var(--warn); }
+    .va-root .va-note.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .va-root .va-note a { color: inherit !important; font-weight: 800; }
+    .va-root .va-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .va-root .va-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .va-root .va-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .va-root .va-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .va-root .va-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .va-root .va-card .k { font-size: 13px; color: var(--muted); }
+    .va-root .va-card .v { font-size: 28px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+    .va-root .va-card.alert .v { color: var(--bad); }
+    .va-root .va-card.warn .v { color: var(--warn); }
+    .va-root .va-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    .va-root .va-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .va-root .va-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .va-root .va-tablewrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; }
+    .va-root table.va-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .va-root .va-t th, .va-root .va-t td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .va-root .va-t th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; white-space: nowrap; }
+    .va-root .va-t td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .va-root .va-t td.nw { white-space: nowrap; }
+    .va-root .va-t tr.flag td { background: #FFF7F7; }
+    .va-root .va-t tr.blanked td { background: var(--bad-bg); }
+    .va-root .va-t tr.hl td { box-shadow: inset 0 0 0 2px var(--red); }
+    .va-root .va-t tr.detail td { background: #FAFAFA; }
+    .va-root .va-t select { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 280px; background: #fff; }
+    .va-root .va-why { color: var(--muted); font-size: 13px; }
+    .va-root .va-flag { color: var(--bad); font-weight: 700; font-size: 13px; }
+    .va-root .va-pill.va-lr { margin-left: 6px; text-transform: none; }
+    .va-root .va-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .va-root .va-pill.top { background: var(--good-bg); color: var(--good); }
+    .va-root .va-pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .va-root .va-pill.bad { background: var(--bad-bg); color: var(--bad); }
+    .va-root .va-pill.ov { background: var(--info-bg); color: var(--info); }
+    .va-root .va-top3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .va-root .va-top3 div b { display: block; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: .4px; margin-bottom: 2px; }
+    .va-root .va-top3 ol { margin: 0; padding-left: 18px; font-size: 13px; }
+    .va-root .va-x { border: 0; background: none; color: var(--red); font-weight: 800; cursor: pointer; font: inherit; padding: 0; }
+    .va-root .va-foot { font-size: 12.5px; color: var(--muted); }
+    .va-root .va-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .va-root .va-rs .va-drop { border: 2px dashed #C9CDD3; border-radius: 12px; padding: 18px 14px; text-align: center; background: #FAFAFA; cursor: pointer; font-weight: 600; }
+    .va-root .va-rs .va-drop:hover, .va-root .va-rs .va-drop:focus-visible, .va-root .va-rs .va-drop.over { border-color: var(--red); background: #FFF7F7; outline: none; }
+    .va-root .va-rs .va-drop b { color: var(--red); }
+    .va-root .va-rs .va-drop[aria-disabled="true"] { opacity: .55; cursor: progress; }
+    .va-root .va-rs-out { margin-top: 12px; }
+    .va-root .va-rs-sum { border-radius: 10px; padding: 10px 14px; font-weight: 700; background: var(--good-bg); color: var(--good); }
+    .va-root .va-rs-sum.warn { background: var(--warn-bg); color: var(--warn); }
+    .va-root .va-rs-sum.bad { background: var(--bad-bg); color: var(--bad); }
+    .va-root .va-rs-list { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+    .va-root .va-rs-list li { margin: 3px 0; }
+    .va-root .va-rs-list li.bad { color: var(--bad); font-weight: 600; }
+    .va-root .va-rs-list li.warn { color: var(--warn); }
+    .va-root .va-rs-act { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .va-root .va-rs-act a.va-btn { text-decoration: none !important; display: inline-block; }
+    .va-root .va-rs-act a.va-btn.primary { color: #fff !important; }
+    .va-root .va-asof { font-size: 14px; font-weight: 600; color: var(--ink); margin: 2px 0 6px; }
+    .va-root .va-rf { border: 1px solid var(--line); border-left: 5px solid var(--info); background: var(--info-bg); color: var(--info); border-radius: 10px; padding: 12px 16px; margin: 6px 0 12px; font-size: 14px; }
+    .va-root .va-rf.good { border-left-color: var(--good); background: var(--good-bg); color: var(--good); }
+    .va-root .va-rf.warn { border-left-color: var(--warn); background: var(--warn-bg); color: var(--warn); }
+    .va-root .va-rf.bad { border-left-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .va-root .va-rf-t { font-weight: 800; margin-bottom: 4px; }
+    .va-root .va-rf ul { margin: 4px 0 6px; padding-left: 20px; }
+    .va-root .va-rf li { margin: 2px 0; }
+    .va-root .va-rf .hint { margin: 6px 0 0; font-size: 13px; opacity: .9; }
+    .va-root .va-bar { height: 5px; border-radius: 3px; background: rgba(31,58,95,.15); overflow: hidden; margin-top: 8px; position: relative; }
+    .va-root .va-bar::after { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--info); border-radius: 3px; animation: va-slide 1.6s ease-in-out infinite; }
+    @keyframes va-slide { 0% { left: -35%; } 100% { left: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .va-root .va-bar::after { animation: none; width: 100%; opacity: .35; } }
+    @media (max-width: 720px) { .va-root .va-body { padding: 18px 14px; } .va-root .va-launch { padding: 0 16px 20px; } .va-root .va-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; } a.va-tile { padding: 16px; } a.va-tile .va-name { font-size: 16px; } }
+  </style>
+
+  <div class="va-launch" data-va="launch" hidden>
+    <div class="va-grid">
+      <a class="bd-tile va-tile" data-va="tile" href="#/dispatch/van-affinity">
+        <div class="va-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="6" width="14" height="10" rx="1"/><path d="M15 9h4l3 3v4h-7z"/><circle cx="5.5" cy="18" r="2"/><circle cx="18.5" cy="18" r="2"/></svg></div>
+        <div><div class="va-name">Van Affinity</div><div class="va-desc">Each driver's most-driven van for today's route type</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="va-body" data-va="report" hidden>
+    <div class="va-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Van Affinity</div>
+    <div class="va-titlerow">
+      <h2 class="va-h">Van Affinity · <span data-va="st">DII4</span></h2>
+      <div class="va-actions">
+        <button type="button" class="va-btn" data-va="reset" title="Remove every van change dispatch made today on this station">Reset overrides</button>
+        <button type="button" class="va-btn" data-va="refresh" title="Ask for fresh drivers (a new Cortex pull) and fresh van status (from the sign-out sheet) for this station. It takes a few minutes; the list reloads by itself when both are ready."><span aria-hidden="true">&#8635;</span> <span data-va="rflab">Refresh</span> <span data-va="rfst">DII4</span></button>
+        <button type="button" class="va-btn primary" data-va="submit" title="Re-read routes, vans and history, and rebuild the whole list">&#9654; Submit</button>
+      </div>
+    </div>
+    <p class="va-lede">Press <b>Refresh</b> to ask for new drivers from Cortex and new van status from the sign-out sheet for this station (about 3 to 8 minutes; the list reloads on its own when both are ready). Press <b>Submit</b> to build the full list for today from what is already saved: each driver gets the van they have driven most in the last 30 days, of the van type their route needs (EDV route = EDV, and so on; nursery and On-Road Experience routes = Extra large or Large). Grounded vans are never suggested. When two drivers want the same van, the one with more runs in it gets it and the other moves to their next van. Change any van in the Van column; nothing is assigned in Cortex.</p>
+    <div class="va-seg" data-va="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="false">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="true">DII4</button>
+    </div>
+    <div class="va-asof" data-va="asof" role="status"></div>
+    <div class="va-rf" data-va="rf" hidden aria-live="polite"></div>
+    <div class="va-status" data-va="status" role="status"></div>
+    <div data-va="notes"></div>
+    <div class="va-msg" data-va="msg" hidden></div>
+    <div data-va="data" hidden>
+      <div class="va-cards" data-va="cards"></div>
+      <div class="va-panel va-rs" data-va="rs">
+        <h3>Route sheets with driver, van and VIN</h3>
+        <p class="hint">Upload the route sheets PDF and get the same PDF back with a black-and-white box on each route's page: driver, wave, launch pad, van number and name, and the last 4 of the VIN. It uses the vans in the table below (including any you changed), so finish your van changes first. Scanned or image-only PDFs are read with text recognition. Either way the PDF is read in this browser only; nothing is uploaded or saved.</p>
+        <div class="va-drop" data-va="drop" tabindex="0" role="button" aria-label="Choose the route sheets PDF">Drop the route sheets PDF here, or <b>choose a file</b></div>
+        <input type="file" accept="application/pdf,.pdf" data-va="file" hidden>
+        <div class="va-rs-out" data-va="rsout" role="status" aria-live="polite"></div>
+      </div>
+      <div class="va-tablewrap"><table class="va-t"><thead><tr><th>Route</th><th>Driver</th><th>Route type</th><th>Van</th><th>Runs (30 d)</th><th>Why / flag</th><th></th></tr></thead><tbody data-va="tb"></tbody></table></div>
+      <div class="va-panel" data-va="freep"><h3>Free vans</h3><p class="hint">Not given to anyone on this list. Use these when a row is blank.</p><div data-va="free"></div></div>
+      <div class="va-panel"><h3>Vans the tool will not suggest</h3><p class="hint">Grounded (Cortex Fleet, or "Down" on the sign-out sheet), on loan to the other station, or not on the sign-out sheet. Last Resort vans are used only after every other van of that type is taken.</p><div data-va="gr"></div></div>
+      <p class="va-foot" data-va="foot"></p>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('va-root');
+    if (!root || root.getAttribute('data-va-ready')) return;
+    root.setAttribute('data-va-ready', '1');
+
+    /* ---------- settings ---------- */
+    var VA_SHEET_ID = '';                                              // "BRDZ Van Affinity Data" (Fleet, VanHistory, Status), link-shared Viewer. Filled in at install.
+    var LRTS_SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';  // "BRDZ Late RTS Data": Snapshots (today's routes), link-shared Viewer
+    var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET', pre: '8:20 AM ET' }, DII4: { tz: 'America/Chicago', zone: 'CT', pre: '9:20 AM CT' } };
+    var FETCH_TIMEOUT_MS = 25000;
+    /* Refresh button (Dec 13 2026): the same anonymous Form + Requests sheet the Late RTS Update button uses (Form id and entry ids copied from late-rts-codeblock.html). No secrets. */
+    var REQ_SHEET_ID = '1Q8Yq62M2EEbccarESWzQDESq3jKbDBNkqfHDCOPvshk';   // "BRDZ Late RTS Requests": Form responses, link-shared Viewer
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var RF = { POLL_MS: 15000, SNAP_EVERY: 4, SLOW_MIN: 10, GIVEUP_MIN: 30, MIN_GAP_MIN: 10, LIVE_FROM: 12 * 60 + 15, PRE_WIN: [7 * 60 + 30, 14 * 60], LIVE_WIN: { DII5: [12 * 60 + 15, 22 * 60 + 30], DII4: [12 * 60 + 15, 23 * 60] } };   // windows = pipeline/onroad-lib.js (Late RTS)
+
+    /*__ENGINE__*/
+
+    /*__OVERLAY__*/
+
+    function q(k) { return root.querySelector('[data-va="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'own', 'reset', 'submit', 'refresh', 'rflab', 'rfst', 'rf', 'asof', 'status', 'notes', 'msg', 'data', 'cards', 'rs', 'drop', 'file', 'rsout', 'tb', 'free', 'freep', 'gr', 'foot'].forEach(function (k) { el[k] = q(k); });
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function dayIn(t, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); }
+    function clock(t, tz) { var d = new Date(typeof t === 'number' ? t : Date.parse(t)); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d); }
+    function shortDate(iso) { var p = String(iso).split('-'); return p.length === 3 ? (+p[1]) + '/' + (+p[2]) : iso; }
+    function setStatus(m, bad) { el.status.textContent = m; el.status.className = 'va-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'va-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; el.data.hidden = true; }
+    function note(content, kind) { var n = mk('div', 'va-note' + (kind ? ' ' + kind : '')); if (typeof content === 'string') n.textContent = content; else n.appendChild(content); el.notes.appendChild(n); return n; }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(id, name, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = objects(parseCsv(text));
+          /* Google returns the FIRST tab when a tab name is missing: check the expected header. */
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          if (must && !o.length && String(text).toLowerCase().indexOf(must) < 0) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpackSnap(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+
+    /* ---------- overrides: this browser only, per station + day ---------- */
+    function ovKey(st, d) { return 'brdzVanAffinity:' + st + ':' + d; }
+    function loadOv(st, d) { try { var v = JSON.parse(localStorage.getItem(ovKey(st, d)) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+    function saveOv(st, d, list) { try { localStorage.setItem(ovKey(st, d), JSON.stringify(list)); } catch (e) {} }
+    function setOv(st, d, code, vin4) { var l = loadOv(st, d).filter(function (o) { return o.code !== code; }); l.push({ code: code, vin4: vin4, at: Date.now() }); saveOv(st, d, l); }
+    function dropOv(st, d, code) { saveOv(st, d, loadOv(st, d).filter(function (o) { return o.code !== code; })); }
+    function pruneOld() { try { var keep = {}; ['DII5', 'DII4'].forEach(function (s) { keep[ovKey(s, dayIn(Date.now(), STATIONS[s].tz))] = 1; }); for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('brdzVanAffinity:') === 0 && !keep[k]) localStorage.removeItem(k); } } catch (e) {} }
+
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII4', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement: same shared hook as the Late RTS / DVIC blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- state ---------- */
+    var cur = null;        // { st, date, res, snapAt, fleetAt, ... }
+    var openRows = {}, highlight = '', lastBlank = null, busy = false;
+
+    function load() {
+      if (busy) return Promise.resolve();
+      busy = true; el.submit.disabled = true;
+      var st = station, tz = STATIONS[st].tz, today = dayIn(Date.now(), tz);
+      clear(el.notes); el.msg.hidden = true; lastBlank = null; highlight = '';
+      if (!VA_SHEET_ID) { busy = false; el.submit.disabled = false; showMsg('Van Affinity isn\'t connected yet.', 'The "BRDZ Van Affinity Data" sheet id is added at install.', true); return Promise.resolve(); }
+      setStatus('Reading routes, vans and history…');
+      return Promise.all([
+        fetchTab(LRTS_SHEET_ID, 'Snapshots', 'station'),
+        fetchTab(VA_SHEET_ID, 'Fleet', 'vin4'),
+        fetchTab(VA_SHEET_ID, 'VanHistory', 'vin4'),
+        fetchTab(VA_SHEET_ID, 'Status', 'station').catch(function () { return []; })
+      ]).then(function (r) {
+        if (st !== station) return;
+        var snaps = r[0].filter(function (x) { return String(x.station).toUpperCase() === st && x.date === today && String(x.status).toLowerCase() === 'ok'; })
+          .sort(function (a, b) { return (+b.pulledat || 0) - (+a.pulledat || 0); });
+        var snap = null, i;
+        for (i = 0; i < snaps.length && !snap; i++) { var s = unpackSnap(snaps[i]); if (s && s.routes && s.routes.length) snap = s; }
+        if (!snap) { setStatus(''); showMsg('Today\'s routes aren\'t loaded yet.', 'They come from the Late RTS pre-loadout read (' + STATIONS[st].pre + '). Press Submit again after that.'); return; }
+        var fleetRows = r[1], fleet = VAEngine.fleetFromRows(fleetRows, st);
+        if (!fleet.length) { setStatus(''); showMsg('No van list for ' + st + ' yet.', 'The Fleet tab is filled from the sign-out sheet each morning.', true); return; }
+        var history = r[2].filter(function (h) { return String(h.station).toUpperCase() === st; }).map(function (h) { return { date: h.date, tid: h.transporter_id, name: h.driver_name, vin4: h.vin4 }; });
+        var res = VAEngine.recommend({ today: today, routes: VAEngine.routesFromSnapshot(snap), fleet: fleet, history: history, overrides: loadOv(st, today) });
+        /* saved overrides that were dropped are removed from storage, so they do not come back */
+        var keep = {}; res.rows.forEach(function (x) { if (x.override) keep[x.code] = 1; });
+        saveOv(st, today, loadOv(st, today).filter(function (o) { return keep[o.code]; }));
+        var statusRow = r[3].filter(function (x) { return String(x.station).toUpperCase() === st; })[0] || null;
+        var fl = fleetRows.filter(function (x) { return String(x.station).toUpperCase() === st; });
+        var fleetAt = fl.reduce(function (m, x) { return x.updated_at > m ? x.updated_at : m; }, '');
+        var cortexAt = fl.reduce(function (m, x) { return x.cortex_read_at > m ? x.cortex_read_at : m; }, '');
+        cur = { st: st, date: today, tz: tz, res: res, snapAt: +snap.pulledAt || +snaps[0].pulledat, snapMode: snap.mode, fleetAt: fleetAt, cortexAt: cortexAt,
+          histRows: history.length, histDays: Object.keys(history.reduce(function (m, h) { if (h.date >= res.window.from && h.date < today) m[h.date] = 1; return m; }, {})).length, statusRow: statusRow, builtAt: Date.now() };
+        openRows = {};
+        render();
+      }).catch(function (e) {
+        var m = String(e && e.message || e);
+        setStatus('');
+        showMsg('Could not read the data.', /not shared|missing/.test(m) ? 'A sheet is not link-shared or a tab is missing (' + m + ').' : 'Check the connection and press Submit again (' + m + ').', true);
+      }).then(function () { busy = false; el.submit.disabled = false; rfDiscover(st); });
+    }
+
+    /* ---------- render ---------- */
+    var KIND = { top: ['Top pick', 'top'], fallback: ['Next van', 'warn'], pool: ['Unfamiliar van', 'warn'], lastResort: ['Last Resort', 'bad'], notCompliant: ['Not compliant', 'bad'],
+      override: ['Set by dispatch', 'ov'], manualBlank: ['No van (dispatch)', 'ov'], conflictBlank: ['Blanked', 'bad'], unknownType: ['Pick by hand', 'bad'] };
+    function vanLabel(v) { return v ? v.name + ' · ' + v.vin4 : ''; }
+    function render() {
+      if (!cur) return;
+      var res = cur.res, tz = cur.tz, s = res.summary;
+      clear(el.notes); el.msg.hidden = true; el.data.hidden = false;
+      setStatus('Built ' + clock(cur.builtAt, tz) + ' ' + STATIONS[cur.st].zone + ' · routes from the ' + clock(cur.snapAt, tz) + ' Late RTS read · van status ' + (cur.fleetAt ? 'updated ' + clock(cur.fleetAt, tz) + (dayIn(Date.parse(cur.fleetAt), tz) !== cur.date ? ' on ' + shortDate(dayIn(Date.parse(cur.fleetAt), tz)) : '') : 'unknown') + ' · history ' + shortDate(res.window.from) + '–' + shortDate(res.window.to) + ' (' + cur.histDays + ' days)');
+      paintAsof();
+      if (lastBlank) {
+        var b = mk('span');
+        b.appendChild(document.createTextNode(lastBlank.code + ' ' + lastBlank.driver + ' is now blank: '));
+        b.appendChild(mk('b', '', lastBlank.van));
+        b.appendChild(document.createTextNode(' was given to ' + lastBlank.to + '. '));
+        var a = mk('a', '', 'Pick another van for ' + lastBlank.code); a.href = '#/dispatch/van-affinity'; a.addEventListener('click', function (e) { e.preventDefault(); var tr = el.tb.querySelector('tr[data-code="' + lastBlank.code + '"]'); if (tr) { tr.scrollIntoView({ block: 'center' }); var sl = tr.querySelector('select'); if (sl) sl.focus(); } });
+        b.appendChild(a);
+        note(b, 'bad');
+      }
+      var blanks = res.rows.filter(function (r) { return r.kind === 'conflictBlank'; });
+      if (blanks.length > (lastBlank ? 1 : 0)) note(blanks.length + ' row' + (blanks.length === 1 ? ' is' : 's are') + ' blank because their van was given to another driver: ' + blanks.map(function (r) { return r.code + ' ' + r.driver; }).join(', ') + '.', 'bad');
+      var nc = res.rows.filter(function (r) { return r.kind === 'notCompliant'; });
+      if (nc.length) note(nc.length + ' driver' + (nc.length === 1 ? '' : 's') + ' can\'t get a service-type compliant van: ' + nc.map(function (r) { return r.code + ' (' + r.rule.allowed.join('/') + ')'; }).join(', ') + '.', 'bad');
+      var isLR = function (r) { return !!(r.vin4 && res.byVin[r.vin4] && res.byVin[r.vin4].lastResort); };
+      var lr = res.rows.filter(function (r) { return r.kind === 'lastResort'; });
+      if (lr.length) note(lr.length + ' Last Resort van' + (lr.length === 1 ? '' : 's') + ' used because every other van of that type is taken: ' + lr.map(function (r) { return r.code + ' ' + res.byVin[r.vin4].name; }).join(', ') + '.', 'warn');
+      var lrOv = res.rows.filter(function (r) { return r.kind === 'override' && isLR(r); });
+      if (lrOv.length) note(lrOv.length + ' Last Resort van' + (lrOv.length === 1 ? '' : 's') + ' set by dispatch: ' + lrOv.map(function (r) { return r.code + ' ' + r.driver + ' ' + res.byVin[r.vin4].name; }).join(', ') + '.', 'warn');
+      res.notes.forEach(function (n) { note(n, 'warn'); });
+      if (cur.fleetAt && dayIn(Date.parse(cur.fleetAt), tz) !== cur.date) note('Van status is not from today (last updated ' + shortDate(dayIn(Date.parse(cur.fleetAt), tz)) + '). Grounded vans may be out of date.', 'warn');
+      if (!cur.cortexAt || dayIn(Date.parse(cur.cortexAt), tz) !== cur.date) note('Grounded status today is from the sign-out sheet only (no Cortex Fleet read today).', 'warn');
+      if (cur.histDays < 10) note('Only ' + cur.histDays + ' day' + (cur.histDays === 1 ? '' : 's') + ' of van history so far, so many drivers will get unfamiliar vans.', 'warn');
+
+      clear(el.cards);
+      [['Routes', s.routes, ''], ['Got their #1 van', s.top, ''], ['Next van', s.fallback, ''], ['Unfamiliar van', s.pool, ''], ['Last Resort', s.lastResort, s.lastResort ? 'warn' : ''],
+       ['Not compliant', s.notCompliant + s.unknownType, (s.notCompliant + s.unknownType) ? 'alert' : ''], ['Set by dispatch', s.override, ''], ['Blank', s.blank, s.blank ? 'alert' : '']].forEach(function (c) {
+        if (c[0] === 'Blank' && !c[1]) return;
+        var d = mk('div', 'va-card' + (c[2] ? ' ' + c[2] : '')); d.appendChild(mk('div', 'k', c[0])); d.appendChild(mk('div', 'v', c[1])); el.cards.appendChild(d);
+      });
+
+      clear(el.tb);
+      res.rows.forEach(function (r) {
+        var tr = mk('tr', (r.kind === 'conflictBlank' ? 'blanked' : (r.flag ? 'flag' : '')) + (highlight === r.code ? ' hl' : ''));
+        tr.setAttribute('data-code', r.code);
+        tr.appendChild(mk('td', 'nw', r.code));
+        tr.appendChild(mk('td', 'nw', r.driver || '(no driver)'));
+        tr.appendChild(mk('td', '', r.rule.label + (r.rule.allowed.length > 1 ? ' · XL or L' : '')));
+        var tdV = mk('td', 'nw');
+        if (r.rule.allowed.length) {
+          var sel = mk('select'); sel.setAttribute('aria-label', 'Van for ' + r.code);
+          var o0 = mk('option', '', '— no van —'); o0.value = ''; sel.appendChild(o0);
+          VAEngine.choicesFor(res, r.code).forEach(function (c) {
+            var o = mk('option', '', c.name + ' · ' + c.vin4 + (r.rule.allowed.length > 1 ? ' (' + c.type + ')' : '') + (c.runs ? ' · ' + c.runs + ' run' + (c.runs === 1 ? '' : 's') : '') + (c.state ? ' · ' + c.state : '') + (c.holder ? ' · now with ' + c.holder : ''));
+            o.value = c.vin4; o.disabled = c.disabled; sel.appendChild(o);
+          });
+          sel.value = r.vin4 || '';
+          sel.addEventListener('change', function (e) { onPick(r.code, e.target.value); });
+          tdV.appendChild(sel);
+          /* Clifford Dec 11 2026: a Last Resort van must be visibly labeled "Last Resort" on the driver's line (also when dispatch picked it). */
+          if (r.vin4 && res.byVin[r.vin4] && res.byVin[r.vin4].lastResort) { var lrTag = mk('span', 'va-pill bad va-lr', 'Last Resort'); lrTag.title = 'This van is marked Last Resort on the sign-out sheet'; tdV.appendChild(lrTag); }
+        } else tdV.appendChild(mk('span', 'va-flag', 'Pick by hand'));
+        tr.appendChild(tdV);
+        tr.appendChild(mk('td', 'n', r.vin4 ? (r.runs ? r.runs : '0') : ''));
+        var tdW = mk('td');
+        var k = KIND[r.kind] || ['', ''];
+        if (k[0]) { tdW.appendChild(mk('span', 'va-pill ' + k[1], k[0])); tdW.appendChild(document.createTextNode(' ')); }
+        if (r.flag) tdW.appendChild(mk('div', 'va-flag', r.flag));
+        if (r.why && r.kind !== 'top') tdW.appendChild(mk('div', 'va-why', r.why));
+        tr.appendChild(tdW);
+        var tdX = mk('td', 'nw'); var bx = mk('button', 'va-x', openRows[r.code] ? 'Hide top 3' : 'Top 3'); bx.type = 'button';
+        bx.addEventListener('click', function () { openRows[r.code] = !openRows[r.code]; render(); });
+        tdX.appendChild(bx); tr.appendChild(tdX);
+        el.tb.appendChild(tr);
+        if (openRows[r.code]) {
+          var dr = mk('tr', 'detail'), td = mk('td'); td.colSpan = 7;
+          var g = mk('div', 'va-top3');
+          VAEngine.TYPES.forEach(function (t) {
+            var box = mk('div'); box.appendChild(mk('b', '', VAEngine.TYPE_NAME[t] + (r.rule.allowed.indexOf(t) >= 0 ? ' (fits this route)' : '')));
+            var top = r.top[t].slice(0, 3);
+            if (!top.length) box.appendChild(mk('span', 'va-why', 'No runs in 30 days'));
+            else { var ol = mk('ol'); top.forEach(function (c) { var v = res.byVin[c.vin4]; var holder = res.owner[c.vin4] && res.owner[c.vin4] !== r.code ? res.owner[c.vin4] : ''; ol.appendChild(mk('li', '', v.name + ' · ' + c.runs + ' run' + (c.runs === 1 ? '' : 's') + ', last ' + shortDate(c.last) + (v.grounded ? ' · grounded' : v.unavailable ? ' · ' + v.status : v.lastResort ? ' · Last Resort' : '') + (r.vin4 === c.vin4 ? ' · on this row' : holder ? ' · with ' + holder : ''))); }); box.appendChild(ol); }
+            g.appendChild(box);
+          });
+          td.appendChild(g); dr.appendChild(td); el.tb.appendChild(dr);
+        }
+      });
+
+      clear(el.free);
+      var free = Object.keys(res.byVin).map(function (k) { return res.byVin[k]; }).filter(function (v) { return !res.owner[v.vin4] && !v.grounded && !v.unavailable; });
+      el.freep.hidden = !free.length;
+      VAEngine.TYPES.forEach(function (t) {
+        var list = free.filter(function (v) { return v.type === t; }); if (!list.length) return;
+        var p = mk('p', '', ''); p.appendChild(mk('b', '', VAEngine.TYPE_NAME[t] + ' (' + list.length + '): ')); p.appendChild(document.createTextNode(list.map(function (v) { return v.name + (v.lastResort ? ' (Last Resort)' : ''); }).join(', ')));
+        el.free.appendChild(p);
+      });
+      clear(el.gr);
+      var bad = Object.keys(res.byVin).map(function (k) { return res.byVin[k]; }).filter(function (v) { return v.grounded || v.unavailable || v.lastResort; })
+        .sort(function (a, b) { return (b.grounded - a.grounded) || (b.unavailable - a.unavailable) || VAEngine.TYPES.indexOf(a.type) - VAEngine.TYPES.indexOf(b.type) || a.name.localeCompare(b.name); });
+      if (!bad.length) el.gr.appendChild(mk('span', 'va-why', 'None today.'));
+      else { var ch = mk('div', 'va-chips'); bad.forEach(function (v) { ch.appendChild(mk('span', 'va-pill ' + (v.grounded ? 'bad' : 'warn'), v.name + ' · ' + v.type + ' · ' + v.status + (v.lastResort && res.owner[v.vin4] ? ' (in use)' : ''))); }); el.gr.appendChild(ch); }
+      el.foot.textContent = 'Runs = days in the last 30 (not today) the driver did the pre-trip on that van, from Cortex Fleet inspections and the DVIC checks. Overrides are saved in this browser only and clear at midnight. Cycle 0 (TX) routes are left out. Nothing here assigns anything in Cortex.';
+    }
+
+    function onPick(code, vin4) {
+      if (!cur) return;
+      var out = VAEngine.applyOverride(cur.res, code, vin4);
+      if (out.error) { setStatus(out.error, true); render(); return; }
+      setOv(cur.st, cur.date, code, vin4);
+      lastBlank = null; highlight = '';
+      if (out.blanked) {
+        dropOv(cur.st, cur.date, out.blanked.code);
+        var row = cur.res.rows.filter(function (r) { return r.code === code; })[0];
+        lastBlank = { code: out.blanked.code, driver: out.blanked.driver, van: out.blanked.van, to: (row.driver || '') + ' (' + code + ')' };
+        highlight = out.blanked.code;
+      }
+      render();
+    }
+    el.submit.addEventListener('click', function () { load(); });
+    el.reset.addEventListener('click', function () {
+      if (!cur) return;
+      var n = loadOv(cur.st, cur.date).length;
+      if (!n) { setStatus('No overrides to reset.'); return; }
+      if (!window.confirm('Remove all ' + n + ' van change' + (n === 1 ? '' : 's') + ' made today for ' + cur.st + ' and rebuild the list?')) return;
+      saveOv(cur.st, cur.date, []); load();
+    });
+    function onStationChanged() { el.st.textContent = station; el.rfst.textContent = station; paintOwn(); rfPaint(); cur = null; rsClear(); clear(el.notes); el.data.hidden = true; if (view === 'report') load(); }
+
+
+    /* ---------- route sheets PDF -> same PDF with driver, van and VIN stamped on each route's page ---------- */
+    var PDFJS_V = '3.11.174', PDFLIB_V = '1.17.1', rsBusy = false, rsUrl = '', libsP = null;
+    var CDN = {
+      pdflib: ['https://cdn.jsdelivr.net/npm/pdf-lib@' + PDFLIB_V + '/dist/pdf-lib.min.js', 'https://unpkg.com/pdf-lib@' + PDFLIB_V + '/dist/pdf-lib.min.js'],
+      pdfjs: ['https://cdn.jsdelivr.net/npm/pdfjs-dist@' + PDFJS_V + '/build/pdf.min.js', 'https://unpkg.com/pdfjs-dist@' + PDFJS_V + '/build/pdf.min.js'],
+      worker: ['https://cdn.jsdelivr.net/npm/pdfjs-dist@' + PDFJS_V + '/build/pdf.worker.min.js', 'https://unpkg.com/pdfjs-dist@' + PDFJS_V + '/build/pdf.worker.min.js']
+    };
+    function loadScript(urls) {
+      var i = 0;
+      return new Promise(function (resolve, reject) {
+        (function next() {
+          if (i >= urls.length) return reject(new Error('could not load ' + urls[0].split('/').pop()));
+          var s = document.createElement('script'), amd = window.define; s.src = urls[i++]; s.async = true;
+          if (amd) window.define = undefined;                                   // keep these UMD files from registering with a page-level AMD loader
+          s.onload = function () { if (amd) window.define = amd; resolve(); };
+          s.onerror = function () { if (amd) window.define = amd; s.remove(); next(); };
+          document.head.appendChild(s);
+        })();
+      });
+    }
+    function fetchText(urls) {
+      var i = 0;
+      return new Promise(function (resolve, reject) {
+        (function next() { if (i >= urls.length) return reject(new Error('worker')); fetch(urls[i++]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(resolve, next); })();
+      });
+    }
+    function loadLibs() {
+      if (libsP) return libsP;
+      libsP = Promise.all([window.PDFLib ? 0 : loadScript(CDN.pdflib), window.pdfjsLib ? 0 : loadScript(CDN.pdfjs)]).then(function () {
+        if (!window.PDFLib || !window.pdfjsLib) throw new Error('PDF libraries did not start');
+        if (window.pdfjsLib.GlobalWorkerOptions.workerSrc) return;
+        return fetchText(CDN.worker).then(function (code) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); },
+          function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = CDN.worker[0]; });
+      }).then(function () { return { pdfjsLib: window.pdfjsLib, PDFLib: window.PDFLib }; }, function (e) { libsP = null; throw e; });
+      return libsP;
+    }
+    /* Text recognition for image-only route sheets (Dec 13 2026): Tesseract.js, pinned, loaded only when a PDF has no text layer.
+       The page is drawn to a canvas and read right here; only the program and its English data are downloaded, never the PDF. One worker, kept for the session. */
+    var TESS_V = '5.1.1', TESS_CORE_V = '5.1.1', TESS_ENG_V = '1.0.0', ocrP = null;
+    var TESS = { js: ['https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_V + '/dist/tesseract.min.js', 'https://unpkg.com/tesseract.js@' + TESS_V + '/dist/tesseract.min.js'],
+      worker: 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_V + '/dist/worker.min.js', core: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@' + TESS_CORE_V,
+      lang: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@' + TESS_ENG_V + '/4.0.0_best_int' };
+    function ocrEngine(worker) {
+      var mode = '';
+      return {
+        render: function (pg, pageNo, scale) {
+          var vp = pg.getViewport({ scale: scale }), c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+          var ctx = c.getContext('2d', { willReadFrequently: true }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+            var d = ctx.getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height);
+            for (var i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+            return { w: c.width, h: c.height, scale: scale, gray: g, canvas: c };
+          });
+        },
+        recognize: function (img, rect, kind, whitelist) {
+          var c = document.createElement('canvas'); c.width = rect.width; c.height = rect.height;
+          var cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(img.canvas, rect.left, rect.top, rect.width, rect.height, 0, 0, rect.width, rect.height);
+          var want = kind === 'line' ? '7|' + (whitelist || '') : '3|';
+          var p = want === mode ? Promise.resolve() : worker.setParameters({ tessedit_pageseg_mode: kind === 'line' ? '7' : '3', tessedit_char_whitelist: kind === 'line' ? (whitelist || '') : '' }).then(function () { mode = want; });
+          return p.then(function () { return worker.recognize(c); }).then(function (r) {
+            c.width = c.height = 0;
+            return { text: r.data.text || '', conf: r.data.confidence || 0, words: (r.data.words || []).map(function (w) { return { text: w.text, conf: w.confidence, x0: w.bbox.x0 + rect.left, y0: w.bbox.y0 + rect.top, x1: w.bbox.x1 + rect.left, y1: w.bbox.y1 + rect.top }; }) };
+          });
+        },
+        release: function (img) { if (img && img.canvas) { img.canvas.width = img.canvas.height = 0; img.canvas = null; img.gray = null; } }
+      };
+    }
+    function loadOcr() {
+      if (ocrP) return ocrP;
+      ocrP = (window.Tesseract ? Promise.resolve() : loadScript(TESS.js)).then(function () {
+        if (!window.Tesseract) throw new Error('missing');
+        return window.Tesseract.createWorker('eng', 1, { workerPath: TESS.worker, corePath: TESS.core, langPath: TESS.lang, gzip: true });
+      }).then(ocrEngine, function (e) { ocrP = null; throw new Error('text recognition did not load'); });
+      return ocrP;
+    }
+    function rsClear() { if (rsUrl) { try { URL.revokeObjectURL(rsUrl); } catch (e) {} rsUrl = ''; } if (el.rsout) clear(el.rsout); }
+    function pageList(a) { return a.length ? (a.length === 1 ? 'page ' : 'pages ') + a.join(', ') : ''; }
+    function rsShow(m, fname, blobUrl) {
+      clear(el.rsout);
+      var issues = [], hard = !!m.stationMismatch;
+      if (hard) issues.push(['bad', 'This PDF is for ' + m.stationMismatch + ' but the tool is on ' + cur.st + '. Nothing was stamped. Switch the station (or pick the right PDF) and try again.']);
+      else {
+        if (m.dateSeen && m.dateSeen !== cur.date) issues.push(['bad', 'This PDF is dated ' + m.dateSeen + ', not today (' + cur.date + '). Check you uploaded today\'s sheets.']);
+        if (m.check && m.check.length) issues.push(['bad', 'Check by hand (text recognition was not sure, so no box): ' + m.check.map(function (c) { return 'page ' + c.page + (c.guess ? ' (looks like ' + c.guess + ')' : '') + (c.why ? ': ' + c.why : ''); }).join('; ') + '.']);
+        if (m.padIssues && m.padIssues.length) issues.push(['warn', m.padIssues.map(function (p) { return 'Launch pad unknown for ' + p.wave + (p.inferred && p.guess ? ' (probably ' + p.guess.charAt(0) + p.guess.slice(1).toLowerCase() + ')' : ''); }).join('; ') + ': the PAD line is left blank to write in. Tell Lucy which pad ' + (m.padIssues.length === 1 ? 'that wave uses' : 'those waves use') + '.']);
+        if (m.unmatched.length) issues.push(['bad', m.unmatched.length + ' route' + (m.unmatched.length === 1 ? '' : 's') + ' in the PDF ' + (m.unmatched.length === 1 ? 'is' : 'are') + ' not on the Van Affinity list, so ' + (m.unmatched.length === 1 ? 'that page has' : 'those pages have') + ' no box: ' + m.unmatched.map(function (u) { return u.code + ' (page ' + u.page + ')'; }).join(', ') + '.']);
+        if (m.noVan.length) issues.push(['bad', 'No van picked for ' + m.noVan.join(', ') + ': the box says NO VAN ASSIGNED.']);
+        if (m.missingVin.length) issues.push(['bad', 'No VIN on file for ' + m.missingVin.map(function (x) { return x.code + ' (' + x.van + ')'; }).join(', ') + ': the box says VIN NOT ON FILE. Write it in by hand.']);
+        if (m.noDriver.length) issues.push(['warn', 'No driver on ' + m.noDriver.join(', ') + '.']);
+        if (m.noSheet.length) issues.push(['warn', m.noSheet.length + ' route' + (m.noSheet.length === 1 ? '' : 's') + ' on the list ' + (m.noSheet.length === 1 ? 'has' : 'have') + ' no page in this PDF: ' + m.noSheet.join(', ') + '.']);
+        if (m.noRoute.length) issues.push(['warn', 'Could not find a route on ' + pageList(m.noRoute) + ': left as is.']);
+        if (m.continued.length) issues.push(['warn', pageList(m.continued.map(function (c) { return c.page; })) + ' had no route heading, so ' + (m.continued.length === 1 ? 'it was' : 'they were') + ' stamped as a continuation of the page before.']);
+        if (m.covered && m.covered.length) issues.push(['warn', 'No empty space on ' + pageList(m.covered) + ': the box covers part of the page. Check before printing.']);
+        if (m.blanks.length) issues.push(['', 'Blank ' + pageList(m.blanks) + ' skipped.']);
+      }
+      var bad = hard || issues.some(function (x) { return x[0] === 'bad'; }), warn = issues.some(function (x) { return x[0] === 'warn'; });
+      el.rsout.appendChild(mk('div', 'va-rs-sum' + (bad ? ' bad' : warn ? ' warn' : ''), hard ? 'Not stamped.' : m.summary));
+      if (issues.length) { var ul = mk('ul', 'va-rs-list'); issues.forEach(function (x) { ul.appendChild(mk('li', x[0], x[1])); }); el.rsout.appendChild(ul); }
+      if (blobUrl) {
+        var act = mk('div', 'va-rs-act'), a = mk('a', 'va-btn primary', 'Download ' + fname); a.href = blobUrl; a.download = fname; act.appendChild(a);
+        act.appendChild(mk('span', 'va-why', 'Downloaded automatically. Use this button if it did not start. Print in black and white; the boxes are plain black on white.'));
+        el.rsout.appendChild(act);
+      }
+    }
+    function rsGo(file) {
+      if (rsBusy || !file) return;
+      if (!cur || !cur.res) { setStatus('Press Submit first, so the vans are loaded.', true); return; }
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { rsClear(); el.rsout.appendChild(mk('div', 'va-rs-sum bad', 'That is not a PDF. Choose the route sheets PDF.')); return; }
+      rsBusy = true; el.drop.setAttribute('aria-disabled', 'true'); rsClear();
+      var prog = mk('div', 'va-status', 'Loading the PDF tools…'); el.rsout.appendChild(prog);
+      var snapRows = cur.res.rows, snapBy = cur.res.byVin, stNow = cur.st, dayNow = cur.date;       // the live table at this moment, including dispatch's changes
+      Promise.all([loadLibs(), file.arrayBuffer()]).then(function (r) {
+        prog.textContent = 'Reading ' + file.name + '…';
+        var asg = VAOverlay.assignmentsFromRows(snapRows, snapBy);
+        return VAOverlay.run(r[0], r[1], asg, { selected: stNow, today: dayNow, getOcr: loadOcr, onProgress: function (i, n, k) { prog.textContent = k === 'ocr-load' ? 'No text in this PDF (scanned or image-only). Loading text recognition…' : 'Reading page ' + i + ' of ' + n + (k === 'ocr' ? ' (text recognition)…' : '…'); } });
+      }).then(function (m) {
+        var url = '', fname = m.fileName;
+        if (m.bytes) {
+          url = URL.createObjectURL(new Blob([m.bytes], { type: 'application/pdf' })); rsUrl = url;
+          var a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 1000);
+        }
+        rsShow(m, fname, url);
+      }).catch(function (e) {
+        var msg = String(e && e.message || e);
+        clear(el.rsout);
+        el.rsout.appendChild(mk('div', 'va-rs-sum bad', /password|encrypt/i.test(msg) ? 'This PDF is password protected.' : /text recognition/i.test(msg) ? 'This PDF has no text (scanned or image-only) and text recognition could not load (needs internet). Check the connection and try again.' : /load|PDF libraries|worker/i.test(msg) ? 'Could not load the PDF tools (needs internet). Check the connection and try again.' : 'Could not read that PDF (' + msg + ').'));
+      }).then(function () { rsBusy = false; el.drop.removeAttribute('aria-disabled'); el.file.value = ''; });
+    }
+    el.drop.addEventListener('click', function () { if (!rsBusy) el.file.click(); });
+    el.drop.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && !rsBusy) { e.preventDefault(); el.file.click(); } });
+    el.file.addEventListener('change', function () { if (el.file.files && el.file.files[0]) rsGo(el.file.files[0]); });
+    ['dragenter', 'dragover'].forEach(function (ev) { el.drop.addEventListener(ev, function (e) { e.preventDefault(); el.drop.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { el.drop.addEventListener(ev, function (e) { e.preventDefault(); el.drop.classList.remove('over'); }); });
+    el.drop.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) rsGo(f); });
+
+    /* ---------- Refresh: fresh drivers + fresh vans for this station (Dec 13 2026, Clifford) ----------
+       Click -> TWO rows on the Late RTS Requests Form (same path as the Late RTS Update button, nothing new in the browser):
+         1. DRIVERS  type refresh, mode pre (before 12:15 PM station time) or live, requested_by "van-affinity:<V id>". The Late RTS manual Update watcher runs the Cortex pull
+                     (shared browser lock) and the new Snapshots row is what this page reads. Skipped when that pull is under 10 minutes old or outside its hours.
+         2. VANS     type va_fleet, request_id V... The same watcher routine rebuilds the Fleet tab from the sign-out sheets (connector only) and sets Status.fleet_updated_at.
+       The page then polls the small RequestStatus / Status tabs every 15 s, shows what is pending, and reloads the list itself when both are ready.
+       State lives on the sheets, so every dispatcher sees a Refresh in progress. Nothing here touches Cortex or the sign-out sheet. */
+    var rf = {}, rfSeen = {}, rfLast = {}, rfTimer = 0;
+    function localMin(t, tz) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t)), h = 0, m = 0; p.forEach(function (x) { if (x.type === 'hour') h = +x.value; if (x.type === 'minute') m = +x.value; }); return h * 60 + m; }
+    function minTxt(m) { var h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); }
+    function newId(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function reqMs(r) { var c = Number(r.client_epoch); if (isFinite(c) && c > 1e11) return c; var t = Date.parse(r.timestamp || ''); return isFinite(t) ? t : NaN; }
+    function postRow(fields) {
+      var body = new URLSearchParams();
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    }
+    function confirmSeen(ids, maxMs) {
+      var end = Date.now() + maxMs;
+      function once() {
+        return fetchTab(REQ_SHEET_ID, 'Requests').then(function (rows) { return ids.every(function (id) { return rows.some(function (r) { return r.request_id === id; }); }); }, function () { return false; })
+          .then(function (ok) { if (ok) return true; if (Date.now() >= end) throw new Error('not confirmed'); return new Promise(function (r) { setTimeout(r, 1000); }).then(once); });
+      }
+      return once();
+    }
+    /* which driver pull this press can ask for (empty mode = skip, with the reason) */
+    function rfDriversPlan(st, now) {
+      var tz = STATIONS[st].tz, zone = STATIONS[st].zone, lm = localMin(now, tz), mode = lm < RF.LIVE_FROM ? 'pre' : 'live', w = mode === 'pre' ? RF.PRE_WIN : RF.LIVE_WIN[st];
+      if (lm < w[0] || lm > w[1]) return { mode: '', skip: 'Driver pulls run ' + minTxt(w[0]) + ' to ' + minTxt(w[1]) + ' ' + zone + ', so only the vans are refreshed now.' };
+      var pulled = cur && cur.st === st && cur.snapMode === mode ? cur.snapAt : 0;
+      if (pulled && now - pulled < RF.MIN_GAP_MIN * 60000) return { mode: '', skip: 'Drivers were pulled ' + Math.max(0, Math.round((now - pulled) / 60000)) + ' min ago (' + clock(pulled, tz) + ' ' + zone + '), so they are already fresh.' };
+      return { mode: mode, skip: '' };
+    }
+    /* state of the two parts from the sheets. t = { req, stat, status, snaps } (arrays of objects) */
+    var DONE = { done: 1, merged: 1 };
+    function rfEvaluate(p, t) {
+      var tz = STATIONS[p.st].tz, today = dayIn(p.at, tz), by = {};
+      t.stat.forEach(function (s) { if (s.request_id) by[s.request_id] = s; });
+      var fs = by[p.id], srow = t.status.filter(function (x) { return String(x.station).toUpperCase() === p.st && x.date === today; })[0], fleetAt = srow ? Date.parse(srow.fleet_updated_at) : NaN;
+      var runAt = fs && fs.status === 'running' ? Date.parse(fs.status_at_iso) : NaN, since = isFinite(runAt) ? runAt : p.at;   // the box stamps its own clock when it starts the rebuild
+      var f;
+      if (isFinite(fleetAt) && fleetAt >= since) f = { s: 'done', at: fleetAt };
+      else if (fs && DONE[fs.status]) f = { s: 'done', at: isFinite(fleetAt) ? fleetAt : Date.parse(fs.status_at_iso) };
+      else if (fs && (fs.status === 'failed' || fs.status === 'expired' || fs.status === 'rejected')) f = { s: 'problem', detail: fs.status + (fs.detail ? ': ' + fs.detail : '') };
+      else f = { s: fs && fs.status === 'running' ? 'running' : 'queued' };
+      var d = null;
+      if (p.drvId) {
+        var ds = by[p.drvId], snap = 0;
+        (t.snaps || []).forEach(function (x) { var pa = +x.pulledat || 0; if (String(x.station).toUpperCase() === p.st && x.date === today && x.mode === p.drvMode && String(x.status).toLowerCase() === 'ok' && pa >= p.at - 60000 && pa > snap) snap = pa; });
+        if (snap) d = { s: 'done', at: snap };
+        else if (ds && DONE[ds.status]) d = { s: 'done', at: Date.parse(ds.status_at_iso) };
+        else if (ds && ds.status === 'rejected' && /updated \d+ min before/.test(ds.detail || '')) d = { s: 'fresh', detail: ds.detail };
+        else if (ds && (ds.status === 'rejected' || ds.status === 'failed' || ds.status === 'expired')) d = { s: 'problem', detail: ds.status + (ds.detail ? ': ' + ds.detail : '') };
+        else d = { s: ds && ds.status === 'running' ? 'running' : 'queued' };
+      }
+      var fin = function (x) { return x.s !== 'queued' && x.s !== 'running'; };
+      return { f: f, d: d, finished: fin(f) && (!d || fin(d)) };
+    }
+    function rfFetch(withSnaps) {
+      return Promise.all([fetchTab(REQ_SHEET_ID, 'Requests', 'request_id'), fetchTab(LRTS_SHEET_ID, 'RequestStatus', 'request_id'), fetchTab(VA_SHEET_ID, 'Status', 'station').catch(function () { return []; }),
+        withSnaps ? fetchTab(LRTS_SHEET_ID, 'Snapshots', 'station').catch(function () { return null; }) : Promise.resolve(null)])
+        .then(function (r) { return { req: r[0], stat: r[1], status: r[2], snaps: r[3] }; });
+    }
+    function rfStart(p) { rf[p.st] = p; rfPaint(); if (!rfTimer) rfTimer = setInterval(rfPaint, 1000); rfSchedule(p, p.firstDelay === undefined ? RF.POLL_MS : p.firstDelay); }
+    function rfSchedule(p, ms) { clearTimeout(p.t); p.t = setTimeout(function () { rfPoll(p); }, ms); }
+    function rfPoll(p) {
+      if (rf[p.st] !== p) return;
+      p.polls = (p.polls || 0) + 1;
+      rfFetch(!!p.drvId && p.polls % RF.SNAP_EVERY === 0).then(function (t) {
+        if (rf[p.st] !== p) return;
+        var ev = rfEvaluate(p, t); p.f = ev.f; p.d = ev.d; p.err = '';
+        if (ev.finished) return rfFinish(p, '');
+        if (Date.now() - p.at > RF.GIVEUP_MIN * 60000) return rfFinish(p, 'timeout');
+        rfPaint(); rfSchedule(p, RF.POLL_MS);
+      }, function () {
+        if (rf[p.st] !== p) return;
+        if (Date.now() - p.at > RF.GIVEUP_MIN * 60000) return rfFinish(p, 'timeout');
+        p.err = 'Could not check progress just now; trying again.'; rfPaint(); rfSchedule(p, RF.POLL_MS);
+      });
+    }
+    function rfFinish(p, why) {
+      clearTimeout(p.t); rfSeen[p.id] = 1; delete rf[p.st];
+      if (!Object.keys(rf).length) { clearInterval(rfTimer); rfTimer = 0; }
+      var tz = STATIONS[p.st].tz, zone = STATIONS[p.st].zone, msgs = [], kind = 'good';
+      if (why === 'timeout') { kind = 'warn'; msgs.push('The Refresh did not finish within ' + RF.GIVEUP_MIN + ' minutes. Showing the latest saved data. Press Refresh to ask again.'); }
+      else {
+        if (p.f && p.f.s === 'done') msgs.push('Vans as of ' + clock(p.f.at, tz) + ' ' + zone + '.'); else { kind = 'warn'; msgs.push('Vans were not refreshed' + (p.f && p.f.detail ? ' (' + p.f.detail + ')' : '') + '.'); }
+        if (p.d) { if (p.d.s === 'done') msgs.push('Drivers as of ' + clock(p.d.at, tz) + ' ' + zone + '.'); else if (p.d.s === 'fresh') msgs.push('Drivers were already fresh.'); else { kind = 'warn'; msgs.push('Drivers were not refreshed' + (p.d.detail ? ' (' + p.d.detail + ')' : '') + '.'); } }
+        else if (p.drvSkip) msgs.push(p.drvSkip);
+      }
+      rfLast[p.st] = { kind: kind, title: kind === 'good' ? 'Refreshed at ' + clock(Date.now(), tz) + ' ' + zone + '.' : (why === 'timeout' ? 'Refresh timed out.' : 'Refreshed with a problem.'), lines: msgs };
+      rfPaint();
+      if (station === p.st && view === 'report') load();
+    }
+    function rfPaint() {
+      var st = station, p = rf[st], last = rfLast[st];
+      el.refresh.disabled = !!p; el.rflab.textContent = p ? 'Refreshing' : 'Refresh';
+      if (!p && !last) { el.rf.hidden = true; return; }
+      var tz = STATIONS[st].tz, zone = STATIONS[st].zone; clear(el.rf); el.rf.hidden = false;
+      if (!p) {
+        el.rf.className = 'va-rf ' + last.kind; el.rf.appendChild(mk('div', 'va-rf-t', last.title));
+        var ul0 = mk('ul'); last.lines.forEach(function (l) { ul0.appendChild(mk('li', '', l)); }); el.rf.appendChild(ul0); return;
+      }
+      el.rf.className = 'va-rf';
+      var secs = Math.max(0, Math.round((Date.now() - p.at) / 1000)), so = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+      el.rf.appendChild(mk('div', 'va-rf-t', 'Refreshing ' + st + '\u2026 asked at ' + clock(p.at, tz) + ' ' + zone + ' \u00B7 ' + so + ' so far'));
+      var ul = mk('ul'), f = p.f || { s: 'queued' }, d = p.d || (p.drvId ? { s: 'queued' } : null);
+      var line = function (name, x, running) { var t = x.s === 'queued' ? 'waiting for the next check (they run every 5 minutes)' : x.s === 'running' ? running : x.s === 'done' ? 'ready, as of ' + clock(x.at, tz) + ' ' + zone : x.s === 'fresh' ? 'already fresh' : 'not refreshed (' + (x.detail || 'problem') + ')'; return name + ': ' + t; };
+      if (d) ul.appendChild(mk('li', '', line('Drivers (new Cortex pull)', d, 'pulling Cortex now'))); else ul.appendChild(mk('li', '', 'Drivers: ' + (p.drvSkip || 'not asked')));
+      ul.appendChild(mk('li', '', line('Vans (sign-out sheet)', f, 'rebuilding the van list now')));
+      el.rf.appendChild(ul); el.rf.appendChild(mk('div', 'va-bar'));
+      el.rf.appendChild(mk('p', 'hint', 'This usually takes 3 to 8 minutes. You can keep working; your van changes stay, and the list reloads by itself when both parts are ready.'));
+      if (Date.now() - p.at > RF.SLOW_MIN * 60000) el.rf.appendChild(mk('p', 'hint', 'Taking longer than usual: another Cortex job may be using the browser. It keeps trying; the saved data below is still usable.'));
+      if (p.err) el.rf.appendChild(mk('p', 'hint', p.err));
+    }
+    /* the "as of" line: the newest saved drivers and vans the list below was built from */
+    function paintAsof() {
+      if (!cur) { el.asof.textContent = ''; return; }
+      var tz = cur.tz, zone = STATIONS[cur.st].zone, day = function (ms) { return dayIn(ms, tz) !== cur.date ? ' on ' + shortDate(dayIn(ms, tz)) : ''; };
+      var vans = cur.fleetAt ? clock(cur.fleetAt, tz) + ' ' + zone + day(Date.parse(cur.fleetAt)) : 'unknown';
+      el.asof.textContent = 'Data as of \u2014 drivers: ' + (cur.snapAt ? clock(cur.snapAt, tz) + ' ' + zone + day(cur.snapAt) : 'unknown') + (cur.snapMode === 'live' ? ' (on-the-road Cortex pull)' : ' (pre-loadout Cortex pull)') + ' \u00B7 vans: ' + vans + ' (sign-out sheet)';
+    }
+    el.refresh.addEventListener('click', function () {
+      var st = station; if (rf[st]) return;
+      if (!VA_SHEET_ID) { setStatus('Van Affinity isn\'t connected yet.', true); return; }
+      var now = Date.now(), plan = rfDriversPlan(st, now), id = newId('V'), drvId = plan.mode ? newId('R') : '';
+      var rows = [{ request_id: id, type: 'va_fleet', station: st, route_code: '', status: '', rescuer: '', mode: '', requested_by: 'van-affinity', client_epoch: now }];
+      if (drvId) rows.push({ request_id: drvId, type: 'refresh', station: st, route_code: '', status: '', rescuer: '', mode: plan.mode, requested_by: 'van-affinity:' + id, client_epoch: now });
+      delete rfLast[st]; el.refresh.disabled = true; setStatus('Sending the Refresh request\u2026');
+      Promise.all(rows.map(postRow)).then(function () { return confirmSeen(rows.map(function (r) { return r.request_id; }), 24000); })
+        .then(function () { setStatus(''); rfStart({ st: st, id: id, at: now, drvId: drvId, drvMode: plan.mode, drvSkip: plan.skip, polls: 0 }); },
+              function () { setStatus('Could not send the Refresh request. Showing the latest saved data; try again in a minute.', true); rfPaint(); });
+    });
+    /* a Refresh already in progress (pressed by another dispatcher, or filed by the scheduled routine): show it and follow it */
+    function rfDiscover(st) {
+      if (rf[st] || !VA_SHEET_ID) return;
+      rfFetch(false).then(function (t) {
+        if (rf[st] || st !== station) return;
+        var today = dayIn(Date.now(), STATIONS[st].tz), by = {}, best = null;
+        t.stat.forEach(function (s) { if (s.request_id) by[s.request_id] = s; });
+        t.req.forEach(function (r) {
+          if (String(r.type).toLowerCase() !== 'va_fleet' || String(r.station).toUpperCase() !== st || !r.request_id || rfSeen[r.request_id]) return;
+          var ms = reqMs(r); if (!isFinite(ms) || dayIn(ms, STATIONS[st].tz) !== today || Date.now() - ms > RF.GIVEUP_MIN * 60000) return;
+          var cs = by[r.request_id] && by[r.request_id].status; if (cs === 'failed' || cs === 'expired' || cs === 'rejected' || DONE[cs]) return;
+          if (!best || ms > best.at) best = { st: st, id: r.request_id, at: ms, drvId: '', drvMode: '', drvSkip: '', polls: 0 };
+        });
+        if (!best) return;
+        t.req.forEach(function (r) { if (String(r.type).toLowerCase() === 'refresh' && r.requested_by === 'van-affinity:' + best.id) { best.drvId = r.request_id; best.drvMode = String(r.mode).toLowerCase() === 'pre' ? 'pre' : 'live'; } });
+        var ev = rfEvaluate(best, t); if (ev.finished) { rfSeen[best.id] = 1; return; }
+        best.f = ev.f; best.d = ev.d; best.firstDelay = 5000; rfStart(best);
+      }, function () {});
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-va-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'van-affinity') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; el.rfst.textContent = station; paintOwn(); rfPaint(); if (!cur || cur.st !== station) load(); }
+    }
+    window.addEventListener('hashchange', route);
+    pruneOld(); findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

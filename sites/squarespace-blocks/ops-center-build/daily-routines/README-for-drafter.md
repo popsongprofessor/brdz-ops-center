@@ -1,0 +1,4 @@
+Reference: the Dec 7 Morning Count practice routine prompt (DII5) is the template for the daily Morning Count routine.
+Key facts from it: sheet "BRDZ Morning Count Data" id 1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs, tabs DII5/DII4; DII5 timeline 8:20 start, routes 8:30-8:45 every 5 min, reductions 8:40/8:50/9:00 ET; DII4 practice ran at 9:20 ET (8:20 CT). Rows: date, update_time_local, update_type, routes, drivers, bud, lead_da, training, van_maintenance, reductions, notes. Counts only, never names. Step 3b captured Late RTS pre-loadout + EDV routes in the same routes tab at 8:40/8:45.
+Late RTS on-road routine (enabled, :01/:16/:31/:46 12-23 ET) follows late-rts/ONROAD-RUN.md and uses the shared browser lock scripts/browser-lock.js.
+Discord efficiency routines use the browser at 9:44 ET (DII5) and 11:44 ET (DII4).

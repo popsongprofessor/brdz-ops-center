@@ -1,0 +1,28 @@
+--- /workspace/brdz-van-tool/test/engine.test.js	2026-12-07 23:26:22.858748334 -0500
++++ test/engine.test.NEXT.js	2026-12-08 10:48:41.224894496 -0500
+@@ -52,15 +52,20 @@
+   assert.ok(/PAVE/.test(g.notice));
+   assert.ok(/Day-of/.test(run('DII4').returns.find(x => x.vendor === 'Budget').notice));
+ });
+-t('branded rental line $2,070 is the default; unbranded toggle lowers pay', () => {
++t('branded rental line is the default (DII4 $2,070, DII5 $1,950 from the DII5 PCS 9/9/2026); unbranded toggle lowers pay', () => {
++  const a4 = run('DII4'); assert.ok(Math.abs(a4.rentalRateWeekly - 2070 * 7 / 30) < 0.01);
+   const a = run('DII5'), b = run('DII5', { params: { rentalLine: 'unbranded' } });
+-  assert.ok(Math.abs(a.rentalRateWeekly - 483) < 0.01);
+-  assert.ok(Math.abs((a.rows[0].pay - b.rows[0].pay) - a.rows[0].paidRentals * 870 * 7 / 30) < 0.01);
++  assert.ok(Math.abs(a.rentalRateWeekly - 1950 * 7 / 30) < 0.01);
++  assert.ok(Math.abs((a.rows[0].pay - b.rows[0].pay) - a.rows[0].paidRentals * (1950 - 1125) * 7 / 30) < 0.01);
+ });
+-t('past weeks W40–W48 recomputed at $2,070', () => {
++t('DII5 uses its own PCS card; DII4 keeps the DII4 card', () => {
++  assert.deepStrictEqual(VP.defaults(D, 'DII5').params.pcs, { rivian: 600, std: 550, cdv: 525, lmr: 1400, rentalBranded: 1950, rentalUnbranded: 1125, dspLease: 1125, dspOwned: 1125 });
++  assert.deepStrictEqual(VP.defaults(D, 'DII4').params.pcs, { rivian: 730, std: 670, cdv: 650, lmr: 1550, rentalBranded: 2070, rentalUnbranded: 1200, dspLease: 1200, dspOwned: 1200 });
++});
++t('past weeks recomputed at the DII5 branded-rental line $1,950', () => {
+   const inp = VP.merge(VP.defaults(D, 'DII5'), {}); const p = VP.past(inp.pastPL, inp.params);
+   assert.strictEqual(p.length, 9);
+-  const exp = [17920, 23751, 29234, 29234, 28751, 31738, 32221, 32704, 33840];
++  const exp = [15913.33, 21431.67, 26635, 26635, 26180, 28985.83, 29440.83, 29895.83, 30945.83];   // DII5 PCS 9/9/2026
+   p.forEach((r, i) => assert.ok(Math.abs(r.pay - exp[i]) < 1, r.code + ' ' + r.pay));
+   assert.ok(Math.abs(p[8].ins - 91 * 12.38 * 7) < 0.01);   // sheet's 91 insured vans × $12.38/day × 7
+ });

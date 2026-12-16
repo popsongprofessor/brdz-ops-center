@@ -1,0 +1,16 @@
+# Cortex recon (read-only), 2026-12-11 ~12:05 AM ET
+Station serviceAreaIds: DII5 Elkhart (US/Eastern) ee398185-5f7b-4242-b63b-7defc3651b01 ; DII4 Crown Point (US/Central) 010acaed-66b1-44e8-983f-2165ee4604e3 (source /operations/execution/api/operationalRegions). companyId 46b0bb24-be3c-42d9-8fac-125a799bfdd8.
+
+1 Scorecard: Performance > Performance Summary
+ https://logistics.amazon.com/performance?pageId=dsp_dashboard_overview&station=DII5&companyId=<cid>&tabId=overview-dsp-weekly-tab&timeFrame=Weekly&to=2026-W49
+ Weeks back to 2025-W50 (6 months OK). Table "DA Weekly Overview": Delivery Associate (name + transporter ID), Overall Score, FICO, Speeding, Seatbelt-Off, Distractions, Sign/Signal, Following Distance (per trip), CDF DPMO, CED, Delivery Completion DPMO, DSB, POD, PSB.
+ Per DA: pageId=da_dashboard_overview&tabId=overview-da-weekly-tab&station=..&da=amzn1.flex.provider.v1.<uuid>&to=2026-Wnn (tabs Overview, Performance, Safety, Quality, Trend, Associate details, DSP DA Coaching). Trend: pageId=da_trend&tabId=da-trend-tab (6-week Overall/Safety/Quality).
+ JSON: GET /performance/api/v1/getData?dataSetId=..&dsp=BRDZ&station=..&from=&to=&timeFrame=Weekly ; dataSetIds da_dsp_station_weekly_performance, da_station_weekly_safety_oss(_v2), da_station_weekly_quality, da_station_weekly_cdf, da_station_weekly_supplemental_quality, da_weekly_routes.
+ NEVER press "Send to N DAs".
+2 Pace: Operations > Delivery > DAs/DPs tab /operations/execution/itineraries?provider=ALL_DRIVERS&selectedDay=YYYY-MM-DD&serviceAreaId=..  (cards show "Avg: N stops/hour"; filter by name/ID; Download CSV). JSON GET /operations/execution/api/summaries?historicalDay=false&localDate=..&serviceAreaId=..
+ Routes tab /operations/execution/dv/routes?.. JSON GET /operations/execution/api/route-summaries?..&statsFromSummaries=true -> rmsRouteSummaries[].transporters[] {stopCompletionRate, transporterId, itineraryId, rescueActions, associatedRoutes, timeRemainingSecs}.
+ No per-driver weekly or station average stops/hour: compute from daily per-driver data (driver avg vs station avg of all drivers same days).
+3 Route detail /operations/execution/dv/routes/<routeId>?provider=ALL_DRIVERS&selectedDay=..&serviceAreaId=.. ; JSON GET /operations/execution/api/route-details/<routeId>?historicalDay=false&routeId=..&serviceAreaId=.. Per-stop actual vs (Planned HH:MM), planned-vs-actual chart, transporter progress. Rescue = multi-transporter route / rescuer's associatedRoutes / Rescue Actions. Behind at last stop = actual - planned time of final stop.
+ HISTORY ONLY ~90 DAYS (2026-09-12 has data, 09-11 none). Direct API URLs in address bar = 403; fetch from within the page (credentials include) or capture page requests.
+4 Associates: https://logistics.amazon.com/workforce?pageId=da_console_associates&station=ALL&companyId=<cid>&tabId=da-console-associates-tab ; JSON GET /workforce/api/v1/fetchDSPAssociates?companyId=..&operationalStatuses=ACTIVE,INACTIVE&station=ALL -> {tableData}. Columns Name+transporter ID, Position, ID expiration, Contact info (phone, email), Status. Offboarded tab exists (not opened).
+Screenshots in /cursor/stores/user/grok-bot/agents/2e1c4761-.../assets/ (contain driver PII).

@@ -1,0 +1,108 @@
+--- /workspace/brdz-van-tool/pre-lookback-backup-2026-12-14/offer-next/box/pull-cdp.NEXT.js	2026-12-14 14:39:06.390257740 -0500
++++ /workspace/brdz-offer-cortex/next/box/pull-cdp.NEXT.js	2026-12-14 14:44:45.470316929 -0500
+@@ -31,6 +31,7 @@
+ const WEEKS = Math.min(30, Math.max(1, +opt('weeks', 20) || 20)), DUMP = !!opt('dump'), OUT = opt('out', path.join(__dirname, '..', 'out')), USE_DOM = !opt('no-dom');
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+ const FLEET_ON = !opt('no-fleet');
++const PAST_ON = !opt('no-past');
+ const log = (...a) => console.error('[pull]', ...a);
+ 
+ async function ports() {
+@@ -223,7 +224,80 @@
+   STATIONS.forEach((st) => fleetChecks(st, res.rows, res.dash[st]).forEach((n) => res.notes.push(n)));
+   return res;
+ }
+-module.exports = { merge, isPublished, publishedCount, parseDashText, fleetRows, fleetChecks };
++
++/* ROUND 5 (12/14): the two weeks that just ended, for Van Planning's "Last 2 weeks" table. Read-only GETs, nothing clicked:
++ *   Cortex  /scheduling/home/api/v2/weekly-summary?serviceAreaId&date  -> per day: Route Target (Okami), Scheduled routes, Completed routes (same API the future weeks use)
++ *   Fleet   /fleet-management/api/afs-summary?year&weekNo&serviceAreaId -> that week's EFR (totalAFS = planned + allowance + supplemental), type PLANNED|ADJUSTED, max executed routes
++ * Cortex does not keep a Flex-up row for a finished week, so flexUp is left empty (the page says "not captured"). Writes out/past-weeks.json or out/past-error.json; never changes the exit code. --no-past skips it. */
++const PAST_FN = `(async (sa, sundays) => {
++  const out = [];
++  for (const sun of sundays) {
++    let r; try { r = await fetch('/scheduling/home/api/v2/weekly-summary?serviceAreaId=' + sa + '&date=' + sun, { credentials: 'include' }); } catch (e) { out.push({ date: sun, error: 'fetch failed' }); continue; }
++    if (r.status === 401 || r.status === 403) return { signedOut: r.status };
++    if (!r.ok) { out.push({ date: sun, error: 'status ' + r.status }); continue; }
++    const d = (await r.json()).data || {}, ds = d.dailySummaries || {}, days = Object.keys(ds).sort();
++    const sum = (day, f, primary) => (ds[day] || []).reduce((a, e) => a + ((!primary || e.isPrimaryWorkBlock) ? (e[f] || 0) : 0), 0);
++    out.push({ date: d.fromDate || sun, week: d.week, days: days, okami: days.map((x) => sum(x, 'routeTarget')), scheduled: days.map((x) => sum(x, 'scheduledRoutes', true)), completed: days.map((x) => sum(x, 'completedRoutes')) });
++  }
++  return { weeks: out };
++})`;
++const AFS_FN = `(async (items) => {
++  const out = [];
++  for (const it of items) {
++    try { const r = await fetch('/fleet-management/api/afs-summary?year=' + it.year + '&weekNo=' + it.weekNo + '&serviceAreaId=' + it.sa, { credentials: 'include' });
++      if (r.status === 401 || r.status === 403) return { signedOut: r.status };
++      if (!r.ok) { out.push({ key: it.key, error: 'status ' + r.status }); continue; }
++      const c = (await r.json()).CARGO_VAN || {}, p = c.plannedAFSSummary || {}, a = c.allowanceAFSSummary || {}, u = c.supplementalAFSSummary || {};
++      out.push({ key: it.key, efr: c.totalAFS, efrBase: p.plannedAFS, allowance: a.allowanceAFS, supplemental: u.supplementalAFS, efrType: c.type, maxExecuted: u.maxWeeklyExecutedRoutes });
++    } catch (e) { out.push({ key: it.key, error: 'fetch failed' }); }
++  }
++  return { rows: out };
++})`;
++/* Sundays of the n weeks that ended before `now` (oldest first) and their Amazon week number/year (W1 holds the year's first Thursday). Pure, exported. */
++function pastSundays(now, n) {
++  const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - d.getDay());
++  const out = [], pad = (x) => String(x).padStart(2, '0');
++  for (let k = n; k >= 1; k--) {
++    const s = new Date(d.getTime()); s.setDate(s.getDate() - 7 * k);
++    const thu = new Date(s.getTime()); thu.setDate(thu.getDate() + 4);
++    const jan1 = new Date(thu.getFullYear(), 0, 1, 12), ft = new Date(jan1.getTime()); ft.setDate(1 + ((4 - jan1.getDay() + 7) % 7));
++    const w1 = new Date(ft.getTime()); w1.setDate(w1.getDate() - w1.getDay());
++    out.push({ date: s.getFullYear() + '-' + pad(s.getMonth() + 1) + '-' + pad(s.getDate()), year: thu.getFullYear(), weekNo: Math.round((s - w1) / (7 * 864e5)) + 1 });
++  }
++  return out;
++}
++async function pullPast(br, port) {
++  const res = { capturedAt: new Date().toISOString(), weeks: [], notes: [] }, sun = pastSundays(new Date(), 2);
++  const open = async (url, wait) => { const { targetId } = await br.send('Target.createTarget', { url }); const t = (await targets(port)).find((x) => x.id === targetId); const pg = await connect(t.webSocketDebuggerUrl); await pg.send('Runtime.enable'); await sleep(wait); return { pg, targetId }; };
++  const ev = async (pg, expr) => { const r = await pg.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, timeout: 90000 }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 200)); return r.result.value; };
++  const close = async (h) => { try { h.pg.close(); } catch (e) {} try { await br.send('Target.closeTarget', { targetId: h.targetId }); } catch (e) {} };
++  const cortex = {};
++  for (const st of STATIONS) {
++    const h = await open('https://logistics.amazon.com/scheduling/planning?serviceAreaId=' + IDS[st], 6000);
++    try {
++      const href = await ev(h.pg, 'location.href'); if (!/^https:\/\/logistics\.amazon\.com\/scheduling\/planning/.test(href)) { res.signedOut = href.split('?')[0]; return res; }
++      const r = await ev(h.pg, `(${PAST_FN})(${JSON.stringify(IDS[st])}, ${JSON.stringify(sun.map((x) => x.date))})`);
++      if (r.signedOut) { res.signedOut = 'Cortex ' + r.signedOut; return res; }
++      cortex[st] = r.weeks;
++    } finally { await close(h); }
++  }
++  const h = await open('https://logistics.amazon.com/fleet-management/?station=' + STATIONS[0] + '#dashboard', 15000), items = [];
++  try {
++    const href = await ev(h.pg, 'location.href'); if (!/^https:\/\/logistics\.amazon\.com\/fleet-management/.test(href)) { res.signedOut = href.split('?')[0]; return res; }
++    STATIONS.forEach((st) => sun.forEach((w) => items.push({ key: st + '|' + w.date, sa: IDS[st], year: w.year, weekNo: w.weekNo })));
++    const r = await ev(h.pg, `(${AFS_FN})(${JSON.stringify(items)})`);
++    if (r.signedOut) { res.signedOut = 'Fleet ' + r.signedOut; return res; }
++    const efr = {}; r.rows.forEach((x) => { efr[x.key] = x; });
++    STATIONS.forEach((st) => sun.forEach((w) => {
++      const c = ((cortex[st] || []).find((x) => x.date === w.date)) || {}, e = efr[st + '|' + w.date] || {};
++      if (c.error || !c.okami) { res.notes.push(st + ' ' + w.date + ': Cortex weekly summary not read' + (c.error ? ' (' + c.error + ')' : '')); return; }
++      if (e.error || e.efr == null) res.notes.push(st + ' ' + w.date + ': EFR not read' + (e.error ? ' (' + e.error + ')' : ''));
++      res.weeks.push({ station: st, weekOf: w.date, okami: c.okami, flexUp: [], scheduled: c.scheduled, completed: c.completed, efr: e.efr == null ? null : e.efr, efrBase: e.efrBase == null ? null : e.efrBase, allowance: e.allowance == null ? null : e.allowance, supplemental: e.supplemental == null ? null : e.supplemental, efrType: e.efrType || '', maxExecuted: e.maxExecuted == null ? null : e.maxExecuted });
++    }));
++  } finally { await close(h); }
++  return res;
++}
++module.exports = { merge, isPublished, publishedCount, parseDashText, fleetRows, fleetChecks, pastSundays, pullPast };
+ 
+ async function main() {
+   const found = await ports();
+@@ -258,6 +332,15 @@
+       else { fs.writeFileSync(ff, JSON.stringify(f)); console.log('fleet: ' + STATIONS.map((st) => st + ' ' + f.rows.filter((r) => r.stationCode === st).length + ' vans').join(', ') + (f.notes.length ? ' · ' + f.notes.length + ' note(s)' : '')); f.notes.forEach((n) => console.log('  fleet note: ' + n)); }
+     } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(fe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('FLEET failed (routes unaffected):', msg); }
+   }
++  if (PAST_ON) {   // ROUND 5: never affects the route pull's exit code
++    const pf = path.join(OUT, 'past-weeks.json'), pe = path.join(OUT, 'past-error.json');
++    try { fs.rmSync(pf, { force: true }); fs.rmSync(pe, { force: true }); } catch (e) {}
++    try {
++      const f = await pullPast(br, pick.port);
++      if (f.signedOut) { fs.writeFileSync(pe, JSON.stringify({ capturedAt: f.capturedAt, error: 'asked for a sign-in (' + f.signedOut + ')' })); log('PAST: signed out at', f.signedOut); }
++      else { fs.writeFileSync(pf, JSON.stringify(f)); console.log('past weeks: ' + f.weeks.map((w) => w.station + ' ' + w.weekOf.slice(5) + ' EFR ' + w.efr).join(', ') + (f.notes.length ? ' · ' + f.notes.length + ' note(s)' : '')); f.notes.forEach((n) => console.log('  past note: ' + n)); }
++    } catch (e) { const msg = String(e.message || e).slice(0, 200); try { fs.writeFileSync(pe, JSON.stringify({ capturedAt: new Date().toISOString(), error: msg })); } catch (x) {} log('PAST failed (routes unaffected):', msg); }
++  }
+   try { br.close(); } catch (e) {}
+   process.exit(bad ? 5 : 0);
+ }

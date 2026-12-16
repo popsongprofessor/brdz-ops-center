@@ -1,0 +1,1171 @@
+--- /dev/null
++++ b/CONTRACT-VEHICLE.md
+@@ -0,0 +1,52 @@
++# Contract: Worker -> Google Apps Script ("BRDZ Ops Center Data" -> VehicleFlags tab)
++
++Second command in the same Discord app and Worker as "Flag for HR" (see CONTRACT.md). Different destination: the
++**Ops Center** Apps Script web app and the **VehicleFlags** tab of **BRDZ Ops Center Data**.
++
++## Request
++`POST <FLEET_WEBAPP_URL>` (ends in `/exec`), `Content-Type: text/plain;charset=utf-8`, redirects followed.
++
++```json
++{
++  "key": "<Worker secret FLEET_SHARED_KEY == Apps Script property VEHICLE_FLAGS_KEY>",
++  "action": "appendVehicleFlag",
++  "tab": "VehicleFlags",
++  "flag": {
++    "flagId": "VFLAG-261210-B7Q2",              // VFLAG-YYMMDD-XXXX (America/Detroit date, 4 random chars)
++    "flaggedAt": "12/10/2026 05:58",            // America/Detroit, MM/DD/YYYY HH:mm
++    "flaggedAtIso": "2026-12-10T10:58:11.000Z",
++    "flagger": "Alex Smith (@alex123, id 1111)", "flaggerId": "1111", "flaggerUsername": "alex123",
++    "messageAuthor": "Pat Jones (@pat, id 2222)", "messageAuthorId": "2222", "messageAuthorUsername": "pat",
++    "messageText": "full text...\n[attachments] https://cdn.discordapp.com/...",
++    "attachments": ["https://cdn.discordapp.com/..."],
++    "messageSentAt": "2026-12-10T10:50:00.000000+00:00",
++    "messageLink": "https://discord.com/channels/<guild or @me>/<channel>/<message>",
++    "context": "Server channel #dispatch | Group DM | DM | DM with the app | DM or group DM",
++    "guildId": null, "channelId": "555", "messageId": "999",
++    "vehicle": "Van 204",                       // free text: van number, plate or VIN (trimmed, max 60)
++    "issueType": "Mechanical | Brakes | Tires or wheels | Warning light | Body damage or accident | Lights or mirrors | Fluids or leak | Interior or cleanliness | Missing equipment | Other",
++    "groundable": "Yes | No | Not sure",        // "Is this groundable for this reason?"
++    "station": "DII4 | DII5",
++    "note": "optional text",
++    "status": "New", "handledBy": "", "resolutionNotes": ""
++  }
++}
++```
++
++## Response (JSON)
++- `{ "ok": true, "flagId": "VFLAG-...", "row": 7 }`
++- Repeat of a saved flagId (the Worker retries once): `{ "ok": true, "flagId": "...", "duplicate": true, "row": 7 }`
++- `{ "ok": false, "error": "forbidden" | "missing flagId" | "missing vehicle" | "bad station" | ... }`
++
++The Worker shows the flagger `⚠️ That did NOT reach Fleet: Fleet sheet: <error>` on any `ok:false`, a non-JSON answer, or a thrown error.
++
++## Sheet tab `VehicleFlags` (header row 1; the script reads/writes BY HEADER NAME, so column order can change)
++Flag ID | Flagged At | Station | Vehicle | Issue Type | Groundable | Status | Handled By | Resolution Notes | Reviewed At |
++Flagger | Message Author | Message Text | Message Link | Context | Note | Photos | Photo Files
++
++Status values `New`, `In Review`, `Resolved`, `Dismissed` (dropdown). New flags always arrive as `New`.
++`Photos` = the Discord attachment URLs, one per line. `Photo Files` = JSON of Drive copies (only if VEHICLE_FLAGS_PHOTO_FOLDER_ID is set).
++
++## Dashboard actions (page -> same web app, key = VEHICLE_FLAGS_DASH_KEY; not used by the Worker)
++`vehicleFlagsList {station?}`, `vehicleFlagsCount`, `vehicleFlagUpdate {id, status?, handledBy?, resolutionNotes?}`,
++`vehicleFlagPhoto {fileId, size}`. See the header of `apps-script/VehicleFlags.gs`.
+--- /dev/null
++++ b/apps-script/VehicleFlags.gs
+@@ -0,0 +1,256 @@
++/* =====================================================================
++ * BRDZ Operations Center · Fleet → Vehicle Flags   (server side)   v1.0.0
++ *
++ * WHERE IT GOES: a NEW file ("VehicleFlags.gs") in the existing BRDZ Operations Center Apps Script project, the web app
++ * that already backs the Offer Forecast, Driver tool and Van Planning (owner clifford.stumme@gmail.com, writes "BRDZ Ops Center Data").
++ * Every name here is prefixed vf / VF / vehicleFlag so nothing collides with the existing code, the Van tool (vt*) or HR (hr*).
++ *
++ * TWO CALLERS, TWO KEYS (both Script Properties, both long random strings):
++ *   VEHICLE_FLAGS_KEY       the Cloudflare Worker "brdz-discord-flags" (Worker secret FLEET_SHARED_KEY). Can ONLY append a flag.
++ *   VEHICLE_FLAGS_DASH_KEY  the Operations Center page (Fleet → Vehicle Flags). Reads/reviews flags. There is NO separate PIN:
++ *                           the page sits behind the Squarespace page password like every other Fleet/Ops Center tool, and the
++ *                           page carries a key in its source. You may set this to the SAME value the Ops Center blocks already
++ *                           use (VP_KEY / SHARED_KEY) so there is one page key; it just has to equal VF_KEY in the Code Block.
++ * Optional:
++ *   VEHICLE_FLAGS_SHEET_ID          override the data sheet (default: BRDZ Ops Center Data, VF_DATA_ID below)
++ *   VEHICLE_FLAGS_PHOTO_FOLDER_ID   a PRIVATE Drive folder. When set, photos are copied there at flag time (Discord links expire
++ *                                   within about a day) and the page shows them through this script. Needs the Drive scope.
++ *
++ * HOOK LINES (add to the existing handlers, BEFORE their own key check, because the Worker and the page use their own keys;
++ * the helpers return null for anything that is not theirs, so the existing code runs as before):
++ *   doGet(e):   var vfg = vfHandleGet_(e);   if (vfg) return vfg;
++ *   doPost:     (after the body is parsed as JSON, before any key check)
++ *               var vfp = vfHandlePost_(body);  if (vfp) return vfp;
++ * If you would rather not touch the existing handlers, deploy this as its own small project instead: add
++ * VehicleFlagsStandalone.gs (it supplies doGet/doPost) and set FLEET_WEBAPP_URL / VF_URL to that project's /exec URL.
++ *
++ * Actions (POST, text/plain JSON body, same style as the HR script):
++ *   appendVehicleFlag   {key, flag:{flagId, flaggedAt, station, vehicle, issueType, groundable, flagger, messageAuthor,
++ *                        messageText, messageLink, context, note, attachments[], status}}   Worker -> sheet. Idempotent on flagId.
++ *   vehicleFlagsList    {key, station?}        -> {ok, flags[], statuses, issueTypes, now}
++ *   vehicleFlagsCount   {key}                  -> {ok, counts:{DII4:{new,open,groundable}, DII5:{...}}}   (tile badge)
++ *   vehicleFlagUpdate   {key, id, status?, handledBy?, resolutionNotes?}      (only the fields sent are changed)
++ *   vehicleFlagPhoto    {key, fileId, size:'thumb'|'full'} -> {ok, name, mime, dataUrl}
++ * Only the VehicleFlags tab is written (and Drive photos, if the folder is set). Nothing else in the project is touched.
++ * ===================================================================== */
++
++var VF_VERSION = '1.0.0';
++var VF_DATA_ID = '1LDgsV5gQsmmbv2Bu-C6PuNvcWYw-pTE5p0owu2fl2AY';   // BRDZ Ops Center Data (same book as the Van tool's VT_DATA_ID)
++var VF_TAB = 'VehicleFlags';
++var VF_TZ = 'America/Detroit';
++var VF_STATUSES = ['New', 'In Review', 'Resolved', 'Dismissed'];
++var VF_STATIONS = ['DII4', 'DII5'];
++var VF_GROUNDABLE = ['Yes', 'No', 'Not sure'];
++var VF_ISSUE_TYPES = ['Mechanical', 'Brakes', 'Tires or wheels', 'Warning light', 'Body damage or accident', 'Lights or mirrors',
++  'Fluids or leak', 'Interior or cleanliness', 'Missing equipment', 'Other'];
++var VF_HEADERS = ['Flag ID', 'Flagged At', 'Station', 'Vehicle', 'Issue Type', 'Groundable', 'Status', 'Handled By', 'Resolution Notes',
++  'Reviewed At', 'Flagger', 'Message Author', 'Message Text', 'Message Link', 'Context', 'Note', 'Photos', 'Photo Files'];
++var VF_LONG = { 'Message Text': 45000, 'Note': 45000, 'Photos': 20000, 'Photo Files': 20000, 'Resolution Notes': 4000 };
++var VF_LIST_OTHER_MAX = 300;       // closed flags (Resolved/Dismissed) returned per list, newest first; New/In Review are always all returned
++var VF_PHOTO_MAX_COUNT = 6, VF_PHOTO_MAX_BYTES = 8 * 1024 * 1024;
++
++var VF_ACTIONS = {
++  // action: [auth ('worker' | 'dash'), handler, needsLock]
++  appendVehicleFlag: ['worker', vfAppend_, true],
++  vehicleFlagsList: ['dash', vfList_, false],
++  vehicleFlagsCount: ['dash', vfCount_, false],
++  vehicleFlagUpdate: ['dash', vfUpdate_, true],
++  vehicleFlagPhoto: ['dash', vfPhoto_, false]
++};
++
++/* ---------- entry helpers (call from the existing doGet / doPost, or use VehicleFlagsStandalone.gs) ---------- */
++function vfHandleGet_(e) {
++  if (e && e.parameter && e.parameter.action === 'vehicleFlagsHealth') return vfOut_({ ok: true, app: 'BRDZ Vehicle Flags', version: VF_VERSION });
++  return null;
++}
++function vfHandlePost_(body) {
++  var spec = body && VF_ACTIONS.hasOwnProperty(body.action) ? VF_ACTIONS[body.action] : null;
++  if (!spec) return null;                                        // not ours: let the existing code handle it
++  try {
++    var prop = spec[0] === 'worker' ? 'VEHICLE_FLAGS_KEY' : 'VEHICLE_FLAGS_DASH_KEY';
++    if (!vfKeyEq_(vfProp_(prop), body.key)) return vfOut_({ ok: false, error: 'forbidden' });
++    if (!spec[2]) return vfOut_(spec[1](body));
++    var lock = LockService.getScriptLock(); lock.waitLock(20000);
++    try { return vfOut_(spec[1](body)); } finally { lock.releaseLock(); }
++  } catch (err) { return vfOut_({ ok: false, error: String((err && err.message) || err) }); }
++}
++
++/* ---------- small helpers ---------- */
++function vfOut_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
++function vfProp_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
++function vfKeyEq_(s, k) {    // constant-time compare; a missing property refuses everything
++  if (!s || !k || typeof k !== 'string' || k.length !== s.length) return false;
++  var d = 0; for (var i = 0; i < s.length; i++) d |= s.charCodeAt(i) ^ k.charCodeAt(i);
++  return d === 0;
++}
++function vfNow_() { return Utilities.formatDate(new Date(), VF_TZ, "yyyy-MM-dd'T'HH:mm:ss"); }
++/** Text only; neutralise formula-looking input (same rule as the HR script). */
++function vfSafe_(v, max) {
++  var s = v === null || v === undefined ? '' : String(v);
++  s = s.replace(/\r\n?/g, '\n').slice(0, max || 2000);
++  if (/^[=+@]/.test(s) || /^-[^\d\s]/.test(s)) s = "'" + s;
++  return s;
++}
++function vfCell_(v, tz) {    // a date-looking cell comes back as a Date at the SHEET's wall clock: format it in the sheet's own zone
++  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, tz || VF_TZ, "yyyy-MM-dd'T'HH:mm:ss");
++  return v === null || v === undefined ? '' : String(v);
++}
++
++/* ---------- storage: the VehicleFlags tab (created on first use) ---------- */
++function vfBook_() { return SpreadsheetApp.openById(vfProp_('VEHICLE_FLAGS_SHEET_ID') || VF_DATA_ID); }
++function vfTab_() {
++  var ss = vfBook_(), sh = ss.getSheetByName(VF_TAB);
++  if (sh) return sh;
++  sh = ss.insertSheet(VF_TAB);
++  sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), VF_HEADERS.length)).setNumberFormat('@');   // plain text, so "12/10/2026 05:58" stays text
++  sh.getRange(1, 1, 1, VF_HEADERS.length).setValues([VF_HEADERS]).setFontWeight('bold').setBackground('#f1f3f4');
++  sh.setFrozenRows(1);
++  sh.getRange(2, VF_HEADERS.indexOf('Status') + 1, Math.max(sh.getMaxRows() - 1, 1), 1).setDataValidation(
++    SpreadsheetApp.newDataValidation().requireValueInList(VF_STATUSES, true).setAllowInvalid(false).build());
++  sh.setColumnWidth(VF_HEADERS.indexOf('Message Text') + 1, 380);
++  sh.setColumnWidth(VF_HEADERS.indexOf('Resolution Notes') + 1, 260);
++  return sh;
++}
++/** Reads the tab by header name (so a re-ordered or extended tab keeps working). Missing known headers are appended. */
++function vfRead_() {
++  var sh = vfTab_(), lastRow = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 1);
++  var head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
++  var missing = VF_HEADERS.filter(function (h) { return head.indexOf(h) < 0; });
++  if (missing.length) { sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]); head = head.concat(missing); }
++  var vals = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, head.length).getValues() : [];
++  var tz = VF_TZ; try { tz = sh.getParent().getSpreadsheetTimeZone() || VF_TZ; } catch (e) {}
++  return { sheet: sh, head: head, rows: vals.map(function (r, i) { var o = { _row: i + 2 }; head.forEach(function (h, j) { if (h) o[h] = vfCell_(r[j], tz); }); return o; }) };
++}
++function vfWriteRow_(t, obj, rowNum) {
++  var vals = t.head.map(function (h) { return h in obj ? vfSafe_(obj[h], VF_LONG[h] || 2000) : ''; });
++  if (!rowNum) rowNum = t.sheet.getLastRow() + 1;
++  var rg = t.sheet.getRange(rowNum, 1, 1, t.head.length);
++  rg.setNumberFormat('@');          // plain text first, so Sheets does not turn date-looking strings into date cells (the HR 1.2.1 lesson)
++  rg.setValues([vals]);
++  return rowNum;
++}
++
++/* ---------- Worker -> sheet ---------- */
++function vfAppend_(body) {
++  var f = body.flag || {};
++  var id = String(f.flagId || '').trim();
++  if (!id) return { ok: false, error: 'missing flagId' };
++  var t = vfRead_();
++  for (var i = 0; i < t.rows.length; i++) if (t.rows[i]['Flag ID'] === id) return { ok: true, flagId: id, duplicate: true, row: t.rows[i]._row };   // Worker retry: acknowledged, not added twice
++  var vehicle = String(f.vehicle || '').replace(/\s+/g, ' ').trim().slice(0, 60);
++  if (!vehicle) return { ok: false, error: 'missing vehicle' };
++  var station = String(f.station || '').toUpperCase();
++  if (VF_STATIONS.indexOf(station) < 0) return { ok: false, error: 'bad station' };
++  var atts = (f.attachments || []).map(String).filter(Boolean);
++  var row = {
++    'Flag ID': id, 'Flagged At': f.flaggedAt || f.flaggedAtIso || '', Station: station, Vehicle: vehicle,
++    'Issue Type': VF_ISSUE_TYPES.indexOf(f.issueType) < 0 ? 'Other' : f.issueType,
++    Groundable: VF_GROUNDABLE.indexOf(f.groundable) < 0 ? 'Not sure' : f.groundable,
++    Status: VF_STATUSES.indexOf(f.status) < 0 ? 'New' : f.status,
++    'Handled By': f.handledBy || '', 'Resolution Notes': f.resolutionNotes || '', 'Reviewed At': '',
++    Flagger: f.flagger || '', 'Message Author': f.messageAuthor || '', 'Message Text': f.messageText || '',
++    'Message Link': f.messageLink || '', Context: f.context || '', Note: f.note || '', Photos: atts.join('\n'), 'Photo Files': ''
++  };
++  var n = vfWriteRow_(t, row);
++  // Best effort, AFTER the row is safe: copy photos to Drive while the Discord links are still fresh. Never fails the flag.
++  try {
++    var saved = vfSavePhotos_(id, atts);
++    if (saved.length) { row['Photo Files'] = JSON.stringify(saved); vfWriteRow_(t, row, n); }
++  } catch (e) {}
++  return { ok: true, flagId: id, row: n };
++}
++function vfDiscordHost_(url) { return /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(String(url || '')); }
++function vfSavePhotos_(flagId, urls) {
++  var folderId = vfProp_('VEHICLE_FLAGS_PHOTO_FOLDER_ID');
++  if (!folderId) return [];
++  var folder = DriveApp.getFolderById(folderId), out = [];
++  urls.filter(vfDiscordHost_).slice(0, VF_PHOTO_MAX_COUNT).forEach(function (u, i) {
++    try {
++      var res = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: true });
++      if (res.getResponseCode() !== 200) return;
++      var blob = res.getBlob(), type = String(blob.getContentType() || '');
++      if (!/^image\//.test(type) || blob.getBytes().length > VF_PHOTO_MAX_BYTES) return;
++      var ext = (type.split('/')[1] || 'jpg').replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'jpg';
++      var file = folder.createFile(blob.setName(flagId + '-' + (i + 1) + '.' + ext));
++      out.push({ id: file.getId(), name: file.getName(), src: u });
++    } catch (e) {}
++  });
++  return out;
++}
++
++/* ---------- dashboard: list / count / update / photo ---------- */
++function vfPublic_(r) {
++  var files = []; try { files = JSON.parse(r['Photo Files'] || '[]'); } catch (e) {}
++  var urls = String(r.Photos || '').split('\n').filter(Boolean);
++  var photos = urls.map(function (u) { var f = files.filter(function (x) { return x.src === u; })[0]; return { url: u, fileId: f ? f.id : '', name: f ? f.name : '' }; });
++  var text = String(r['Message Text'] || '');
++  return {
++    flagId: r['Flag ID'], flaggedAt: r['Flagged At'], station: r.Station, vehicle: r.Vehicle, issueType: r['Issue Type'], groundable: r.Groundable,
++    status: r.Status || 'New', handledBy: r['Handled By'], resolutionNotes: r['Resolution Notes'], reviewedAt: r['Reviewed At'],
++    flagger: r.Flagger, messageAuthor: r['Message Author'], messageText: text.length > 3000 ? text.slice(0, 3000) + '…' : text,
++    messageLink: r['Message Link'], context: r.Context, note: r.Note, photos: photos
++  };
++}
++function vfList_(body) {
++  var st = String(body.station || '').toUpperCase(); if (VF_STATIONS.indexOf(st) < 0) st = '';
++  var rows = vfRead_().rows.filter(function (r) { return r['Flag ID'] && (!st || r.Station === st); });
++  var open = [], closed = [];
++  rows.forEach(function (r) { ((r.Status === 'Resolved' || r.Status === 'Dismissed') ? closed : open).push(r); });
++  var newest = function (a, b) { return vfSortKey_(b['Flagged At']).localeCompare(vfSortKey_(a['Flagged At'])); };
++  open.sort(newest); closed.sort(newest);
++  return { ok: true, station: st, flags: open.concat(closed.slice(0, VF_LIST_OTHER_MAX)).map(vfPublic_), closedTotal: closed.length,
++    statuses: VF_STATUSES, issueTypes: VF_ISSUE_TYPES, now: vfNow_() };
++}
++function vfSortKey_(s) {     // "12/10/2026 05:58" (Worker) or "2026-12-10T05:58:00" (Date cell fallback) -> sortable text
++  s = String(s || ''); var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
++  if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) + 'T' + ('0' + (m[4] || '0')).slice(-2) + ':' + (m[5] || '00');
++  return s;
++}
++function vfCount_(body) {
++  var counts = { DII4: { 'new': 0, open: 0, groundable: 0 }, DII5: { 'new': 0, open: 0, groundable: 0 } };
++  vfRead_().rows.forEach(function (r) {
++    var c = counts[r.Station]; if (!c || !r['Flag ID']) return;
++    var s = r.Status || 'New';
++    if (s === 'New') c['new']++;
++    if (s === 'New' || s === 'In Review') { c.open++; if (r.Groundable === 'Yes') c.groundable++; }
++  });
++  return { ok: true, counts: counts };
++}
++function vfUpdate_(body) {
++  var id = String(body.id || '').trim();
++  if (!id) return { ok: false, error: 'Missing flag id.' };
++  if (body.status != null && VF_STATUSES.indexOf(body.status) < 0) return { ok: false, error: 'Unknown status' };
++  var t = vfRead_(), r = t.rows.filter(function (x) { return x['Flag ID'] === id; })[0];
++  if (!r) return { ok: false, error: 'Not found' };
++  var clean = function (v, n) { return String(v == null ? '' : v).replace(/[\r\n\t]/g, ' ').trim().slice(0, n); };
++  if (body.status != null) r.Status = body.status;
++  if (body.handledBy != null) r['Handled By'] = clean(body.handledBy, 80);
++  if (body.resolutionNotes != null) r['Resolution Notes'] = String(body.resolutionNotes).replace(/\r\n?/g, '\n').slice(0, 4000);
++  // Like Shift Swaps in HR: no PIN session, so every decision must carry a name.
++  if ((r.Status || 'New') !== 'New' && !String(r['Handled By'] || '').trim()) return { ok: false, error: 'Enter who is handling this (Handled by).' };
++  r['Reviewed At'] = vfNow_();
++  vfWriteRow_(t, r, r._row);
++  return { ok: true, flag: vfPublic_(r) };
++}
++function vfPhoto_(body) {
++  var fileId = String(body.fileId || ''), folderId = vfProp_('VEHICLE_FLAGS_PHOTO_FOLDER_ID');
++  if (!fileId || !folderId) return { ok: false, error: 'Photos are not stored in Drive.' };
++  // Only serve files that are in the photo folder AND recorded on a flag row: a key holder can't read arbitrary Drive files.
++  var known = vfRead_().rows.some(function (r) { return String(r['Photo Files'] || '').indexOf(fileId) >= 0; });
++  if (!known) return { ok: false, error: 'Not found' };
++  var file = DriveApp.getFileById(fileId), inFolder = false, ps = file.getParents();
++  while (ps.hasNext()) if (ps.next().getId() === folderId) inFolder = true;
++  if (!inFolder) return { ok: false, error: 'Not found' };
++  var blob = body.size === 'full' && file.getSize() <= 3 * 1024 * 1024 ? file.getBlob() : (file.getThumbnail() || file.getBlob());
++  if (blob.getBytes().length > 3 * 1024 * 1024) return { ok: false, error: 'Photo too large to show here.' };
++  var mime = String(blob.getContentType() || 'image/jpeg');
++  return { ok: true, name: file.getName(), mime: mime, dataUrl: 'data:' + mime + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
++}
++
++/* ---------- run once from the editor ---------- */
++/** Creates the VehicleFlags tab if needed and reports what is configured. Writes no flag rows. */
++function vehicleFlagsSetup() {
++  var t = vfRead_();
++  Logger.log('VehicleFlags tab ready: %s rows. VEHICLE_FLAGS_KEY set: %s. VEHICLE_FLAGS_DASH_KEY set: %s. Photo folder set: %s.',
++    t.rows.length, !!vfProp_('VEHICLE_FLAGS_KEY'), !!vfProp_('VEHICLE_FLAGS_DASH_KEY'), !!vfProp_('VEHICLE_FLAGS_PHOTO_FOLDER_ID'));
++}
+--- /dev/null
++++ b/apps-script/VehicleFlagsStandalone.gs
+@@ -0,0 +1,10 @@
++/* OPTION B ONLY. Use this file only if Vehicle Flags is deployed as its OWN Apps Script project (not hooked into the
++ * existing Ops Center project). It supplies the doGet/doPost that the hooks would otherwise add to. If you hooked
++ * VehicleFlags.gs into the existing Ops Center doGet/doPost, DO NOT add this file (two doPost functions would clash).
++ * The standalone project must be created while signed in as the account that owns the data sheet (or have edit access to it). */
++function doGet(e) { return vfHandleGet_(e) || vfOut_({ ok: true, app: 'BRDZ Vehicle Flags', version: VF_VERSION }); }
++function doPost(e) {
++  var body;
++  try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return vfOut_({ ok: false, error: 'bad json' }); }
++  return vfHandlePost_(body) || vfOut_({ ok: false, error: 'unknown action' });
++}
+--- /dev/null
++++ b/apps-script/appsscript.json.example
+@@ -0,0 +1,11 @@
++{
++  "_comment": "Only needed if the Ops Center project's appsscript.json lists oauthScopes explicitly (or for the standalone option). Drive scope is needed ONLY for VEHICLE_FLAGS_PHOTO_FOLDER_ID photo copies. Merge these into the existing list; do not replace it.",
++  "timeZone": "America/Detroit",
++  "runtimeVersion": "V8",
++  "oauthScopes": [
++    "https://www.googleapis.com/auth/spreadsheets",
++    "https://www.googleapis.com/auth/script.external_request",
++    "https://www.googleapis.com/auth/drive"
++  ],
++  "webapp": { "executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS" }
++}
+--- a/package.json
++++ b/package.json
+@@ -2,9 +2,9 @@
+   "type": "module",
+   "name": "brdz-discord-flags",
+   "private": true,
+-  "description": "Big Red Delivery: Discord 'Flag for HR' message command -> Google Sheet (DiscordFlags tab)",
++  "description": "Big Red Delivery: Discord 'Flag for HR' and 'Flag Vehicle Issue' message commands -> Google Sheets (DiscordFlags / VehicleFlags tabs)",
+   "scripts": {
+-    "test": "node --test test/flags.test.mjs",
++    "test": "node --test test/flags.test.mjs test/vehicle.test.mjs test/vehicle-appsscript.test.mjs",
+     "register": "node scripts/register-command.mjs",
+     "deploy": "wrangler deploy",
+     "dryrun": "wrangler deploy --dry-run --outdir .wrangler-dryrun"
+--- a/scripts/register-command.mjs
++++ b/scripts/register-command.mjs
+@@ -1,4 +1,5 @@
+-// One-time (re-run any time you change the command): registers the "Flag for HR" message command.
++// One-time (re-run any time you change a command): registers the message commands "Flag for HR" and "Flag Vehicle Issue".
++// This is a bulk PUT: it REPLACES the app's global command list, so both commands must stay in the array below.
+ // Usage:  DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... node scripts/register-command.mjs
+ // Optional: GUILD_INSTALL=1 also lets a server admin install it into a server (default: user install only).
+ 
+@@ -9,12 +10,21 @@
+   process.exit(1);
+ }
+ 
++const integration_types = process.env.GUILD_INSTALL === "1" ? [0, 1] : [1]; // 0 = server install, 1 = user install
++const contexts = [0, 1, 2]; // 0 = servers, 1 = DM with the app, 2 = other DMs and group DMs
++
+ const commands = [
+   {
+     name: "Flag for HR",
+     type: 3, // MESSAGE command: shows under right-click -> Apps (long-press on mobile)
+-    integration_types: process.env.GUILD_INSTALL === "1" ? [0, 1] : [1], // 0 = server install, 1 = user install
+-    contexts: [0, 1, 2], // 0 = servers, 1 = DM with the app, 2 = other DMs and group DMs
++    integration_types,
++    contexts,
++  },
++  {
++    name: "Flag Vehicle Issue", // Fleet: lands on the VehicleFlags tab -> Operations Center -> Fleet -> Vehicle Flags
++    type: 3,
++    integration_types,
++    contexts,
+   },
+ ];
+ 
+--- a/src/index.js
++++ b/src/index.js
+@@ -1,8 +1,10 @@
+-// BRDZ "Flag for HR" — Cloudflare Worker
++// BRDZ Discord flags — Cloudflare Worker
+ // Discord user-installed app. Right-click (or long-press) ANY message, including in DMs and group DMs:
+ //   Apps -> "Flag for HR" -> pick a reason, "Solvable by reporter?" + optional note -> Submit.
+ //   If solvable = Yes: ephemeral "Solved by reporter?" Yes/No buttons; No opens a second form asking why.
+-// The flag is appended to the "DiscordFlags" tab of "BRDZ HR Tools Data" via a Google Apps Script web app.
++//   The flag is appended to the "DiscordFlags" tab of "BRDZ HR Tools Data" via the HR Apps Script web app.
++//   Apps -> "Flag Vehicle Issue" -> vehicle, issue type, groundable?, station + optional note -> Submit.
++//   The flag is appended to the "VehicleFlags" tab of "BRDZ Ops Center Data" via the Vehicle Flags Apps Script web app.
+ // Only the flagger sees a confirmation (ephemeral). Nothing is posted anywhere the other person can see.
+ //
+ // Routes:
+@@ -10,10 +12,11 @@
+ //   GET  /               Health check
+ 
+ import { verifyDiscordRequest, json, editOriginal } from "./discord.js";
+-import { appendFlag } from "./sheets.js";
++import { appendFlag, appendVehicleFlag } from "./sheets.js";
+ import { formatLocal, makeFlagId, truncate } from "./util.js";
+ 
+ export const COMMAND_NAME = "Flag for HR";
++export const VEHICLE_COMMAND_NAME = "Flag Vehicle Issue";
+ 
+ // Order shown in the form (1.1.0, 12/10/2026).
+ export const REASONS = {
+@@ -35,6 +38,22 @@
+ 
+ export const YES_NO = { yes: "Yes", no: "No" };
+ 
++// Flag Vehicle Issue (Fleet). Keys are what the form sends; values are what the sheet and dashboard show.
++export const ISSUE_TYPES = {
++  mechanical: "Mechanical",
++  brakes: "Brakes",
++  tires: "Tires or wheels",
++  warning: "Warning light",
++  body: "Body damage or accident",
++  lights: "Lights or mirrors",
++  fluids: "Fluids or leak",
++  interior: "Interior or cleanliness",
++  equipment: "Missing equipment",
++  other: "Other",
++};
++export const GROUNDABLE = { yes: "Yes", no: "No", unsure: "Not sure" };
++export const STATIONS = { DII4: "DII4", DII5: "DII5" };
++
+ const EPHEMERAL = 64;
+ const SNAPSHOT_TTL = 3600; // seconds: from "Flag for HR" until the flag is sent
+ const PENDING_TTL = 900; // seconds: how long the "Solved by reporter?" buttons stay usable
+@@ -66,7 +85,7 @@
+ 
+   const invoker = (i.member && i.member.user) || i.user || {};
+   if (!isAllowed(invoker.id, env)) {
+-    return ephemeral("You're not set up to use Flag for HR. Ask Clifford to add you.");
++    return ephemeral(`You're not set up to use ${isVehicleInteraction(i) ? VEHICLE_COMMAND_NAME : "Flag for HR"}. Ask Clifford to add you.`);
+   }
+ 
+   // 1) Right-click -> Apps -> "Flag for HR": remember the message, open the form.
+@@ -125,9 +144,53 @@
+     return replaceOrEphemeral(i, SENDING_TEXT, []);
+   }
+ 
++  // 5) Right-click -> Apps -> "Flag Vehicle Issue": remember the message, open the Fleet form.
++  if (i.type === 2 && i.data && i.data.type === 3 && i.data.name === VEHICLE_COMMAND_NAME) {
++    const msg = i.data.resolved && i.data.resolved.messages && i.data.resolved.messages[i.data.target_id];
++    if (!msg) return ephemeral("Sorry, I couldn't read that message. Try again.");
++    const snapshot = buildSnapshot(i, msg, invoker);
++    const key = i.id;
++    await env.FLAGS.put(`vflag:${key}`, JSON.stringify(snapshot), { expirationTtl: SNAPSHOT_TTL });
++    return json({ type: 9, data: buildVehicleModal(key, snapshot) });
++  }
++
++  // 6) Fleet form submitted -> send to the VehicleFlags sheet, confirm privately.
++  //    Fleet has no Solvable/Solved follow-up: it is sent straight away, like an HR flag with solvable = No.
++  if (i.type === 5 && i.data && String(i.data.custom_id).startsWith("vflag:")) {
++    const key = i.data.custom_id.slice(6);
++    const fields = readModal(i.data.components);
++    ctx.waitUntil(
++      (async () => {
++        try {
++          const raw = KEY_RE.test(key) ? await env.FLAGS.get(`vflag:${key}`) : null;
++          if (!raw) throw new Error("That form expired. Right-click the message and choose Flag Vehicle Issue again.");
++          const snapshot = JSON.parse(raw);
++          const flag = buildVehicleFlag(snapshot, fields, env);
++          await sendVehicleWithRetry(env, flag);
++          await env.FLAGS.delete(`vflag:${key}`);
++          await editOriginal(i.application_id, i.token, {
++            content: `✅ Sent to Fleet for review (${flag.flagId}). Only you and Fleet can see this; the other person isn't notified.`,
++          });
++        } catch (err) {
++          console.error(err && err.stack ? err.stack : err);
++          await editOriginal(i.application_id, i.token, {
++            content: `⚠️ That did NOT reach Fleet: ${truncate(String((err && err.message) || err), 300)}\nPlease try again, or tell Fleet directly.`,
++          });
++        }
++      })()
++    );
++    return json({ type: 5, data: { flags: EPHEMERAL } });
++  }
++
+   return ephemeral("Sorry, I didn't understand that.");
+ }
+ 
++// True when the interaction is the Fleet command or its form (used only to word the allow-list refusal).
++function isVehicleInteraction(i) {
++  return (i.type === 2 && i.data && i.data.name === VEHICLE_COMMAND_NAME) ||
++    (i.type === 5 && i.data && String(i.data.custom_id).startsWith("vflag:"));
++}
++
+ 
+ const EXPIRED_TEXT = "That form expired or was already sent. Right-click the message and choose Flag for HR again if you still need to flag it.";
+ const SENDING_TEXT = "⏳ Sending to HR…";
+@@ -321,6 +384,56 @@
+   }
+ }
+ 
++// Same "send once, retry once" as the HR sendWithRetry above, for the Fleet sheet.
++// Safe because the VehicleFlags handler ignores a repeated flagId.
++async function sendVehicleWithRetry(env, flag) {
++  try {
++    return await appendVehicleFlag(env, flag);
++  } catch (err) {
++    console.error("First send failed, retrying once:", err && err.message);
++    return await appendVehicleFlag(env, flag);
++  }
++}
++
++// Fleet flag. Same automatic fields as buildFlag (flagger, author, message text, attachments, link, context, time),
++// plus the form fields. IDs look like VFLAG-261210-B7Q2. Throws a plain-English error for a bad form so the
++// flagger sees "did NOT reach Fleet: ..." instead of a bad row.
++export function buildVehicleFlag(s, f, env, now = new Date()) {
++  const tz = env.TIMEZONE || "America/Detroit";
++  const vehicle = String(f.vehicle || "").replace(/\s+/g, " ").trim().slice(0, 60);
++  if (!vehicle) throw new Error("Enter the van number, plate or VIN.");
++  const station = STATIONS[String(f.station || "").toUpperCase()];
++  if (!station) throw new Error("Pick a station (DII4 or DII5).");
++  const attachments = s.attachments || [];
++  return {
++    flagId: makeFlagId(now, tz, "VFLAG"),
++    flaggedAt: formatLocal(now, tz),
++    flaggedAtIso: now.toISOString(),
++    flagger: personLabel(s.flagger),
++    flaggerId: s.flagger.id,
++    flaggerUsername: s.flagger.username,
++    messageAuthor: personLabel(s.author),
++    messageAuthorId: s.author.id,
++    messageAuthorUsername: s.author.username,
++    messageText: s.content + (attachments.length ? `${s.content ? "\n" : ""}[attachments] ${attachments.join(" ")}` : ""),
++    attachments,
++    messageSentAt: s.messageSentAt,
++    messageLink: messageLink(s),
++    context: contextLabel(s),
++    guildId: s.guildId,
++    channelId: s.channelId,
++    messageId: s.messageId,
++    vehicle,
++    issueType: ISSUE_TYPES[f.issue] || ISSUE_TYPES.other,
++    groundable: GROUNDABLE[f.groundable] || GROUNDABLE.unsure,
++    station,
++    note: f.note || "",
++    status: "New",
++    handledBy: "",
++    resolutionNotes: "",
++  };
++}
++
+ // ---------------------------------------------------------------- modal
+ 
+ export function buildModal(key, snapshot) {
+@@ -367,6 +480,36 @@
+   };
+ }
+ 
++// The Fleet form: 5 fields (Vehicle, Issue type, Groundable?, Station, Note).
++export function buildVehicleModal(key, snapshot) {
++  const preview = truncate(snapshot.content || "(attachment or embed only)", 100).replace(/\s+/g, " ");
++  const select = (custom_id, placeholder, map) => ({
++    type: 3, custom_id, placeholder, required: true, min_values: 1, max_values: 1,
++    options: Object.entries(map).map(([value, label]) => ({ label, value })),
++  });
++  return {
++    custom_id: `vflag:${key}`,
++    title: "Flag vehicle issue for Fleet",
++    components: [
++      {
++        type: 18,
++        label: "Vehicle",
++        description: truncate(`Van number, plate or VIN. Message from ${snapshot.author.displayName}: ${preview}`, 100),
++        component: { type: 4, custom_id: "vehicle", style: 1, required: true, min_length: 1, max_length: 60, placeholder: "e.g. Van 204, plate, or VIN" },
++      },
++      { type: 18, label: "Issue type", component: select("issue", "Choose an issue type", ISSUE_TYPES) },
++      { type: 18, label: "Is this groundable for this reason?", component: select("groundable", "Yes, No or Not sure", GROUNDABLE) },
++      { type: 18, label: "Station", component: select("station", "DII4 or DII5", STATIONS) },
++      {
++        type: 18,
++        label: "Note (optional)",
++        description: "Anything Fleet should know. Only Fleet will see this.",
++        component: { type: 4, custom_id: "note", style: 2, required: false, max_length: 1000, placeholder: "What you saw / when it started" },
++      },
++    ],
++  };
++}
++
+ export function buildWhyModal(key) {
+   return {
+     custom_id: `why:${key}`,
+@@ -392,6 +535,10 @@
+       else if (c.custom_id === "solvable") out.solvable = (c.values && c.values[0]) || c.value || "";
+       else if (c.custom_id === "note") out.note = (c.value || "").trim();
+       else if (c.custom_id === "why") out.why = (c.value || "").trim();
++      else if (c.custom_id === "vehicle") out.vehicle = (c.value || "").trim();   // Fleet form
++      else if (c.custom_id === "issue") out.issue = (c.values && c.values[0]) || c.value || "";
++      else if (c.custom_id === "groundable") out.groundable = (c.values && c.values[0]) || c.value || "";
++      else if (c.custom_id === "station") out.station = (c.values && c.values[0]) || c.value || "";
+     }
+   }
+   return out;
+--- a/src/sheets.js
++++ b/src/sheets.js
+@@ -1,5 +1,7 @@
+-// Sends a flag to the Google Apps Script web app that lives in the "BRDZ HR Tools Data" sheet.
+-// See CONTRACT.md for the request/response shape.
++// Sends a flag to a Google Apps Script web app.
++//   Flag for HR        -> "BRDZ HR Tools Data" (HR web app)            env SHEET_WEBAPP_URL + SHEET_SHARED_KEY   (unchanged)
++//   Flag Vehicle Issue -> VehicleFlags tab                             env FLEET_WEBAPP_URL + FLEET_SHARED_KEY
++// See CONTRACT.md (HR) and CONTRACT-VEHICLE.md (Fleet) for the request/response shapes.
+ 
+ export async function appendFlag(env, flag) {
+   if (!env.SHEET_WEBAPP_URL) throw new Error("SHEET_WEBAPP_URL is not set.");
+@@ -21,3 +23,24 @@
+   if (!data.ok) throw new Error(`HR sheet: ${data.error || "unknown error"}`);
+   return data;
+ }
++
++// Fleet: same request style as appendFlag, own URL and key, errors worded "Fleet sheet: ...".
++export async function appendVehicleFlag(env, flag) {
++  if (!env.FLEET_WEBAPP_URL) throw new Error("FLEET_WEBAPP_URL is not set.");
++  if (!env.FLEET_SHARED_KEY) throw new Error("FLEET_SHARED_KEY is not set.");
++  const res = await fetch(env.FLEET_WEBAPP_URL, {
++    method: "POST",
++    headers: { "content-type": "text/plain;charset=utf-8" },
++    body: JSON.stringify({ key: env.FLEET_SHARED_KEY, action: "appendVehicleFlag", tab: "VehicleFlags", flag }),
++    redirect: "follow",
++  });
++  const text = await res.text();
++  let data;
++  try {
++    data = JSON.parse(text);
++  } catch {
++    throw new Error(`Fleet sheet script didn't answer properly (HTTP ${res.status}). Check the web app is deployed with access "Anyone".`);
++  }
++  if (!data.ok) throw new Error(`Fleet sheet: ${data.error || "unknown error"}`);
++  return data;
++}
+--- a/src/util.js
++++ b/src/util.js
+@@ -14,12 +14,13 @@
+   return str.length > n ? str.slice(0, n - 1) + "…" : str;
+ }
+ 
+-// FLAG-261208-K3F9 (date in the configured time zone + 4 random characters)
+-export function makeFlagId(d, timeZone) {
++// FLAG-261208-K3F9 (date in the configured time zone + 4 random characters).
++// prefix defaults to "FLAG" (Flag for HR); the Fleet command passes "VFLAG" -> VFLAG-261208-K3F9.
++export function makeFlagId(d, timeZone, prefix = "FLAG") {
+   const p = Object.fromEntries(
+     new Intl.DateTimeFormat("en-US", { timeZone, year: "2-digit", month: "2-digit", day: "2-digit" })
+       .formatToParts(d).map((x) => [x.type, x.value])
+   );
+   const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
+-  return `FLAG-${p.year}${p.month}${p.day}-${rnd}`;
++  return `${prefix}-${p.year}${p.month}${p.day}-${rnd}`;
+ }
+--- /dev/null
++++ b/test/vehicle-appsscript.test.mjs
+@@ -0,0 +1,184 @@
++// VehicleFlags.gs run in a Node VM against an in-memory spreadsheet (no Google calls).
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import vm from "node:vm";
++import fs from "node:fs";
++
++const GS = new URL("../apps-script/VehicleFlags.gs", import.meta.url);
++const STANDALONE = new URL("../apps-script/VehicleFlagsStandalone.gs", import.meta.url);
++
++function makeEnv(props, { withStandalone = false, fetchImpl } = {}) {
++  const grid = [];                       // grid[r][c], 0-based
++  let sheetExists = false;
++  const formats = new Set();
++  const sheet = {
++    getLastRow: () => grid.length,
++    getLastColumn: () => grid.reduce((m, r) => Math.max(m, r.length), 0),
++    getMaxRows: () => 1000, getMaxColumns: () => 26,
++    getRange(r, c, nr = 1, nc = 1) {
++      return {
++        getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (grid[r - 1 + i] || [])[c - 1 + j] ?? "")),
++        setValues(v) { v.forEach((row, i) => row.forEach((x, j) => { (grid[r - 1 + i] = grid[r - 1 + i] || [])[c - 1 + j] = x; })); return this; },
++        setNumberFormat(f) { formats.add(`${r}:${f}`); return this; }, setFontWeight() { return this; }, setBackground() { return this; }, setDataValidation() { return this; },
++      };
++    },
++    setFrozenRows() {}, setColumnWidth() {},
++    getParent: () => ({ getSpreadsheetTimeZone: () => "Etc/GMT" }),
++  };
++  const drive = { files: {}, folderId: "FOLDER" };
++  const sandbox = {
++    JSON, String, Number, Object, Array, Date, Math, Logger: { log() {} },
++    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null }) },
++    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
++    SpreadsheetApp: {
++      openById: () => ({ getSheetByName: () => (sheetExists ? sheet : null), insertSheet: () => ((sheetExists = true), sheet) }),
++      newDataValidation: () => ({ requireValueInList() { return this; }, setAllowInvalid() { return this; }, build() { return {}; } }),
++    },
++    ContentService: { MimeType: { JSON: "json" }, createTextOutput: (s) => ({ s, setMimeType() { return this; } }) },
++    Utilities: {
++      formatDate: (d, tz, fmt) => {
++        const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz === "Etc/GMT" ? "UTC" : tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
++        return `${p.year}-${p.month}-${p.day}T${p.hour === "24" ? "00" : p.hour}:${p.minute}:${p.second}`;
++      },
++      base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
++    },
++    UrlFetchApp: { fetch: (u) => (fetchImpl ? fetchImpl(u) : { getResponseCode: () => 404 }) },
++    DriveApp: {
++      getFolderById: (id) => ({ createFile: (blob) => { const id2 = "F" + Object.keys(drive.files).length; drive.files[id2] = { blob, parents: [id] }; return { getId: () => id2, getName: () => blob.name }; } }),
++      getFileById: (id) => {
++        const f = drive.files[id]; if (!f) throw new Error("no file");
++        return { getName: () => f.blob.name, getSize: () => f.blob.bytes.length, getBlob: () => ({ getBytes: () => f.blob.bytes, getContentType: () => f.blob.type }),
++          getThumbnail: () => ({ getBytes: () => f.blob.bytes.slice(0, 4), getContentType: () => "image/png" }),
++          getParents: () => { const a = f.parents.map((p) => ({ getId: () => p })); let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; } };
++      },
++    },
++  };
++  vm.createContext(sandbox);
++  vm.runInContext(fs.readFileSync(GS, "utf8"), sandbox);
++  if (withStandalone) vm.runInContext(fs.readFileSync(STANDALONE, "utf8"), sandbox);
++  const out = (r) => (r ? JSON.parse(r.s) : null);
++  const post = (obj) => out(sandbox.vfHandlePost_(obj));
++  return { grid, sandbox, post, out, drive, formats, sheet };
++}
++
++const WK = "worker-key", DK = "dash-key";
++const flag = (o = {}) => ({ flagId: "VFLAG-261210-B7Q2", flaggedAt: "12/10/2026 05:58", station: "DII5", vehicle: "Van 204", issueType: "Brakes", groundable: "Yes",
++  flagger: "Alex (@alex, id 1)", messageAuthor: "Sam (@sam, id 2)", messageText: "Brake pedal goes to the floor\n[attachments] https://cdn.discordapp.com/a/1.png",
++  messageLink: "https://discord.com/channels/G/1/2", context: "Server channel #dispatch", note: "ground it", attachments: ["https://cdn.discordapp.com/a/1.png"], status: "New", ...o });
++const props = { VEHICLE_FLAGS_KEY: WK, VEHICLE_FLAGS_DASH_KEY: DK };
++
++test("append: worker key check, header-name row, plain-text format, dedupe, validation, formula guard", () => {
++  const e = makeEnv(props);
++  assert.equal(e.post({ action: "appendVehicleFlag", flag: flag() }).error, "forbidden");
++  assert.equal(e.post({ action: "appendVehicleFlag", key: DK, flag: flag() }).error, "forbidden", "dashboard key can't append");
++  assert.equal(e.post({ action: "appendVehicleFlag", key: WK, flag: {} }).error, "missing flagId");
++  assert.equal(e.post({ action: "appendVehicleFlag", key: WK, flag: flag({ vehicle: " " }) }).error, "missing vehicle");
++  assert.equal(e.post({ action: "appendVehicleFlag", key: WK, flag: flag({ station: "DII9" }) }).error, "bad station");
++  const r1 = e.post({ action: "appendVehicleFlag", key: WK, flag: flag({ note: "=IMPORTXML(1)" }) });
++  assert.deepEqual([r1.ok, r1.flagId, r1.row, r1.duplicate], [true, "VFLAG-261210-B7Q2", 2, undefined]);
++  const head = e.grid[0], row = e.grid[1];
++  const get = (h) => row[head.indexOf(h)];
++  assert.deepEqual(head.slice(0, 7), ["Flag ID", "Flagged At", "Station", "Vehicle", "Issue Type", "Groundable", "Status"]);
++  assert.equal(get("Flag ID"), "VFLAG-261210-B7Q2"); assert.equal(get("Flagged At"), "12/10/2026 05:58"); assert.equal(get("Station"), "DII5");
++  assert.equal(get("Vehicle"), "Van 204"); assert.equal(get("Issue Type"), "Brakes"); assert.equal(get("Groundable"), "Yes"); assert.equal(get("Status"), "New");
++  assert.equal(get("Note"), "'=IMPORTXML(1)"); assert.equal(get("Photos"), "https://cdn.discordapp.com/a/1.png");
++  assert.ok(e.formats.has("2:@"), "row written as plain text");
++  const r2 = e.post({ action: "appendVehicleFlag", key: WK, flag: flag() });
++  assert.equal(r2.duplicate, true); assert.equal(e.grid.length, 2, "not added twice");
++  // unknown values fall back, never write junk statuses
++  e.post({ action: "appendVehicleFlag", key: WK, flag: flag({ flagId: "V2", issueType: "???", groundable: "maybe", status: "Done" }) });
++  assert.deepEqual([e.grid[2][4], e.grid[2][5], e.grid[2][6]], ["Other", "Not sure", "New"]);
++  // no property set => everything refused
++  assert.equal(makeEnv({}).post({ action: "appendVehicleFlag", key: "", flag: flag() }).error, "forbidden");
++});
++
++test("not-our actions return null so the existing doGet/doPost code carries on", () => {
++  const e = makeEnv(props);
++  assert.equal(e.sandbox.vfHandlePost_({ type: "vansState" }), null);
++  assert.equal(e.sandbox.vfHandlePost_({ action: "toString" }), null);
++  assert.equal(e.sandbox.vfHandlePost_(null), null);
++  assert.equal(e.sandbox.vfHandleGet_({ parameter: { action: "vans" } }), null);
++  assert.equal(e.out(e.sandbox.vfHandleGet_({ parameter: { action: "vehicleFlagsHealth" } })).app, "BRDZ Vehicle Flags");
++});
++
++test("list / count / update with the dashboard key; New + In Review always returned; sorted newest first; groundable counted", () => {
++  const e = makeEnv(props);
++  const add = (o) => e.post({ action: "appendVehicleFlag", key: WK, flag: flag(o) });
++  add({ flagId: "A", flaggedAt: "12/09/2026 10:00", station: "DII5", vehicle: "Van 101", groundable: "No" });
++  add({ flagId: "B", flaggedAt: "12/10/2026 05:58", station: "DII5", vehicle: "Van 204", groundable: "Yes" });
++  add({ flagId: "C", flaggedAt: "12/10/2026 06:44", station: "DII4", vehicle: "Van 318", groundable: "Not sure" });
++  assert.equal(e.post({ action: "vehicleFlagsList", key: WK }).error, "forbidden", "worker key can't read");
++  const l = e.post({ action: "vehicleFlagsList", key: DK, station: "DII5" });
++  assert.deepEqual(l.flags.map((f) => f.flagId), ["B", "A"]);
++  assert.equal(l.flags[0].groundable, "Yes"); assert.equal(l.flags[0].photos[0].url, "https://cdn.discordapp.com/a/1.png");
++  assert.deepEqual(e.post({ action: "vehicleFlagsList", key: DK }).flags.map((f) => f.flagId), ["C", "B", "A"]);
++  let c = e.post({ action: "vehicleFlagsCount", key: DK }).counts;
++  assert.deepEqual(c.DII5, { new: 2, open: 2, groundable: 1 }); assert.deepEqual(c.DII4, { new: 1, open: 1, groundable: 0 });
++
++  // update rules
++  assert.equal(e.post({ action: "vehicleFlagUpdate", key: DK, id: "B", status: "Bogus" }).error, "Unknown status");
++  assert.equal(e.post({ action: "vehicleFlagUpdate", key: DK, id: "ZZ", status: "Resolved" }).error, "Not found");
++  assert.match(e.post({ action: "vehicleFlagUpdate", key: DK, id: "B", status: "In Review" }).error, /Handled by/, "a decision needs a name");
++  const u = e.post({ action: "vehicleFlagUpdate", key: DK, id: "B", status: "In Review", handledBy: "Casey", resolutionNotes: "Scheduled for shop" });
++  assert.equal(u.ok, true); assert.equal(u.flag.status, "In Review"); assert.equal(u.flag.handledBy, "Casey"); assert.match(u.flag.reviewedAt, /^\d{4}-\d\d-\d\dT/);
++  assert.equal(e.grid.length, 4, "updated in place, not appended");
++  // only fields sent change
++  const u2 = e.post({ action: "vehicleFlagUpdate", key: DK, id: "B", resolutionNotes: "Booked Fri" });
++  assert.equal(u2.flag.status, "In Review"); assert.equal(u2.flag.handledBy, "Casey"); assert.equal(u2.flag.resolutionNotes, "Booked Fri");
++  e.post({ action: "vehicleFlagUpdate", key: DK, id: "A", status: "Dismissed", handledBy: "Casey" });
++  c = e.post({ action: "vehicleFlagsCount", key: DK }).counts;
++  assert.deepEqual(c.DII5, { new: 0, open: 1, groundable: 1 });
++  // back to New needs no name; In Review stays open, Resolved/Dismissed leave the open list but remain listed
++  assert.equal(e.post({ action: "vehicleFlagUpdate", key: DK, id: "C", status: "New" }).ok, true);
++  assert.equal(e.post({ action: "vehicleFlagsList", key: DK, station: "DII5" }).flags.length, 2);
++});
++
++test("date cells (Sheets auto-converted) are read back in the sheet's own zone, not shifted", () => {
++  const e = makeEnv(props);
++  e.post({ action: "appendVehicleFlag", key: WK, flag: flag() });
++  e.grid[1][1] = new Date("2026-12-10T05:58:00Z");     // what getValues() returns for a date cell in an Etc/GMT book
++  const f = e.post({ action: "vehicleFlagsList", key: DK }).flags[0];
++  assert.equal(f.flaggedAt, "2026-12-10T05:58:00");
++});
++
++test("photos: copied to the private Drive folder at flag time, served only if recorded + in folder; failures never fail the flag", () => {
++  const png = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4, 5, 6]);
++  const fetchImpl = (u) => u.includes("bad")
++    ? { getResponseCode: () => 403 }
++    : { getResponseCode: () => 200, getBlob: () => { const b = { bytes: png, type: "image/png", name: "", getBytes: () => png, getContentType: () => "image/png", setName(n) { this.name = n; return this; } }; return b; } };
++  const e = makeEnv({ ...props, VEHICLE_FLAGS_PHOTO_FOLDER_ID: "FOLDER" }, { fetchImpl });
++  const r = e.post({ action: "appendVehicleFlag", key: WK, flag: flag({ attachments: ["https://cdn.discordapp.com/a/1.png", "https://cdn.discordapp.com/bad/2.png", "https://evil.example/x.png"] }) });
++  assert.equal(r.ok, true);
++  const f = e.post({ action: "vehicleFlagsList", key: DK }).flags[0];
++  assert.equal(f.photos.length, 3);
++  assert.equal(f.photos[0].fileId, "F0"); assert.equal(f.photos[0].name, "VFLAG-261210-B7Q2-1.png");
++  assert.equal(f.photos[1].fileId, ""); assert.equal(f.photos[2].fileId, "", "non-Discord host never fetched");
++  const ph = e.post({ action: "vehicleFlagPhoto", key: DK, fileId: "F0", size: "thumb" });
++  assert.equal(ph.ok, true); assert.match(ph.dataUrl, /^data:image\/png;base64,/);
++  assert.equal(e.post({ action: "vehicleFlagPhoto", key: DK, fileId: "F0", size: "full" }).dataUrl.length > ph.dataUrl.length, true);
++  assert.equal(e.post({ action: "vehicleFlagPhoto", key: DK, fileId: "NOPE" }).error, "Not found");
++  e.drive.files.F9 = { blob: { name: "x", bytes: png, type: "image/png" }, parents: ["OTHER"] };      // a Drive file that is not a flag photo
++  assert.equal(e.post({ action: "vehicleFlagPhoto", key: DK, fileId: "F9" }).error, "Not found");
++  assert.equal(e.post({ action: "vehicleFlagPhoto", key: WK, fileId: "F0" }).error, "forbidden");
++  // no folder configured => flag still saved, no photo files, photo action explains
++  const e2 = makeEnv(props);
++  assert.equal(e2.post({ action: "appendVehicleFlag", key: WK, flag: flag() }).ok, true);
++  assert.equal(e2.post({ action: "vehicleFlagPhoto", key: DK, fileId: "F0" }).ok, false);
++});
++
++test("standalone doGet/doPost wrapper (option B)", () => {
++  const e = makeEnv(props, { withStandalone: true });
++  const post = (b) => JSON.parse(e.sandbox.doPost({ postData: { contents: typeof b === "string" ? b : JSON.stringify(b) } }).s);
++  assert.equal(post("nope").error, "bad json");
++  assert.equal(post({ action: "x" }).error, "unknown action");
++  assert.equal(post({ action: "appendVehicleFlag", key: WK, flag: flag() }).ok, true);
++  assert.equal(JSON.parse(e.sandbox.doGet({ parameter: {} }).s).ok, true);
++});
++
++test("no secrets or long hex strings in the Apps Script, dashboard or Worker sources", () => {
++  for (const f of ["../apps-script/VehicleFlags.gs", "../src/index.js", "../src/sheets.js", "../scripts/register-command.mjs", "../wrangler.toml"]) {
++    const t = fs.readFileSync(new URL(f, import.meta.url), "utf8");
++    assert.ok(!/[0-9a-f]{40,}/i.test(t), `${f} has a long hex string`);
++    assert.ok(!/brdz-[A-Za-z0-9]{20,}/.test(t), `${f} has a key-looking string`);
++  }
++});
+--- /dev/null
++++ b/test/vehicle.test.mjs
+@@ -0,0 +1,295 @@
++// Flag Vehicle Issue (Fleet): Worker tests. Mirrors test/flags.test.mjs (same harness shape) and also proves the HR command is untouched.
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { webcrypto, generateKeyPairSync, sign } from "node:crypto";
++import fs from "node:fs";
++import worker, { ISSUE_TYPES, GROUNDABLE, readModal, buildVehicleFlag, buildVehicleModal, VEHICLE_COMMAND_NAME, COMMAND_NAME } from "../src/index.js";
++
++if (!globalThis.crypto) globalThis.crypto = webcrypto;
++
++const { publicKey, privateKey } = generateKeyPairSync("ed25519");
++const pubHex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
++function signed(obj) {
++  const body = JSON.stringify(obj);
++  const ts = String(Math.floor(Date.now() / 1000));
++  return new Request("https://w.example/interactions", {
++    method: "POST",
++    headers: { "x-signature-ed25519": sign(null, Buffer.from(ts + body), privateKey).toString("hex"), "x-signature-timestamp": ts, "content-type": "application/json" },
++    body,
++  });
++}
++
++const calls = { hr: [], fleet: [], discordEdits: [] };
++let fleetBehavior = () => ({ ok: true, flagId: "x", row: 2 });
++globalThis.fetch = async (url, opts = {}) => {
++  const u = new URL(String(url));
++  if (u.host === "script.google.com") {
++    const body = JSON.parse(opts.body);
++    const bucket = u.pathname.includes("FLEET") ? calls.fleet : calls.hr;
++    bucket.push({ url: String(url), opts, body });
++    const r = bucket === calls.fleet ? fleetBehavior(body, calls.fleet.length) : { ok: true, flagId: body.flag.flagId, row: 2 };
++    return new Response(typeof r === "string" ? r : JSON.stringify(r), { status: 200 });
++  }
++  if (u.host === "discord.com" && u.pathname.includes("/messages/@original")) {
++    calls.discordEdits.push({ method: opts.method, path: u.pathname, body: JSON.parse(opts.body) });
++    return new Response("{}", { status: 200 });
++  }
++  throw new Error("Unexpected fetch " + url);
++};
++
++const kv = new Map();
++const env = {
++  DISCORD_PUBLIC_KEY: pubHex,
++  SHEET_WEBAPP_URL: "https://script.google.com/macros/s/HR/exec",
++  SHEET_SHARED_KEY: "hr-key",
++  FLEET_WEBAPP_URL: "https://script.google.com/macros/s/FLEET/exec",
++  FLEET_SHARED_KEY: "fleet-key",
++  ALLOWED_USER_IDS: "",
++  TIMEZONE: "America/Detroit",
++  FLAGS: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v), delete: async (k) => void kv.delete(k) },
++};
++const pending = [];
++const ctx = { waitUntil: (p) => pending.push(p) };
++const settle = async () => { await Promise.all(pending.splice(0)); };
++const call = (req, e = env) => worker.fetch(req, e, ctx);
++
++const flagger = { id: "1111", username: "alex123", global_name: "Alex Smith" };
++const author = { id: "2222", username: "pat", global_name: "Pat Jones" };
++const message = {
++  id: "999", content: "Van 204 brake pedal goes to the floor", timestamp: "2026-12-10T19:00:00.000000+00:00", author,
++  attachments: [{ url: "https://cdn.discordapp.com/a/1.png?ex=1" }, { url: "https://cdn.discordapp.com/a/2.jpg" }],
++};
++function vcommand(extra = {}) {
++  return {
++    type: 2, id: "v1", application_id: "APP", token: "TOK", channel_id: "555", guild_id: "G1",
++    context: 0, member: { user: flagger }, channel: { id: "555", type: 0, name: "dispatch" },
++    data: { type: 3, name: VEHICLE_COMMAND_NAME, target_id: "999", resolved: { messages: { 999: message } } },
++    ...extra,
++  };
++}
++const field = (custom_id, v, select) => ({ type: 18, component: select ? { type: 3, custom_id, values: [v] } : { type: 4, custom_id, value: v } });
++function vsubmit(o = {}, key = "v1") {
++  const f = { vehicle: "Van 204", issue: "brakes", groundable: "yes", station: "DII5", note: "pedal to the floor", ...o };
++  return {
++    type: 5, id: "v2", application_id: "APP", token: "TOK", user: flagger,
++    data: { custom_id: `vflag:${key}`, components: [field("vehicle", f.vehicle), field("issue", f.issue, 1), field("groundable", f.groundable, 1), field("station", f.station, 1), field("note", f.note)] },
++  };
++}
++
++test("registered commands: HR kept, Flag Vehicle Issue added", () => {
++  const src = fs.readFileSync(new URL("../scripts/register-command.mjs", import.meta.url), "utf8");
++  assert.ok(src.includes('name: "Flag for HR"') && src.includes('name: "Flag Vehicle Issue"'));
++  assert.equal(COMMAND_NAME, "Flag for HR");
++  assert.equal(VEHICLE_COMMAND_NAME, "Flag Vehicle Issue");
++});
++
++test("Flag Vehicle Issue -> modal: 5 fields, 10 issue types, groundable Yes/No/Not sure, DII4/DII5, optional note", async () => {
++  const out = await (await call(signed(vcommand()))).json();
++  assert.equal(out.type, 9);
++  assert.equal(out.data.custom_id, "vflag:v1");
++  assert.ok(out.data.title.length <= 45);
++  const rows = out.data.components;
++  assert.equal(rows.length, 5);
++  const [veh, issue, gnd, station, note] = rows.map((r) => r.component);
++  assert.equal(veh.type, 4); assert.equal(veh.custom_id, "vehicle"); assert.equal(veh.required, true);
++  assert.deepEqual(issue.options.map((o) => o.label), [
++    "Mechanical", "Brakes", "Tires or wheels", "Warning light", "Body damage or accident", "Lights or mirrors",
++    "Fluids or leak", "Interior or cleanliness", "Missing equipment", "Other",
++  ]);
++  assert.equal(rows[2].label, "Is this groundable for this reason?");
++  assert.deepEqual(gnd.options.map((o) => o.label), ["Yes", "No", "Not sure"]);
++  assert.deepEqual(station.options.map((o) => o.label), ["DII4", "DII5"]);
++  for (const c of [issue, gnd, station]) assert.equal(c.required, true);
++  assert.equal(note.required, false);
++  for (const r of rows) { assert.ok(r.label.length <= 45); assert.ok(!r.description || r.description.length <= 100); }
++  assert.ok(kv.has("vflag:v1"), "snapshot held in KV");
++  assert.ok(!kv.has("flag:v1"), "HR key space untouched");
++  assert.equal(JSON.parse(kv.get("vflag:v1")).content, "Van 204 brake pedal goes to the floor");
++});
++
++test("submit -> Fleet sheet POST (own URL + key), VFLAG id, all automatic fields, private confirmation", async () => {
++  calls.fleet.length = 0; calls.hr.length = 0; calls.discordEdits.length = 0;
++  const out = await (await call(signed(vsubmit()))).json();
++  assert.deepEqual(out, { type: 5, data: { flags: 64 } });
++  await settle();
++  assert.equal(calls.hr.length, 0, "HR sheet not touched");
++  assert.equal(calls.fleet.length, 1);
++  const { body, url, opts } = calls.fleet[0];
++  assert.equal(url, env.FLEET_WEBAPP_URL);
++  assert.equal(opts.method, "POST");
++  assert.equal(body.key, "fleet-key");
++  assert.equal(body.action, "appendVehicleFlag");
++  assert.equal(body.tab, "VehicleFlags");
++  const f = body.flag;
++  assert.match(f.flagId, /^VFLAG-\d{6}-[A-Z0-9]{4}$/);
++  assert.match(f.flaggedAt, /^\d\d\/\d\d\/\d{4} \d\d:\d\d$/);
++  assert.equal(f.flagger, "Alex Smith (@alex123, id 1111)");
++  assert.equal(f.messageAuthor, "Pat Jones (@pat, id 2222)");
++  assert.ok(f.messageText.startsWith("Van 204 brake pedal goes to the floor"));
++  assert.deepEqual(f.attachments, ["https://cdn.discordapp.com/a/1.png?ex=1", "https://cdn.discordapp.com/a/2.jpg"]);
++  assert.ok(f.messageText.includes("[attachments] https://cdn.discordapp.com/a/1.png?ex=1 https://cdn.discordapp.com/a/2.jpg"));
++  assert.equal(f.messageLink, "https://discord.com/channels/G1/555/999");
++  assert.equal(f.context, "Server channel #dispatch");
++  assert.equal(f.messageSentAt, "2026-12-10T19:00:00.000000+00:00");
++  assert.equal(f.vehicle, "Van 204");
++  assert.equal(f.issueType, "Brakes");
++  assert.equal(f.groundable, "Yes");
++  assert.equal(f.station, "DII5");
++  assert.equal(f.note, "pedal to the floor");
++  assert.equal(f.status, "New");
++  assert.equal(f.handledBy, ""); assert.equal(f.resolutionNotes, "");
++  assert.equal(calls.discordEdits.length, 1);
++  assert.equal(calls.discordEdits[0].path, "/api/v10/webhooks/APP/TOK/messages/@original");
++  assert.equal(calls.discordEdits[0].body.content,
++    `✅ Sent to Fleet for review (${f.flagId}). Only you and Fleet can see this; the other person isn't notified.`);
++  assert.ok(!kv.has("vflag:v1"), "snapshot cleaned up");
++});
++
++test("every issue type / groundable value maps to its label; unknowns fall back safely", () => {
++  const snap = { flagger: { id: "1", username: "a", displayName: "A" }, author: { id: "2", username: "b", displayName: "B" }, content: "x", attachments: [], channelId: "c", messageId: "m", guildId: null, channelType: 3, channelName: "crew" };
++  for (const [k, label] of Object.entries(ISSUE_TYPES)) assert.equal(buildVehicleFlag(snap, { vehicle: "V", issue: k, groundable: "no", station: "DII4" }, env).issueType, label);
++  for (const [k, label] of Object.entries(GROUNDABLE)) assert.equal(buildVehicleFlag(snap, { vehicle: "V", issue: "other", groundable: k, station: "DII4" }, env).groundable, label);
++  const odd = buildVehicleFlag(snap, { vehicle: "  Van   12 ", issue: "zzz", groundable: "?", station: "dii4" }, env, new Date("2026-12-11T03:30:00Z"));
++  assert.equal(odd.issueType, "Other"); assert.equal(odd.groundable, "Not sure"); assert.equal(odd.station, "DII4"); assert.equal(odd.vehicle, "Van 12");
++  assert.equal(odd.flaggedAt, "12/10/2026 22:30");   // Detroit
++  assert.match(odd.flagId, /^VFLAG-261210-/);
++  assert.equal(odd.context, 'Group DM "crew"');
++  assert.equal(odd.messageLink, "https://discord.com/channels/@me/c/m");
++  assert.throws(() => buildVehicleFlag(snap, { vehicle: "   ", issue: "other", groundable: "no", station: "DII4" }, env), /van number, plate or VIN/);
++  assert.throws(() => buildVehicleFlag(snap, { vehicle: "V", issue: "other", groundable: "no", station: "DII9" }, env), /station/);
++});
++
++test("sheet failure: retried once with the same id, then 'did NOT reach Fleet'; snapshot kept; non-JSON answer too", async () => {
++  kv.clear(); calls.fleet.length = 0; calls.discordEdits.length = 0;
++  await call(signed(vcommand()));
++  fleetBehavior = () => ({ ok: false, error: "forbidden" });
++  await call(signed(vsubmit()));
++  await settle();
++  assert.equal(calls.fleet.length, 2);
++  assert.equal(calls.fleet[0].body.flag.flagId, calls.fleet[1].body.flag.flagId, "same id on retry (sheet dedupes)");
++  assert.match(calls.discordEdits[0].body.content, /^⚠️ That did NOT reach Fleet: Fleet sheet: forbidden\nPlease try again, or tell Fleet directly\.$/);
++  assert.ok(kv.has("vflag:v1"), "snapshot kept so they can retry");
++
++  calls.fleet.length = 0; calls.discordEdits.length = 0;
++  fleetBehavior = () => "<html>oops</html>";
++  await call(signed(vsubmit()));
++  await settle();
++  assert.match(calls.discordEdits[0].body.content, /did NOT reach Fleet: Fleet sheet script didn't answer properly/);
++
++  calls.fleet.length = 0; calls.discordEdits.length = 0;
++  fleetBehavior = (_b, n) => (n === 1 ? { ok: false, error: "busy" } : { ok: true });
++  await call(signed(vsubmit()));
++  await settle();
++  assert.equal(calls.fleet.length, 2);
++  assert.match(calls.discordEdits[0].body.content, /Sent to Fleet/);
++  fleetBehavior = () => ({ ok: true });
++});
++
++test("Fleet URL / key not configured -> clear message to the flagger, HR unaffected", async () => {
++  kv.clear(); calls.discordEdits.length = 0; calls.hr.length = 0;
++  const e2 = { ...env, FLEET_WEBAPP_URL: "" };
++  await call(signed(vcommand()), e2);
++  await call(signed(vsubmit()), e2);
++  await settle();
++  assert.match(calls.discordEdits[0].body.content, /did NOT reach Fleet: FLEET_WEBAPP_URL is not set\./);
++  const e3 = { ...env, FLEET_SHARED_KEY: undefined };
++  await call(signed(vsubmit()), e3);
++  await settle();
++  assert.match(calls.discordEdits[1].body.content, /FLEET_SHARED_KEY is not set\./);
++});
++
++test("bad form (blank vehicle) is refused with a plain message and nothing is sent", async () => {
++  kv.clear(); calls.fleet.length = 0; calls.discordEdits.length = 0;
++  await call(signed(vcommand()));
++  await call(signed(vsubmit({ vehicle: "   " })));
++  await settle();
++  assert.equal(calls.fleet.length, 0);
++  assert.match(calls.discordEdits[0].body.content, /did NOT reach Fleet: Enter the van number, plate or VIN\./);
++});
++
++test("expired form", async () => {
++  kv.clear(); calls.discordEdits.length = 0;
++  await call(signed(vsubmit({}, "gone")));
++  await settle();
++  assert.match(calls.discordEdits[0].body.content, /expired.*Flag Vehicle Issue again/);
++});
++
++test("allow-list covers the Fleet command and its form, with Fleet wording", async () => {
++  kv.clear(); calls.fleet.length = 0;
++  const e2 = { ...env, ALLOWED_USER_IDS: "42" };
++  const out = await (await call(signed(vcommand()), e2)).json();
++  assert.equal(out.type, 4); assert.equal(out.data.flags, 64);
++  assert.equal(out.data.content, "You're not set up to use Flag Vehicle Issue. Ask Clifford to add you.");
++  const sub = await (await call(signed(vsubmit()), e2)).json();
++  assert.match(sub.data.content, /Flag Vehicle Issue/);
++  assert.equal(kv.size, 0); assert.equal(calls.fleet.length, 0);
++});
++
++test("HR command still works exactly as before alongside the Fleet one (own KV prefix, own sheet, own wording)", async () => {
++  kv.clear(); calls.fleet.length = 0; calls.hr.length = 0; calls.discordEdits.length = 0;
++  const hr = { type: 2, id: "h1", application_id: "APP", token: "TOK", channel_id: "5", context: 2, user: flagger, channel: { id: "5", type: 1 },
++    data: { type: 3, name: "Flag for HR", target_id: "999", resolved: { messages: { 999: message } } } };
++  const modal = await (await call(signed(hr))).json();
++  assert.equal(modal.data.custom_id, "flag:h1");
++  assert.equal(modal.data.components.length, 3, "v1.1.0 HR form: reason, solvable, note");
++  assert.equal(modal.data.components[1].label, "Solvable by reporter?");
++  assert.ok(kv.has("flag:h1") && !kv.has("vflag:h1"));
++  await call(signed({ type: 5, id: "h2", application_id: "APP", token: "TOK", user: flagger, data: { custom_id: "flag:h1", components: [
++    { type: 18, component: { type: 3, custom_id: "reason", values: ["complaint"] } },
++    { type: 18, component: { type: 3, custom_id: "solvable", values: ["no"] } },
++    { type: 18, component: { type: 4, custom_id: "note", value: "n" } } ] } }));
++  await settle();
++  assert.equal(calls.hr.length, 1); assert.equal(calls.fleet.length, 0);
++  assert.equal(calls.hr[0].body.action, "appendDiscordFlag"); assert.equal(calls.hr[0].body.key, "hr-key");
++  assert.equal(calls.hr[0].body.flag.reason, "Complaint");
++  assert.equal(calls.hr[0].body.flag.solvableByReporter, "No");
++  assert.match(calls.hr[0].body.flag.flagId, /^FLAG-\d{6}-/);
++  assert.match(calls.discordEdits[0].body.content, /^✅ Sent to HR for review \(FLAG-/);
++  const blocked = await (await call(signed(hr), { ...env, ALLOWED_USER_IDS: "42" })).json();
++  assert.equal(blocked.data.content, "You're not set up to use Flag for HR. Ask Clifford to add you.");
++});
++
++test("readModal reads the Fleet fields; HR shape unchanged", () => {
++  assert.deepEqual(readModal([
++    field("vehicle", " Van 9 "), field("issue", "tires", 1), field("groundable", "unsure", 1), field("station", "DII4", 1), field("note", " x "),
++  ]), { vehicle: "Van 9", issue: "tires", groundable: "unsure", station: "DII4", note: "x" });
++  assert.deepEqual(readModal([{ type: 18, component: { custom_id: "reason", values: ["policy"] } }]), { reason: "policy" });
++  const m = buildVehicleModal("k", { content: "", author: { displayName: "P" } });
++  assert.equal(m.components[0].description.length <= 100, true);
++});
++
++test("HR v1.1.0 Solvable/Solved flow still works with the Fleet command installed: solvable = Yes asks, buttons, why form", async () => {
++  kv.clear(); calls.fleet.length = 0; calls.hr.length = 0; calls.discordEdits.length = 0;
++  const hr = { type: 2, id: "h1", application_id: "APP", token: "TOK", channel_id: "5", context: 2, user: flagger, channel: { id: "5", type: 1 },
++    data: { type: 3, name: "Flag for HR", target_id: "999", resolved: { messages: { 999: message } } } };
++  await call(signed(hr));
++  const ask = await (await call(signed({ type: 5, id: "h2", application_id: "APP", token: "TOK", user: flagger, data: { custom_id: "flag:h1", components: [
++    { type: 18, component: { type: 3, custom_id: "reason", values: ["behavior"] } },
++    { type: 18, component: { type: 3, custom_id: "solvable", values: ["yes"] } },
++    { type: 18, component: { type: 4, custom_id: "note", value: "n" } } ] } }))).json();
++  assert.equal(ask.type, 4);
++  assert.match(ask.data.content, /Solved by reporter\?/);
++  assert.equal(ask.data.components[0].components.length, 2);
++  assert.equal(calls.hr.length, 0, "not sent yet");
++  assert.ok(kv.has("pend:h1"));
++  const why = await (await call(signed({ type: 3, id: "h3", application_id: "APP", token: "TOK3", user: flagger, message: { id: "m1" }, data: { custom_id: "solved:h1:no", component_type: 2 } }))).json();
++  assert.equal(why.type, 9); assert.equal(why.data.custom_id, "why:h1");
++  const sent = await (await call(signed({ type: 5, id: "h4", application_id: "APP", token: "TOK4", user: flagger, message: { id: "m1" },
++    data: { custom_id: "why:h1", components: [{ type: 18, component: { type: 4, custom_id: "why", value: "no time" } }] } }))).json();
++  assert.ok(sent.type === 7 || sent.type === 5);
++  await settle();
++  assert.equal(calls.hr.length, 1); assert.equal(calls.fleet.length, 0);
++  const f = calls.hr[0].body.flag;
++  assert.deepEqual([f.reason, f.solvableByReporter, f.solvedByReporter, f.whyNotSolved], ["Behavior", "Yes", "No", "no time"]);
++  assert.match(calls.discordEdits[0].body.content, /^✅ Sent to HR for review \(FLAG-/);
++});
++
++test("a Fleet flag never touches HR pending/done keys, and HR buttons are not treated as Fleet", async () => {
++  kv.clear();
++  await call(signed(vcommand()));
++  await call(signed(vsubmit()));
++  await settle();
++  assert.deepEqual([...kv.keys()].filter((k) => /^(pend|done|flag):/.test(k)), []);
++  const odd = await (await call(signed({ type: 3, id: "b9", application_id: "APP", token: "T", user: flagger, message: { id: "m" }, data: { custom_id: "solved:nope:yes", component_type: 2 } }))).json();
++  assert.equal(odd.type, 7);   // HR's own handling of an unknown/expired button
++});
+--- a/wrangler.toml
++++ b/wrangler.toml
+@@ -8,6 +8,9 @@
+ # Google Apps Script web app URL (ends in /exec). Not a secret, but it is unique to the sheet.
+ # Filled in during SETUP.md step 4 (or set it as a secret instead: `npx wrangler secret put SHEET_WEBAPP_URL`).
+ SHEET_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbzjoLNOBGM5tiRp1xvzSoYh4blPQwnDGWFsE68QMEoVQ_RdlQUuPnamwOA0trKDLoxwxQ/exec"
++# Flag Vehicle Issue (Fleet): the web app URL (ends in /exec) of the Apps Script project that hosts VehicleFlags.gs.
++# Not a secret, but unique to that project. Empty = "Flag Vehicle Issue" tells the flagger it could not reach Fleet.
++FLEET_WEBAPP_URL = ""
+ # Comma-separated Discord user IDs allowed to flag messages. Empty = anyone who installs the app.
+ ALLOWED_USER_IDS = ""
+ # "1" = also write "[Solvable by reporter: ... ]" at the end of the note (works with the old backend).
+@@ -17,8 +20,9 @@
+ # Secrets are NOT stored here. Add them with `npx wrangler secret put NAME`:
+ #   DISCORD_PUBLIC_KEY   (Developer Portal -> General Information -> Public Key)
+ #   SHEET_SHARED_KEY     (the same long random value stored in the Apps Script's Script Properties)
++#   FLEET_SHARED_KEY     (Flag Vehicle Issue: the same long random value as the Vehicle Flags Apps Script property VEHICLE_FLAGS_KEY)
+ 
+-# Holds each flagged message for up to 1 hour between "Flag for HR" and pressing Submit.
++# Holds each flagged message for up to 1 hour between choosing "Flag for HR" / "Flag Vehicle Issue" and pressing Submit.
+ [[kv_namespaces]]
+ binding = "FLAGS"
+ id = "db20a86bb68a40299700596f0f1c3cb2"

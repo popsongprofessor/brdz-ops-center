@@ -1,0 +1,633 @@
+<!-- ============================================================
+     BRDZ Operations Center · FLEET → VEHICLE FLAGS  (its own Code Block, goes BELOW the existing blocks)
+     Views:  #/fleet                  adds a "Vehicle Flags" tile (red open-count badge) to the existing Fleet page
+             #/fleet/vehicle-flags    Fleet reviews vehicle issues flagged from Discord (Apps → Flag Vehicle Issue)
+     - Follows the existing block's DII4/DII5 toggle (read-only). Never edits any other block.
+     - NO separate PIN (Clifford, Dec 2026). Like the other Fleet / Ops Center tools it sits behind the Squarespace page
+       password for /operations-center, and talks to the Ops Center Apps Script web app with the page key below.
+     - v2 (12/12/2026): statuses In Review / In Progress / Resolved / Dismissed (no "New"); notes are a permanent append-only history.
+     - v2.1 (12/12/2026): In Review has an automatic review due time (posted + 72h, not editable, no name needed); it is overdue after 72h.
+       In Progress needs a Fix ETA date and a name; Resolved / Dismissed need a name and no date.
+     - Reviewer = the Fleet Manager (or whoever they name). Each save records "Your name", the time, the status, the ETA and the note.
+     - Nothing is ever posted back to Discord.
+     ============================================================ -->
+<div id="vf-root" class="vf-root" data-vf-view="off">
+  <style>
+    body:has(#vf-root[data-vf-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#vf-root[data-vf-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#vf-root[data-vf-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#vf-root) .page-section:has(#vf-root) .sqs-block-code { padding: 0 !important; }
+
+    .vf-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .vf-root[data-vf-view="off"], .vf-root[data-vf-view="launch"] .vf-app { display: none !important; }
+    .vf-root[data-vf-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .vf-root *, .vf-root *::before, .vf-root *::after { box-sizing: border-box; margin: 0; }
+    .vf-root [hidden] { display: none !important; }
+    .vf-root a { color: var(--red); }
+    /* tile (fallback grid only; on the live Fleet page the tile uses the existing block's .bd-tile look) */
+    .vf-launch { padding: 0 32px 28px; }
+    .vf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .vf-grid .vf-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .vf-grid .vf-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .vf-grid .vf-tile .bd-icon svg { width: 34px; height: 34px; }
+    .vf-grid .vf-tile .bd-name { font-size: 20px; font-weight: 700; } .vf-grid .vf-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .vf-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+
+    .vf-body { padding: 28px 32px; max-width: 1180px; }
+    .vf-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .vf-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .vf-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .vf-h { font-size: 22px; font-weight: 800; }
+    .vf-lede { color: var(--muted); margin-bottom: 16px; max-width: 860px; }
+    .vf-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .vf-btn.approve { background: var(--good); border-color: var(--good); color: #fff !important; }
+    .vf-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .vf-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .vf-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .vf-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .vf-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 4px 0 12px; }
+    .vf-status.bad { color: var(--bad); font-weight: 700; }
+    .vf-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 14px; }
+    .vf-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .vf-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+    .vf-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .vf-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    .vf-filters2 { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+    .vf-filters2 label { display: inline-flex; align-items: center; gap: 6px; }
+    .vf-filters2 select, .vf-filters2 input { font: inherit; font-size: 13px; color: var(--ink); padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+    .vf-filters2 input[type=search] { width: 220px; }
+    .vf-item { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+    .vf-item.s-Review { border-left-color: #D97706; } .vf-item.s-Progress { border-left-color: #1D4ED8; }
+    .vf-item.s-Resolved { border-left-color: var(--good); } .vf-item.s-Dismissed { border-left-color: #9CA3AF; }
+    .vf-item .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .vf-item .what { font-size: 17px; font-weight: 800; }
+    .vf-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .vf-pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .vf-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .vf-pill.green { background: var(--good-bg); color: var(--good); } .vf-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .vf-pill.amber { background: var(--warn-bg); color: var(--warn); }
+    .vf-pill.ground { background: var(--bad); color: #fff; }
+    .vf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; font-size: 14px; margin-top: 8px; }
+    .vf-grid2 .k { font-size: 12px; color: var(--muted); }
+    .vf-msg { font-size: 14px; background: #F3F4F6; border-radius: 10px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+    .vf-msg.fnote { background: var(--blue-bg); }
+    .vf-msg .k { display: block; font-size: 12px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .vf-photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .vf-ph { width: 110px; height: 74px; border-radius: 8px; border: 1px solid var(--line); background: repeating-linear-gradient(45deg, #E5E7EB, #E5E7EB 8px, #F3F4F6 8px, #F3F4F6 16px);
+      display: flex; align-items: flex-end; font-size: 11px; color: #6B7280; padding: 4px 6px; overflow: hidden; position: relative; cursor: pointer; text-decoration: none !important; }
+    .vf-ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .vf-ph.file { width: auto; min-width: 110px; align-items: center; color: var(--red); font-weight: 700; cursor: pointer; }
+    .vf-rev { display: grid; grid-template-columns: minmax(140px, 180px) minmax(160px, 220px) 1fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+    .vf-rev label { font-size: 12px; color: var(--muted); display: block; }
+    .vf-rev select, .vf-rev input { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .vf-rev input.bad { border-color: var(--bad); }
+    .vf-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .vf-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .vf-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .vf-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .vf-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; color: #fff; }
+    .vf-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+    @media (max-width: 760px) { .vf-rev { grid-template-columns: 1fr 1fr; } .vf-rev .wide { grid-column: 1 / -1; } }
+    @media (max-width: 600px) {
+      .vf-body { padding: 16px; } .vf-launch { padding: 0 16px 16px; }
+      .vf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .vf-grid .vf-tile { padding: 14px; border-radius: 12px; } .vf-grid .vf-tile .bd-icon { width: 44px; height: 44px; } .vf-grid .vf-tile .bd-name { font-size: 16px; }
+      .vf-item { padding: 14px; } .vf-item .what { font-size: 15px; }
+      .vf-filters2 input[type=search] { width: 100%; }
+    }
+
+    /* ===== 12/11 redesign: match the HR Discord Flags cards, Squarespace-safe controls =====
+       Squarespace / the site theme can restyle bare <button>, <select> and <input> elements. Every control below is
+       pinned with #vf-root + !important so it always has a solid fill and readable text. */
+    #vf-root.vf-root { color: #1A1A1A !important; font-size: 15px !important; }
+    #vf-root .vf-h, #vf-root .vf-item .what { color: #1A1A1A !important; }
+    #vf-root .vf-lede { color: #4B5563 !important; }
+    #vf-root button.vf-btn, #vf-root .vf-btn {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; font-weight: 700 !important; font-size: 14px !important; line-height: 1.3 !important;
+      text-transform: none !important; letter-spacing: normal !important; text-decoration: none !important;
+      border: 1px solid #9CA3AF !important; background: #FFFFFF !important; background-color: #FFFFFF !important; color: #1A1A1A !important;
+      border-radius: 8px !important; padding: 8px 16px !important; cursor: pointer; display: inline-block !important; box-shadow: none !important;
+      min-width: 0 !important; height: auto !important; opacity: 1;
+    }
+    #vf-root button.vf-btn.sm { padding: 5px 12px !important; font-size: 13px !important; }
+    #vf-root button.vf-btn:hover { background: #F3F4F6 !important; background-color: #F3F4F6 !important; border-color: #6B7280 !important; }
+    #vf-root button.vf-btn.approve, #vf-root button.vf-btn.red { color: #FFFFFF !important; }
+    #vf-root button.vf-btn.approve { background: #15803D !important; background-color: #15803D !important; border-color: #15803D !important; }
+    #vf-root button.vf-btn.approve:hover { background: #166534 !important; background-color: #166534 !important; border-color: #166534 !important; }
+    #vf-root button.vf-btn.red { background: #C8102E !important; background-color: #C8102E !important; border-color: #C8102E !important; }
+    #vf-root button.vf-btn[disabled] { opacity: .55 !important; cursor: not-allowed; }
+    #vf-root button.vf-btn:focus-visible, #vf-root .vf-filters button:focus-visible { outline: 3px solid #93C5FD !important; outline-offset: 2px; }
+    #vf-root .vf-filters button {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; font-weight: 700 !important; font-size: 14px !important; line-height: 1.3 !important; text-transform: none !important; letter-spacing: normal !important;
+      border: 1px solid #9CA3AF !important; background: #FFFFFF !important; background-color: #FFFFFF !important; color: #1A1A1A !important;
+      border-radius: 999px !important; padding: 6px 14px !important; cursor: pointer; box-shadow: none !important;
+    }
+    #vf-root .vf-filters button:hover { background: #F3F4F6 !important; background-color: #F3F4F6 !important; }
+    #vf-root .vf-filters button[aria-pressed="true"] { background: #C8102E !important; background-color: #C8102E !important; border-color: #C8102E !important; color: #FFFFFF !important; }
+    #vf-root .vf-own button { -webkit-appearance: none !important; appearance: none !important; color: #1A1A1A !important; background: transparent !important; }
+    #vf-root .vf-own button[aria-pressed="true"] { background: #C8102E !important; color: #FFFFFF !important; }
+    #vf-root select, #vf-root input[type=text], #vf-root input[type=search] {
+      -webkit-appearance: none !important; appearance: none !important;
+      font-family: inherit !important; color: #1A1A1A !important; background-color: #FFFFFF !important;
+      border: 1px solid #9CA3AF !important; border-radius: 8px !important; box-shadow: none !important;
+    }
+    #vf-root select {
+      background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%231A1A1A' stroke-width='2'/%3E%3C/svg%3E") !important;
+      background-repeat: no-repeat !important; background-position: right 10px center !important; padding-right: 30px !important;
+    }
+    #vf-root input::placeholder { color: #6B7280 !important; opacity: 1 !important; }
+    #vf-root a { color: #C8102E !important; }
+
+    /* card details */
+    #vf-root .vf-item { padding: 18px 20px; }
+    #vf-root .vf-item .what { font-size: 18px; }
+    #vf-root .vf-item .meta { font-size: 13px; color: #4B5563 !important; }
+    #vf-root .vf-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 20px; margin-top: 12px; padding: 12px 14px; background: #F9FAFB !important; border: 1px solid #E5E7EB; border-radius: 10px; }
+    #vf-root .vf-facts .f { min-width: 0; }
+    #vf-root .vf-facts .k { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 1px; }
+    #vf-root .vf-facts .v { display: block; font-size: 14.5px; font-weight: 600; color: #1A1A1A !important; overflow-wrap: anywhere; }
+    #vf-root .vf-facts .v.none { font-weight: 400; color: #6B7280 !important; font-style: italic; }
+    #vf-root .vf-msg { font-size: 15px !important; color: #1A1A1A !important; background: #F3F4F6 !important; border: 1px solid #E5E7EB; padding: 10px 14px; margin: 10px 0 0; }
+    #vf-root .vf-msg.fnote { background: #DBEAFE !important; border-color: #BFDBFE; }
+    #vf-root .vf-msg .k, #vf-root .vf-photos-wrap .k { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 3px; }
+    #vf-root .vf-msg .none { color: #6B7280 !important; font-style: italic; }
+    #vf-root .vf-photos-wrap { margin-top: 10px; }
+    #vf-root .vf-links { margin-top: 10px; font-size: 14px; font-weight: 600; }
+    #vf-root .vf-rev { border-top: 1px solid #E5E7EB; padding-top: 12px; margin-top: 12px; }
+    #vf-root .vf-rev label { font-size: 12px !important; font-weight: 700; color: #374151 !important; }
+    #vf-root .vf-rev select, #vf-root .vf-rev input { font-size: 14px !important; padding: 7px 10px !important; }
+    #vf-root .vf-rev button.vf-btn { padding: 8px 22px !important; }
+    @media (max-width: 900px) { #vf-root .vf-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { #vf-root .vf-facts { grid-template-columns: 1fr; } }
+    /* ===== v2 (12/12/2026): statuses, ETAs, overdue, permanent notes history (approved mockup-v2) ===== */
+    #vf-root .vf-filters button.od-chip { border-color: #B91C1C !important; color: #B91C1C !important; }
+    #vf-root .vf-filters button.od-chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #B91C1C; margin-right: 6px; vertical-align: 1px; }
+
+    #vf-root .vf-item.overdue { border-left-color: #B91C1C !important; border-left-width: 6px; border-color: #FCA5A5; background: #FFFBFB !important; }
+    #vf-root .vf-item.s-Progress { border-left-color: #1D4ED8; }
+    #vf-root .vf-item.s-Review { border-left-color: #D97706; }
+    #vf-root .vf-item.overdue { border-left-color: #B91C1C !important; }
+    #vf-root .vf-pill.overdue { background: #B91C1C !important; color: #fff !important; }
+    #vf-root .vf-pill.prog { background: #DBEAFE !important; color: #1E40AF !important; }
+    #vf-root .vf-pill.ontime { background: #DCFCE7 !important; color: #166534 !important; }
+    #vf-root .vf-pill.need { background: #FEF3C7 !important; color: #92400E !important; border: 1px dashed #D97706; }
+
+    #vf-root .vf-facts .v.eta-bad { color: #B91C1C !important; font-weight: 800; background: #FEE2E2; display: inline-block; padding: 1px 8px; border-radius: 6px; }
+    #vf-root .vf-facts .v.eta-ok { color: #166534 !important; }
+    #vf-root .vf-facts .v.eta-need { color: #92400E !important; font-style: italic; font-weight: 700; }
+
+    #vf-root .vf-hist { margin-top: 12px; border: 1px solid #E5E7EB; border-radius: 10px; background: #fff; padding: 10px 14px 6px; }
+    #vf-root .vf-hist .hk { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: #4B5563 !important; margin-bottom: 6px; }
+    #vf-root .vf-hist .lock { font-size: 11.5px; font-weight: 600; text-transform: none; letter-spacing: 0; color: #6B7280 !important; }
+    #vf-root .vf-hist ol { list-style: none; margin: 0; padding: 0; }
+    #vf-root .vf-hist li { display: grid; grid-template-columns: 190px 1fr; gap: 4px 14px; padding: 8px 0; border-top: 1px solid #F3F4F6; }
+    #vf-root .vf-hist li:first-child { border-top: 0; }
+    #vf-root .vf-hist .who { font-size: 14px; font-weight: 700; color: #1A1A1A !important; }
+    #vf-root .vf-hist .when { display: block; font-size: 12.5px; font-weight: 500; color: #6B7280 !important; }
+    #vf-root .vf-hist .txt { font-size: 14.5px; color: #1A1A1A !important; }
+    #vf-root .vf-hist .tag { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin: 0 6px 3px 0; background: #F3F4F6; color: #374151; }
+    #vf-root .vf-hist .tag.blue { background: #DBEAFE; color: #1E40AF; }
+    #vf-root .vf-hist .tag.amber { background: #FEF3C7; color: #92400E; }
+    #vf-root .vf-hist .empty { font-size: 14px; font-style: italic; color: #6B7280 !important; padding: 4px 0 8px; }
+    @media (max-width: 600px) { #vf-root .vf-hist li { grid-template-columns: 1fr; } }
+
+    #vf-root .vf-rev.v2 { display: grid; grid-template-columns: minmax(140px, 170px) minmax(150px, 180px) minmax(150px, 190px) 1fr auto; gap: 8px 10px; align-items: end; }
+    #vf-root .vf-rev .req { color: #B91C1C; font-weight: 800; }
+    #vf-root .vf-rev input[type=date] { width: 100%; margin-top: 3px; font: inherit !important; font-size: 14px !important; padding: 6px 10px !important; border: 1px solid #9CA3AF !important; border-radius: 8px !important; background: #fff !important; color: #1A1A1A !important; }
+    #vf-root .vf-rev input[type=date].need { border: 2px solid #D97706 !important; background: #FFFBEB !important; }
+    #vf-root .vf-rev .hint { grid-column: 1 / -1; font-size: 12.5px; color: #6B7280 !important; margin-top: -2px; }
+    #vf-root .vf-rev .hint.warn { color: #92400E !important; font-weight: 600; }
+    #vf-root .vf-rev button.vf-btn { white-space: nowrap; }
+    #vf-root .vf-rev.v2 .js-eta-wrap[hidden] { display: none !important; }
+    /* v2.1: the Fix ETA field is hidden on In Review / Resolved / Dismissed cards; pin each control to its own column so the note box and Save button keep their places */
+    #vf-root .vf-rev.v2 > label:first-child { grid-column: 1; }
+    #vf-root .vf-rev.v2 > .js-eta-wrap { grid-column: 2; }
+    #vf-root .vf-rev.v2 > label:has(.js-handled) { grid-column: 3; }
+    #vf-root .vf-rev.v2 > label.note { grid-column: 4; }
+    #vf-root .vf-rev.v2 > button.js-save { grid-column: 5; }
+    #vf-root .vf-rev.v2 .js-name-req[hidden] { display: none !important; }
+    #vf-root .vf-rev input.bad, #vf-root .vf-rev input[type=date].bad { border: 2px solid #B91C1C !important; background: #FEF2F2 !important; }
+    #vf-root .vf-hist .tag.legacy { background: #E5E7EB; color: #374151; }
+    #vf-root .vf-hist .tag.green { background: #DCFCE7; color: #166534; }
+    @media (max-width: 900px) { #vf-root .vf-rev.v2 { grid-template-columns: 1fr 1fr; } #vf-root .vf-rev.v2 > label, #vf-root .vf-rev.v2 > .js-eta-wrap, #vf-root .vf-rev.v2 > button.js-save { grid-column: auto; } #vf-root .vf-rev.v2 label.note, #vf-root .vf-rev.v2 .hint { grid-column: 1 / -1; } }
+  </style>
+
+  <div class="vf-launch" data-vf="launch" hidden><div class="vf-grid" data-vf="grid"></div></div>
+  <div class="vf-app" data-vf="app">
+    <div class="vf-body">
+      <div class="vf-own" data-vf="own" hidden><button type="button" data-st="DII4">DII4</button><button type="button" data-st="DII5">DII5</button></div>
+      <div data-vf="main"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    /* ====== CONFIG: the Ops Center Apps Script web app (the one the other Fleet / Ops Center tools use) and the page key ======
+       VF_URL = that web app's /exec URL.   VF_KEY = the Script Property VEHICLE_FLAGS_DASH_KEY (you may set that property to the
+       same value the Ops Center blocks already use, so one key serves the whole page). Leave both as they are until deploy. */
+    var VF_URL = 'https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec';
+    var VF_KEY = 'REPLACE_ME_VEHICLE_FLAGS_DASH_KEY';
+    /* ============================================================================================================================ */
+    var root = document.getElementById('vf-root');
+    if (!root || root.getAttribute('data-vf-ready')) return;
+    root.setAttribute('data-vf-ready', '1');
+    function q(n) { return root.querySelector('[data-vf="' + n + '"]'); }
+    var el = { launch: q('launch'), grid: q('grid'), app: q('app'), main: q('main'), own: q('own') };
+    function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function toast(msg) { var t = document.createElement('div'); t.className = 'vf-toast'; t.textContent = msg; root.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+    function safeLink(u) { return /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.com)\//.test(String(u || '')) ? String(u) : ''; }
+    function safeFile(u) { return /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(String(u || '')) ? String(u) : ''; }
+    function isImageUrl(u) { return /\.(png|jpe?g|gif|webp|heic|bmp)(\?|$)/i.test(String(u || '')); }
+    function fmtWhen(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return esc(s || '');
+      var out = (+m[2]) + '/' + (+m[3]); if (m[4]) { var h = +m[4], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; out += ' ' + h + ':' + m[5] + ' ' + ap + ' ET'; } return out; }
+    function fmtFlagWhen(s) { var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);   // Worker sends MM/DD/YYYY HH:mm (Detroit)
+      if (m) { var o = (+m[1]) + '/' + (+m[2]) + '/' + m[3]; if (m[4]) { var h = +m[4]; o += ' ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM'); } return o + ' ET'; }
+      return fmtWhen(s); }
+    function sortKey(s) { s = String(s || ''); var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+      if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) + 'T' + ('0' + (m[4] || '0')).slice(-2) + ':' + (m[5] || '00'); return s; }
+
+    /* ---------- station: follow the existing block (read-only) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; paintOwn(); refreshCount(true); if (view === 'app') render(); } }
+    var ownBtns = el.own.querySelectorAll('button');
+    function paintOwn() { el.own.hidden = !!document.getElementById('brdz-dash'); for (var i = 0; i < ownBtns.length; i++) ownBtns[i].setAttribute('aria-pressed', ownBtns[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    Array.prototype.forEach.call(ownBtns, function (b) { b.addEventListener('click', function () { station = b.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (e) {} paintOwn(); refreshCount(true); render(); }); });
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- API (no PIN: the page key only) ---------- */
+    var WHO_KEY = 'brdzVfWho';
+    function configured() { return /^https:\/\/script\.google\.com\//.test(VF_URL) && VF_KEY && VF_KEY.indexOf('PASTE_') !== 0; }
+    function api(action, body) {
+      var payload = Object.assign({ action: action, key: VF_KEY }, body || {});
+      return fetch(VF_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          var j; try { j = JSON.parse(t); } catch (e) { throw new Error('The Vehicle Flags script did not answer properly. Check the web app is deployed with the VehicleFlags.gs hooks (see HANDOFF).'); }
+          if (j && j.error === 'forbidden') throw new Error('The page key does not match the Script Property VEHICLE_FLAGS_DASH_KEY.');
+          return j;
+        });
+    }
+    function who() { try { return (localStorage.getItem(WHO_KEY) || '').trim(); } catch (e) { return ''; } }
+
+    /* ---------- tile on the existing Fleet page ---------- */
+    var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>';
+    var tile = document.createElement('a');
+    tile.className = 'bd-tile vf-tile'; tile.href = '#/fleet/vehicle-flags'; tile.setAttribute('data-vf-tile', 'flags');
+    tile.innerHTML = '<div class="bd-icon">' + ICON + '</div><div><div class="bd-name">Vehicle Flags<span class="vf-badge js-count" hidden></span></div><div class="bd-desc">Vehicle issues flagged from Discord for Fleet review</div></div>';
+    el.grid.appendChild(tile);
+    function setBadge(n, groundable, overdue) {
+      var b = tile.querySelector('.js-count'); if (!b) return; b.textContent = n; b.hidden = !n;
+      tile.title = n ? n + ' open flag' + (n === 1 ? '' : 's') + (overdue ? ' · ' + overdue + ' overdue' : '') + (groundable ? ' · ' + groundable + ' flagged groundable' : '') : '';
+    }
+    var countAt = 0, counting = false;
+    function refreshCount(force) {
+      if (!configured() || counting || (!force && Date.now() - countAt < 30000)) return;
+      counting = true;
+      api('vehicleFlagsCount').then(function (j) {
+        if (!j || !j.ok) return; var c = (j.counts || {})[station] || {}; setBadge(c.open != null ? c.open : (c['new'] || 0), c.groundable || 0, c.overdue || 0); countAt = Date.now();
+      }).catch(function () {}).then(function () { counting = false; });
+    }
+    function findFleetGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Fleet') !== 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    var placing = false;
+    function placeTile() {
+      if (placing) return; placing = true;
+      try {
+        if (view !== 'launch') { if (tile.parentNode !== el.grid) el.grid.appendChild(tile); el.launch.hidden = true; return; }
+        var grid = findFleetGrid();
+        if (grid) {
+          var soon = grid.querySelector('.bd-tile.bd-soon');
+          if (tile.parentNode !== grid || (soon && tile.nextSibling !== soon)) { if (soon) grid.insertBefore(tile, soon); else grid.appendChild(tile); }
+          var lede = grid.closest('[data-view="dept"]').querySelector('p.bd-lede');
+          if (lede && /No tools here yet/.test(lede.textContent || '')) lede.hidden = true;
+          el.launch.hidden = true; root.setAttribute('data-vf-view', 'off');
+        } else { if (tile.parentNode !== el.grid) el.grid.appendChild(tile); el.launch.hidden = false; root.setAttribute('data-vf-view', 'launch'); }
+        refreshCount(false);
+      } finally { placing = false; }
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off', sub = '';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].split('/');
+      if (h[0] !== 'fleet') view = 'off';
+      else if (!h[1]) view = 'launch';
+      else if (h[1] === 'vehicle-flags') { view = 'app'; sub = h[1]; } else view = 'other';
+      if (view === 'app') { root.setAttribute('data-vf-view', 'app'); el.launch.hidden = true; placeTile(); station = readStation(); paintOwn(); render(); window.scrollTo(0, 0); }
+      else { if (view === 'off') root.setAttribute('data-vf-view', 'off'); placeTile(); }
+    }
+
+    /* ---------- Vehicle Flags page ---------- */
+    var TITLE = 'Vehicle Flags';
+    var STATUSES = ['In Review', 'In Progress', 'Resolved', 'Dismissed'];
+    var OVERDUE_REVIEW_MS = 72 * 3600 * 1000;   // In Review for more than 72h since flagged = overdue (Clifford, 12/12/2026)
+    var ISSUES = ['Mechanical', 'Brakes', 'Tires or wheels', 'Warning light', 'Body damage or accident', 'Lights or mirrors', 'Fluids or leak', 'Interior or cleanliness', 'Missing equipment', 'Other'];
+    var state = { status: 'open', issue: '', ground: '', q: '', scope: 'both', flags: [], issues: ISSUES, statuses: STATUSES, loading: false };
+    var photoCache = {};
+
+    function crumbs() { return '<div class="vf-crumbs"><a href="#/">Home</a> › <a href="#/fleet">Fleet</a> › ' + TITLE + '</div>'; }
+    function setMain(h) { el.main.innerHTML = h; }
+    function status(msg, bad) { var s = el.main.querySelector('.js-status'); if (s) { s.textContent = msg || ''; s.className = 'vf-status js-status' + (bad ? ' bad' : ''); } }
+    function failView(err) { setMain(crumbs() + '<div class="vf-status bad">' + esc(err && err.message || err) + '</div><button class="vf-btn js-retry" type="button">Try again</button>'); el.main.querySelector('.js-retry').onclick = render; }
+    function normStatus(st) { st = String(st || '').trim(); return STATUSES.indexOf(st) >= 0 ? st : 'In Review'; }   // the old "New" (or blank) reads as In Review
+    function isOpenSt(st) { st = normStatus(st); return st === 'In Review' || st === 'In Progress'; }
+    function statusClass(st) { st = normStatus(st); return st === 'In Review' ? 'Review' : st === 'In Progress' ? 'Progress' : st; }
+    function statusPill(st) { st = normStatus(st); var c = st === 'In Review' ? 'amber' : st === 'In Progress' ? 'prog' : st === 'Resolved' ? 'green' : ''; return '<span class="vf-pill ' + c + '">' + esc(st) + '</span>'; }
+    function groundPill(g) { return g === 'Yes' ? '<span class="vf-pill ground" title="The flagger said this vehicle is groundable for this reason">⛔ Groundable</span>'
+      : g === 'Not sure' ? '<span class="vf-pill amber" title="The flagger wasn\'t sure whether this is groundable">Groundable? Not sure</span>' : ''; }
+    function etaLabel(st) { return normStatus(st) === 'In Progress' ? 'Fix ETA' : 'Review due'; }
+
+    /* ---------- dates: all "today" / "hours ago" maths is in Detroit time, like the sheet ---------- */
+    function isDst(utcMs) {   // US: 2nd Sunday of March 07:00 UTC .. 1st Sunday of November 06:00 UTC
+      var y = new Date(utcMs).getUTCFullYear();
+      var sun = function (mo, n) { var first = new Date(Date.UTC(y, mo, 1)).getUTCDay(); return 1 + ((7 - first) % 7) + (n - 1) * 7; };
+      return utcMs >= Date.UTC(y, 2, sun(2, 2), 7) && utcMs < Date.UTC(y, 10, sun(10, 1), 6);
+    }
+    function detroitMs(s) {   // "MM/DD/YYYY HH:mm" (Worker) or "YYYY-MM-DDTHH:mm" (date-cell fallback), Detroit wall clock -> epoch ms; NaN if unreadable
+      var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/), y, mo, d, h, mi;
+      if (m) { mo = +m[1]; d = +m[2]; y = +m[3]; h = +(m[4] || 0); mi = +(m[5] || 0); }
+      else { m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return NaN; y = +m[1]; mo = +m[2]; d = +m[3]; h = +(m[4] || 0); mi = +(m[5] || 0); }
+      var wall = Date.UTC(y, mo - 1, d, h, mi);
+      return wall + (isDst(wall + 4 * 3600000) ? 4 : 5) * 3600000;
+    }
+    function todayDetroit(now) { return new Date(now - (isDst(now) ? 4 : 5) * 3600000).toISOString().slice(0, 10); }
+    function dayNum(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : NaN; }
+    function fmtDay(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1] : ''; }
+    function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+    function fmtAt(s) {   // a history entry time: ISO with Z (written by the script) -> Detroit; a plain local time (legacy) as is
+      s = String(s || ''); if (!s) return '';
+      if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) && s.indexOf('T') > 0) {
+        var d = new Date(s); if (isNaN(d.getTime())) return esc(s);
+        try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d).replace(',', '') + ' ET'; } catch (e) { return esc(s); }
+      }
+      return fmtWhen(s);
+    }
+    /** Overdue (Clifford): In Review when more than 72h have passed since it was flagged (the review due time is always flaggedAt + 72h and cannot be edited);
+        In Progress when its Fix ETA date has passed. Resolved / Dismissed are never overdue. */
+    function overdueInfo(f, now) {
+      var st = normStatus(f.status), out = { overdue: false, reasons: [], needEta: false, ageMs: NaN, dueMs: NaN, daysPast: 0, over72: false, etaPast: false };
+      if (!isOpenSt(st)) return out;
+      var t = detroitMs(f.flaggedAt);
+      if (st === 'In Review') {
+        if (!isNaN(t)) { out.ageMs = now - t; out.dueMs = t + OVERDUE_REVIEW_MS; if (out.ageMs > OVERDUE_REVIEW_MS) { out.over72 = true; out.reasons.push('>72h in Review'); } }
+      } else {
+        var eta = String(f.etaDate || '').slice(0, 10);
+        if (eta) { var past = Math.floor(dayNum(todayDetroit(now)) - dayNum(eta)); if (past > 0) { out.etaPast = true; out.daysPast = past; out.reasons.push(past + 'd past Fix ETA'); } }
+        else out.needEta = true;
+      }
+      out.overdue = out.reasons.length > 0;
+      return out;
+    }
+    function fmtMsDetroit(ms) {   // epoch ms -> "12/14/2026 10:31 PM ET"
+      try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(',', '') + ' ET'; } catch (e) { return ''; }
+    }
+    function fmtMsDay(ms) {   // epoch ms -> "12/14" (Detroit)
+      try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', month: 'numeric', day: 'numeric' }).format(new Date(ms)); } catch (e) { return ''; }
+    }
+    function leftText(ms) { var h = Math.ceil(ms / 3600000); return h >= 48 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h left' : h + 'h left'; }
+    function badgeFromList() {   // the tile badge follows the list only when it shows this station alone; otherwise the count call fills it
+      if (state.scope === 'both') return;
+      var now = Date.now(), open = state.flags.filter(function (f) { return isOpenSt(f.status); });
+      setBadge(open.length, open.filter(function (f) { return f.groundable === 'Yes'; }).length, open.filter(function (f) { return overdueInfo(f, now).overdue; }).length);
+    }
+    function render() {
+      if (view !== 'app') return;
+      if (sub !== 'vehicle-flags') { location.hash = '#/fleet'; return; }
+      if (!configured()) { setMain(crumbs() + '<div class="vf-note">This tool isn\'t connected yet: set VF_URL and VF_KEY at the top of this Code Block (see HANDOFF.md).</div>'); return; }
+      setMain(crumbs() + '<div class="vf-status">Loading…</div>');
+      api('vehicleFlagsList', { station: state.scope === 'both' ? '' : station }).then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'Could not load');
+        state.flags = j.flags || []; state.issues = j.issueTypes || ISSUES; state.statuses = STATUSES;
+        badgeFromList();
+        buildPage();
+      }).catch(failView);
+    }
+    function buildPage() {
+      var opts = function (list, sel, blank) { return '<option value="">' + esc(blank) + '</option>' + list.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
+      setMain(crumbs() +
+        '<div class="vf-titlerow"><h2 class="vf-h">' + TITLE + ' · ' + (state.scope === 'both' ? 'DII4 + DII5' : station) + '</h2><div class="vf-row"><button class="vf-btn sm js-refresh" type="button">Refresh</button></div></div>' +
+        '<p class="vf-lede">Vehicle issues teammates flagged with <b>Apps → Flag Vehicle Issue</b> in Discord (DMs, group DMs and channels). New flags start in <b>In Review</b>. In Review is due automatically 72 hours after the flag was posted. Moving a flag to In Progress needs a Fix ETA date and a name, and every note is kept in the permanent notes history. Nothing is posted back to Discord.</p>' +
+        '<div class="vf-filters js-chips"></div>' +
+        '<div class="vf-filters2">' +
+          '<label>Issue type <select class="js-issue">' + opts(state.issues, state.issue, 'All') + '</select></label>' +
+          '<label>Groundable? <select class="js-ground"><option value="">All</option>' + ['Yes', 'No', 'Not sure'].map(function (g) { return '<option' + (state.ground === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></label>' +
+          '<label>Vehicle <input type="search" class="js-q" maxlength="60" placeholder="Search van / plate / VIN" value="' + esc(state.q) + '"></label>' +
+          '<label>Stations <select class="js-scope"><option value="station"' + (state.scope === 'station' ? ' selected' : '') + '>This station (' + station + ')</option><option value="both"' + (state.scope === 'both' ? ' selected' : '') + '>Both stations</option></select></label>' +
+          '<span>Overdue flags sort to the top, then groundable flags</span></div>' +
+        '<div class="vf-status js-status"></div><div class="js-list"></div>');
+      el.main.querySelector('.js-refresh').onclick = function () { countAt = 0; render(); };
+      el.main.querySelector('.js-issue').onchange = function (e) { state.issue = e.target.value; paintList(); };
+      el.main.querySelector('.js-ground').onchange = function (e) { state.ground = e.target.value; paintList(); };
+      el.main.querySelector('.js-scope').onchange = function (e) { state.scope = e.target.value; render(); };
+      el.main.querySelector('.js-q').oninput = function (e) { state.q = e.target.value; paintList(); };
+      paintList();
+    }
+    function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+    function matches(f, ignoreStatus) {
+      if (state.issue && f.issueType !== state.issue) return false;
+      if (state.ground && f.groundable !== state.ground) return false;
+      if (state.q && norm(f.vehicle).indexOf(norm(state.q)) < 0) return false;
+      return true;
+    }
+    function paintList() {
+      var base = state.flags.filter(matches), now = Date.now();
+      var info = {}; base.forEach(function (f) { info[f.flagId] = overdueInfo(f, now); });
+      var count = function (st) { return base.filter(function (f) { return normStatus(f.status) === st; }).length; };
+      var openN = base.filter(function (f) { return isOpenSt(f.status); }).length;
+      var odN = base.filter(function (f) { return info[f.flagId].overdue; }).length;
+      var chip = function (k, label, n, cls) { return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + ' data-filter="' + esc(k) + '" aria-pressed="' + (state.status === k) + '">' + (cls ? '<span class="dot"></span>' : '') + esc(label) + ' (' + n + ')</button>'; };
+      el.main.querySelector('.js-chips').innerHTML = chip('open', 'Open', openN) + chip('overdue', 'Overdue', odN, 'od-chip') + state.statuses.map(function (st) { return chip(st, st, count(st)); }).join('') + chip('all', 'All', base.length);
+      Array.prototype.forEach.call(el.main.querySelectorAll('[data-filter]'), function (b) { b.onclick = function () { state.status = b.getAttribute('data-filter'); paintList(); }; });
+      var shown = base.filter(function (f) {
+        var st = normStatus(f.status);
+        return state.status === 'all' || (state.status === 'open' ? isOpenSt(st) : state.status === 'overdue' ? info[f.flagId].overdue : st === state.status);
+      });
+      shown.sort(function (a, b) {   // open before closed, then overdue first, then groundable, then newest
+        var ca = isOpenSt(a.status) ? 0 : 1, cb = isOpenSt(b.status) ? 0 : 1; if (ca !== cb) return ca - cb;
+        var oa = info[a.flagId].overdue ? 0 : 1, ob = info[b.flagId].overdue ? 0 : 1; if (oa !== ob) return oa - ob;
+        var ga = a.groundable === 'Yes' ? 0 : 1, gb = b.groundable === 'Yes' ? 0 : 1; if (ga !== gb) return ga - gb;
+        return sortKey(b.flaggedAt).localeCompare(sortKey(a.flaggedAt));
+      });
+      state.info = info;
+      var list = el.main.querySelector('.js-list');
+      list.innerHTML = shown.length ? shown.map(card).join('') :
+        '<div class="vf-empty">No flags' + (state.status === 'open' ? ' open' : state.status === 'overdue' ? ' overdue' : state.status === 'all' ? ' yet' : ' with status ' + esc(state.status)) + (state.issue || state.ground || state.q ? ' that match these filters' : '') + '.</div>';
+      Array.prototype.forEach.call(list.querySelectorAll('.js-save'), function (b) { b.onclick = function () { save(b); }; });
+      Array.prototype.forEach.call(list.querySelectorAll('.js-status-sel'), function (sel) { sel.onchange = function () { syncRev(sel.closest('[data-id]')); }; });
+      Array.prototype.forEach.call(list.querySelectorAll('[data-id]'), syncRev);
+      Array.prototype.forEach.call(list.querySelectorAll('[data-fid]'), loadPhoto);
+      Array.prototype.forEach.call(list.querySelectorAll('img[data-direct]'), function (img) { img.onerror = function () { var a = img.parentNode; a.classList.add('file'); a.innerHTML = 'Photo link expired · open message ↗'; a.href = a.getAttribute('data-msg') || '#'; }; });
+    }
+    function photoHtml(f, p) {
+      var msg = safeLink(f.messageLink), url = safeFile(p.url);
+      if (p.fileId) return '<a class="vf-ph" href="#" data-fid="' + esc(p.fileId) + '" data-name="' + esc(p.name) + '" title="Click to enlarge">' + esc(p.name || 'photo') + '</a>';
+      if (url && isImageUrl(url)) return '<a class="vf-ph" href="' + esc(url) + '" target="_blank" rel="noopener" data-msg="' + esc(msg) + '"><img data-direct="1" src="' + esc(url) + '" alt="photo" loading="lazy" referrerpolicy="no-referrer"></a>';
+      if (url) return '<a class="vf-ph file" href="' + esc(url) + '" target="_blank" rel="noopener">attachment ↗</a>';
+      return '';
+    }
+    function chanOf(ctx) {   // "Server channel #🔴 ASHLEY D Dispatch Chat" -> "#🔴 ASHLEY D Dispatch Chat"; "Group DM", "DM" stay as they are
+      var c = String(ctx || '').trim(); if (!c) return '';
+      return c.replace(/^Server channel\s*/i, '') || c;
+    }
+    function fact(k, v, cls) { var empty = v === undefined || v === null || String(v).trim() === ''; return '<div class="f"><span class="k">' + esc(k) + '</span><span class="v' + (empty ? ' none' : (cls ? ' ' + cls : '')) + '">' + (empty ? 'Not recorded' : esc(v)) + '</span></div>'; }
+    function groundText(g) { return g === 'Yes' ? '<span class="vf-pill ground">⛔ Yes, groundable</span>' : g === 'Not sure' ? '<span class="vf-pill amber">Not sure</span>' : g === 'No' ? '<span class="vf-pill">No</span>' : ''; }
+    function histHtml(f) {
+      var h = f.notesHistory || [];
+      var head = '<div class="hk"><span>Notes history (' + h.length + ')</span><span class="lock">🔒 Permanent record · notes can\'t be edited or deleted</span></div>';
+      if (!h.length) return '<div class="vf-hist js-hist">' + head + '<div class="empty">No notes yet — add one below</div></div>';
+      return '<div class="vf-hist js-hist">' + head + '<ol>' + h.map(function (n) {
+        var st = n.status ? normStatus(n.status) : '', tags = '';
+        if (n.legacy) tags += '<span class="tag legacy">Earlier note</span>';
+        if (st) tags += '<span class="tag ' + (st === 'In Review' ? 'amber' : st === 'In Progress' ? 'blue' : st === 'Resolved' ? 'green' : '') + '">Status → ' + esc(st) + '</span>';
+        if (n.eta && isOpenSt(st)) tags += '<span class="tag">' + esc(etaLabel(st)) + ' ' + esc(fmtDay(n.eta)) + '</span>';
+        return '<li><div class="who">' + esc(n.by || 'Unknown') + '<span class="when">' + fmtAt(n.at) + '</span></div><div class="txt"><div>' + tags + '</div>' +
+          (n.note ? esc(n.note) : '<span class="none">(status / date update, no note)</span>') + '</div></li>';
+      }).join('') + '</ol></div>';
+    }
+    function ageText(ms) { var h = Math.floor(ms / 3600000); return h >= 48 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h'; }
+    function card(f) {
+      var st = normStatus(f.status), link = safeLink(f.messageLink), name = who(), od = (state.info && state.info[f.flagId]) || overdueInfo(f, Date.now());
+      var photos = f.photos || [], ph = photos.map(function (p) { return photoHtml(f, p); }).join('');
+      var chan = chanOf(f.context), msg = String(f.messageText || '');
+      // the Worker appends "[attachments] url ..." to the text; the photos are shown as thumbnails below, so show the text without that trailer
+      var at = msg.search(/\n?\[attachments\]\s/); var attachLine = '';
+      if (at >= 0) { attachLine = msg.slice(at).trim(); msg = msg.slice(0, at).replace(/\s+$/, ''); }
+      var g = groundText(f.groundable), open = isOpenSt(st), eta = String(f.etaDate || '').slice(0, 10), lbl = etaLabel(st);
+      var pills = groundPill(f.groundable);
+      if (od.overdue) pills += '<span class="vf-pill overdue" title="Overdue">⏰ Overdue · ' + esc(od.reasons.join(' + ')) + '</span>';
+      else if (st === 'In Review' && !isNaN(od.dueMs)) pills += '<span class="vf-pill ontime" title="Automatic: 72 hours after the flag was posted">Review due ' + esc(fmtMsDay(od.dueMs)) + '</span>';
+      else if (st === 'In Progress' && eta) pills += '<span class="vf-pill ontime">✓ On track · Fix ETA ' + esc(fmtDay(eta).replace(/\/\d{4}$/, '')) + '</span>';
+      if (st === 'In Progress' && od.needEta) pills += '<span class="vf-pill need">Fix ETA date needed</span>';
+      pills += statusPill(st);
+      var etaFact = '';
+      if (st === 'In Review') {
+        if (!isNaN(od.dueMs)) etaFact = od.over72 ? fact('Review due', fmtMsDetroit(od.dueMs) + ' · overdue (>72h)', 'eta-bad') : fact('Review due', fmtMsDetroit(od.dueMs) + ' · ' + leftText(od.dueMs - Date.now()) + ' · automatic (72h)', 'eta-ok');
+      } else if (st === 'In Progress') {
+        if (!eta) etaFact = fact('Fix ETA', 'Not set yet', 'eta-need');
+        else { var left = Math.floor(dayNum(eta) - dayNum(todayDetroit(Date.now())));
+          etaFact = od.etaPast ? fact('Fix ETA', fmtDay(eta) + ' · ' + plural(od.daysPast, 'day') + ' overdue', 'eta-bad') : fact('Fix ETA', fmtDay(eta) + (left === 0 ? ' · due today' : ' · ' + plural(left, 'day') + ' left'), 'eta-ok'); }
+      }
+      var ageFact = st === 'In Review' && !isNaN(od.ageMs) ? fact('In Review for', ageText(od.ageMs) + (od.over72 ? ' · over the 72h limit' : ' · 72h limit'), od.over72 ? 'eta-bad' : '') : '';
+      var lastBy = (f.notesHistory && f.notesHistory.length) ? f.notesHistory[f.notesHistory.length - 1] : null;
+      var fixEta = st === 'In Progress' ? eta : '';
+      var rev = '<div class="vf-rev v2"><label>Status<select class="js-status-sel">' + state.statuses.map(function (s2) { return '<option' + (s2 === st ? ' selected' : '') + '>' + esc(s2) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="js-eta-wrap"' + (st === 'In Progress' ? '' : ' hidden') + '>Fix ETA <span class="req">*</span><input type="date" class="js-eta' + (st === 'In Progress' && !fixEta ? ' need' : '') + '" value="' + esc(fixEta) + '" data-orig-status="' + esc(st) + '" data-orig="' + esc(fixEta) + '"></label>' +
+        '<label>Your name <span class="req js-name-req"' + (st === 'In Review' ? ' hidden' : '') + '>*</span><input type="text" class="js-handled" maxlength="80" autocomplete="name" value="' + esc(st === 'In Review' ? '' : name) + '" placeholder="' + (st === 'In Review' ? 'Optional' : 'Who is updating') + '"></label>' +
+        '<label class="note">Add a note<input type="text" class="js-notes" maxlength="2000" placeholder="Adds to the notes history"></label>' +
+        '<button class="vf-btn approve js-save" type="button">Save update</button>' +
+        '<div class="hint js-hint"></div></div>';
+      return '<div class="vf-item s-' + statusClass(st) + (od.overdue ? ' overdue' : '') + '" data-id="' + esc(f.flagId) + '">' +
+        '<div class="top"><div><div class="what">' + esc(f.issueType || 'Other') + ' · ' + esc(f.vehicle || 'Vehicle not given') + '</div>' +
+        '<div class="meta">' + esc(f.flagId) + ' · flagged ' + fmtFlagWhen(f.flaggedAt) + (chan ? ' · ' + esc(chan) : '') + (f.station ? ' · ' + esc(f.station) : '') + '</div></div>' +
+        '<div class="vf-pills">' + pills + '</div></div>' +
+        '<div class="vf-facts">' +
+          fact('Issue type', f.issueType) + fact('Vehicle', f.vehicle) + fact('Station', f.station) +
+          '<div class="f"><span class="k">Groundable for this reason?</span><span class="v' + (g ? '' : ' none') + '">' + (g || 'Not recorded') + '</span></div>' +
+          fact('Flagged by', f.flagger) + fact('Message author', f.messageAuthor) + fact('Channel', chan) + '<div class="f"><span class="k">Status</span><span class="v">' + statusPill(st) + '</span></div>' +
+          fact('Flagged at', fmtFlagWhen(f.flaggedAt)) + fact('Flag ID', f.flagId) + etaFact + ageFact +
+          (f.handledBy || f.reviewedAt ? fact('Last updated', (f.handledBy || '') + (f.reviewedAt ? (f.handledBy ? ' · ' : '') + fmtWhen(f.reviewedAt) : '')) : '') +
+        '</div>' +
+        '<div class="vf-msg"><span class="k">Message</span>' + (msg.trim() ? esc(msg) : '<span class="none">' + (attachLine || photos.length ? '(no text, attachment only)' : '(empty message)') + '</span>') + '</div>' +
+        '<div class="vf-msg fnote"><span class="k">Flagger’s note</span>' + (f.note ? esc(f.note) : '<span class="none">No note added</span>') + '</div>' +
+        (ph ? '<div class="vf-photos-wrap"><span class="k">Photos / attachments (' + photos.length + ')</span><div class="vf-photos">' + ph + '</div></div>' : '') +
+        (link ? '<div class="vf-links"><a href="' + esc(link) + '" target="_blank" rel="noopener">Open message in Discord ↗</a></div>' : '') +
+        histHtml(f) + rev + '</div>';
+    }
+    /** Keep the form in step with the chosen status (v2.1): In Review has no date field and no required name; In Progress shows the required Fix ETA and needs a name;
+        Resolved / Dismissed hide the date and need a name. */
+    function syncRev(c) {
+      if (!c) return;
+      var sel = c.querySelector('.js-status-sel'), st = sel.value, wrap = c.querySelector('.js-eta-wrap'), inp = c.querySelector('.js-eta'), hint = c.querySelector('.js-hint');
+      var prog = st === 'In Progress', same = st === inp.getAttribute('data-orig-status'), nameEl = c.querySelector('.js-handled');
+      wrap.hidden = !prog;
+      if (prog && sel.getAttribute('data-last') !== st) { inp.value = same ? inp.getAttribute('data-orig') : ''; }
+      sel.setAttribute('data-last', st);
+      inp.classList.toggle('need', prog && !inp.value);
+      c.querySelector('.js-name-req').hidden = st === 'In Review';
+      nameEl.placeholder = st === 'In Review' ? 'Optional' : 'Who is updating';
+      hint.className = 'hint js-hint' + (prog && !inp.value ? ' warn' : '');
+      hint.textContent = st === 'In Review' ? 'The review due time is automatic: 72 hours after the flag was posted. To set a Fix ETA, your name and notes, switch the status to In Progress. You can add a note here.'
+        : st === 'In Progress' ? 'A Fix ETA date and your name are required while the flag is In Progress.'
+        : 'No date needed for ' + st + '. Your name is required; your note and the change are added to the permanent history.';
+      inp.oninput = function () { inp.classList.toggle('need', !inp.value); inp.classList.remove('bad'); hint.className = 'hint js-hint' + (inp.value ? '' : ' warn'); };
+    }
+    function save(btn) {
+      var c = btn.closest('[data-id]'), id = c.getAttribute('data-id'), st = c.querySelector('.js-status-sel').value, h = c.querySelector('.js-handled'), who2 = h.value.trim();
+      var inp = c.querySelector('.js-eta'), eta = st === 'In Progress' ? inp.value.trim() : '', noteEl = c.querySelector('.js-notes');
+      h.classList.remove('bad'); inp.classList.remove('bad');
+      if (!who2 && st !== 'In Review') { h.classList.add('bad'); h.focus(); status('Enter your name so the note shows who made the change.', true); return; }
+      if (st === 'In Progress' && !/^\d{4}-\d{2}-\d{2}$/.test(eta)) { inp.classList.add('bad'); inp.focus(); status('Enter a ' + etaLabel(st) + ' date before saving.', true); return; }
+      btn.disabled = true; status('Saving…');
+      var body = { id: id, status: st, handledBy: who2, note: noteEl.value };
+      if (eta) body.etaDate = eta;
+      api('vehicleFlagUpdate', body).then(function (j) {
+        if (!j || !j.ok) { status((j && j.error) || 'Could not save', true); btn.disabled = false; return; }
+        if (who2) { try { localStorage.setItem(WHO_KEY, who2); } catch (e) {} }
+        state.flags = state.flags.map(function (f) { return f.flagId === id ? j.flag : f; });
+        toast('Saved'); status(''); paintList(); countAt = 0; badgeFromList();
+      }).catch(function (e) { status(e.message, true); btn.disabled = false; });
+    }
+
+    /* ---------- photos stored in the private Drive folder, shown through the script ---------- */
+    var photoQueue = [], photoBusy = 0;
+    function loadPhoto(a) {
+      var fid = a.getAttribute('data-fid');
+      a.onclick = function (e) { e.preventDefault(); openFull(fid, a.getAttribute('data-name')); };
+      if (photoCache[fid]) return showThumb(a, photoCache[fid]);
+      photoQueue.push({ a: a, fid: fid }); pumpPhotos();
+    }
+    function showThumb(a, dataUrl) {
+      if (!/^data:image\//.test(dataUrl) || !a.isConnected) return;
+      var img = document.createElement('img'); img.alt = a.getAttribute('data-name') || 'photo'; img.src = dataUrl; a.textContent = ''; a.appendChild(img);
+    }
+    function pumpPhotos() {
+      while (photoBusy < 3 && photoQueue.length) {
+        (function (job) {
+          photoBusy++;
+          api('vehicleFlagPhoto', { fileId: job.fid, size: 'thumb' }).then(function (j) { if (j && j.ok) { photoCache[job.fid] = j.dataUrl; showThumb(job.a, j.dataUrl); } else if (job.a.isConnected) job.a.textContent = 'photo unavailable'; })
+            .catch(function () {}).then(function () { photoBusy--; pumpPhotos(); });
+        })(photoQueue.shift());
+      }
+    }
+    function openFull(fid, name) {
+      var box = document.createElement('div'); box.className = 'vf-lightbox'; box.textContent = 'Loading photo…';
+      box.onclick = function () { box.remove(); }; root.appendChild(box);
+      api('vehicleFlagPhoto', { fileId: fid, size: 'full' }).then(function (j) {
+        if (!j || !j.ok || !/^data:image\//.test(j.dataUrl)) { box.textContent = 'Photo unavailable'; return; }
+        box.textContent = ''; var img = document.createElement('img'); img.alt = name || 'photo'; img.src = j.dataUrl; box.appendChild(img);
+      }).catch(function (e) { box.textContent = e.message; });
+    }
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var lb = root.querySelector('.vf-lightbox'); if (lb) lb.remove(); } });
+
+    /* ---------- boot ---------- */
+    function boot() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        new MutationObserver(function () { if (view === 'launch') placeTile(); }).observe(dash, { childList: true, subtree: true });
+      }
+      station = readStation(); paintOwn();
+      window.addEventListener('hashchange', route);
+      route();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  })();
+  </script>
+</div>

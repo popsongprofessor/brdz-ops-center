@@ -1,0 +1,49 @@
+--- vans-block.html	2026-12-07 23:42:08.376773652 -0500
++++ vans-block.NEXT.html	2026-12-08 10:46:56.560475475 -0500
+@@ -157,6 +157,11 @@
+     insurancePerDay: 12.38, insuranceFreeDays: 30, includeInsurance: true, acquireVendor: 'Merchants', acquireLeadDays: 7, merchantsNoticeBizDays: 2
+   };
+   var SHOP = { DII5: 6, DII4: 3 };
++  /* Amazon PCS per van per month by station. PARAMS.pcs = DII4 PCS (printed 9/28/2026); DII5 = DII5 PCS (printed 9/9/2026). */
++  var PCS_STATION = {
++    DII5: { rivian: 600, std: 550, cdv: 525, lmr: 1400, rentalBranded: 1950, rentalUnbranded: 1125, dspLease: 1125, dspOwned: 1125 }
++  };
++  var PCS_CARD = { DII5: 'DII5 card, 9/9/2026', DII4: 'DII4 card, 9/28/2026' };
+   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+   function num(v, d) { var n = parseFloat(v); return isFinite(n) ? n : d; }
+   function isObj(o) { return o && typeof o === 'object' && !Array.isArray(o); }
+@@ -223,6 +228,7 @@
+     var vl = (live.vanList || []).filter(function (r) { return r.stationCode === station; });
+     var fleet = vl.length ? fleetFromRows(vl, station) : { branded: clone(S.branded), owned: S.owned, grounded: S.grounded, total: S.total, cohorts: clone(S.cohorts) };
+     var p = clone(PARAMS); p.shop = SHOP[station] !== undefined ? SHOP[station] : PARAMS.shop;
++    if (PCS_STATION[station]) p.pcs = deepMerge(p.pcs, PCS_STATION[station]);
+     var past = (live.pastPL && live.pastPL[station] && live.pastPL[station].length) ? live.pastPL[station] : ((D.pastPL || {})[station] || []);
+     return { station: station, weeks: weeks, fleet: fleet, params: p, pastPL: past, fleetSource: vl.length ? 'live' : 'snapshot' };
+   }
+@@ -407,7 +413,7 @@
+   /* Version guard used by the client before overwriting (mirrors the server check). */
+   function canSave(localBase, serverVersion) { return (localBase || 0) === (serverVersion || 0); }
+ 
+-  return { PARAMS: PARAMS, SHOP: SHOP, WK: WK, defaults: defaults, merge: merge, compute: compute, past: past, repair: repair, perVan: perVan, insWk: insWk, fleetFromRows: fleetFromRows, canSave: canSave, md: md, addDays: addDays, minusBizDays: minusBizDays, deepMerge: deepMerge };
++  return { PARAMS: PARAMS, SHOP: SHOP, PCS_STATION: PCS_STATION, PCS_CARD: PCS_CARD, WK: WK, defaults: defaults, merge: merge, compute: compute, past: past, repair: repair, perVan: perVan, insWk: insWk, fleetFromRows: fleetFromRows, canSave: canSave, md: md, addDays: addDays, minusBizDays: minusBizDays, deepMerge: deepMerge };
+ })();
+ /*ENGINE-END*/
+ 
+@@ -565,7 +571,7 @@
+       num('Insurance per van per day', 'insurancePerDay', P, o, 'any', 'Fleet P&L rate $86.66/van/week = $12.38/day, confirmed by Clifford 12/7/2026') +
+       num('Free insurance days after activation', 'insuranceFreeDays', P, o, 1, '30 = short-term rentals are not scheduled on the policy until they pass 30 days; 0 = flat daily rate from day one') +
+       '<label>Include insurance <select data-p="includeInsurance" class="' + e('includeInsurance') + '"><option value="true"' + (P.includeInsurance ? ' selected' : '') + '>Yes</option><option value="false"' + (!P.includeInsurance ? ' selected' : '') + '>No</option></select></label>' +
+-      '<div class="hd">Amazon PCS, per van per month (DII4 card, 9/28/2026)</div>' +
++      '<div class="hd">Amazon PCS, per van per month (' + (VP.PCS_CARD[station()] || VP.PCS_CARD.DII4) + ')</div>' +
+       num('Rivian (Amazon-owned)', 'pcs.rivian', P, o) + num('Standard (Amazon-owned)', 'pcs.std', P, o) + num('CDV (Amazon-owned)', 'pcs.cdv', P, o) +
+       num('LMR', 'pcs.lmr', P, o) + num('DSP leased van', 'pcs.dspLease', P, o) + num('DSP owned van', 'pcs.dspOwned', P, o) +
+       num('Rental, branded', 'pcs.rentalBranded', P, o) + num('Rental, unbranded', 'pcs.rentalUnbranded', P, o) +
+@@ -635,7 +641,7 @@
+       'EFR = max(authorized routes, branded vans) + allowance + supplemental. Amazon pays min(fleet, EFR) vans, in this order: branded, LMR, DSP leased, DSP owned, then 3P rentals.',
+       'Rentals are paid at the ' + (inp.params.rentalLine === 'unbranded' ? 'unbranded' : 'branded') + ' rental PCS line ($' + (inp.params.rentalLine === 'unbranded' ? inp.params.pcs.rentalUnbranded : inp.params.pcs.rentalBranded) + '/month = ' + $f(VP.compute(inp).rentalRateWeekly) + '/week). Monthly rates × 7/30 = weekly.',
+       'Insurance: $' + inp.params.insurancePerDay + ' per van per day ($' + (inp.params.insurancePerDay * 7).toFixed(2) + '/week) on every van that is on the policy, free for the first ' + inp.params.insuranceFreeDays + ' days after activation (short-term rentals are scheduled on the policy only after 30 days). Rate = the Fleet P&L weekly insurance ($86.66/van), confirmed by Clifford on 12/7/2026. Activation dates come from the Cortex van list; vans the plan adds get the free days; branded and owned vans are treated as past their free days. Returned vans stop costing insurance.',
+-      'PCS rates are from the DII4 PCS (printed 9/28/2026). The DII5 PCS has not been found; DII5 uses the same rates until it is.',
++      'PCS rates: DII5 uses the DII5 PCS (printed 9/9/2026); DII4 uses the DII4 PCS (printed 9/28/2026). A rate typed in Assumptions for a station overrides its card default.',
+       'Returns: Budget and LMRs can go back day-of; Merchants needs ' + inp.params.merchantsNoticeBizDays + ' business days\' notice plus a PAVE audit. A van is returned only if it is not needed in the next ' + inp.params.lookahead + ' weeks' + (inp.params.keepPaid ? ' and Amazon is not paying for it (the fleet never drops below the larger of van need and EFR)' : '') + '. Vendor leases are returnable only at their end date. Branded and owned vans are never returned.',
+       'Routes and authorized routes come from Cortex route commitments (peak-day max route target)' + (live.commitments && live.commitments.length ? ', refreshed from the "Route Commitments" tab' : ', snapshot ' + DEFAULTS.asOf) + '. Weeks marked "carried" repeat the last week Cortex published.'
+     ].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');

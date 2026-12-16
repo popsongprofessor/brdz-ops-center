@@ -1,0 +1,472 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): NIGHTTIME ROSTERING  (Dispatch tool)  ·  no PIN
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected Operations Center page,
+     below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Nighttime Rostering" tile on the Dispatch page (#/dispatch), next to the other Dispatch tiles,
+       - shows the tool at #/dispatch/night-roster.
+     Data (read-only, gviz CSV): "BRDZ Late RTS Data" tab RosterInputs (compiled 7:00 PM station time by Lucy from the Cortex schedule,
+     6-week pace by vehicle group, Van Affinity days and 7-day call-outs). The page writes NOTHING anywhere and never changes Cortex:
+     dispatch builds the roster here and enters it in Cortex. Picks are kept in this browser only (localStorage, per station + day).
+     The page holds NO phone numbers, transporter ids, emails or keys.
+     Generated file: edit /workspace/night-roster/src/ and run node build.js.
+     ============================================================ -->
+<div id="nr-root" class="nr-root" data-nr-view="off">
+  <style>
+    body:has(#nr-root[data-nr-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#nr-root[data-nr-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#nr-root[data-nr-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#nr-root[data-nr-view="report"]) #mc-root, body:has(#nr-root[data-nr-view="report"]) #dv-root,
+    body:has(#nr-root[data-nr-view="report"]) #lr-root, body:has(#nr-root[data-nr-view="report"]) #edv-root,
+    body:has(#nr-root[data-nr-view="report"]) #va-root, body:has(#nr-root[data-nr-view="report"]) #ll-root,
+    body:has(#nr-root[data-nr-view="report"]) #pr-root, body:has(#nr-root[data-nr-view="report"]) .sqs-block-code div[id$="-root"]:not(#nr-root) { display: none !important; }
+
+    .nr-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .nr-root[data-nr-view="off"] { display: none !important; }
+    .nr-root[data-nr-view="launch"] { background: transparent; }
+    .nr-root[data-nr-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .nr-root *, .nr-root *::before, .nr-root *::after { box-sizing: border-box; }
+    .nr-root h2, .nr-root h3, .nr-root p { margin: 0; }
+    .nr-root [hidden] { display: none !important; }
+
+    a.nr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; text-align: left; }
+    a.nr-tile:hover, a.nr-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.nr-tile .nr-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.nr-tile .nr-icon svg { width: 34px; height: 34px; }
+    a.nr-tile .nr-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.nr-tile .nr-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .nr-root .nr-launch { padding: 0 32px 28px; }
+    .nr-root .nr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .nr-root .nr-body { padding: 28px 32px; }
+    .nr-root .nr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .nr-root .nr-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .nr-root .nr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .nr-root h2.nr-h { font-size: 22px; font-weight: 800; }
+    .nr-root h3.nr-step { font-size: 18px; font-weight: 800; margin: 0 0 4px; }
+    .nr-root .nr-step .n { display: inline-flex; width: 26px; height: 26px; border-radius: 999px; background: var(--red); color: #fff; font-size: 14px; align-items: center; justify-content: center; margin-right: 8px; vertical-align: 2px; }
+    .nr-root .nr-lede { color: var(--muted); margin: 4px 0 14px; max-width: 920px; }
+    .nr-root .nr-sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+    .nr-root .nr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .nr-root .nr-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .nr-root .nr-btn.big { font-size: 17px; padding: 12px 22px; border-radius: 10px; }
+    .nr-root .nr-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .nr-root .nr-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .nr-root .nr-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .nr-root .nr-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .nr-root .nr-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .nr-root .nr-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .nr-root .nr-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); }
+    .nr-root .nr-note.warn { background: var(--warn-bg); color: var(--warn); }
+    .nr-root .nr-note.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .nr-root .nr-note.good { background: var(--good-bg); color: var(--good); font-weight: 600; }
+    .nr-root .nr-note ul { margin: 4px 0 0; padding-left: 20px; }
+    .nr-root .nr-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .nr-root .nr-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .nr-root .nr-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .nr-root .nr-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .nr-root .nr-panel.built { border: 2px solid var(--red); }
+    .nr-root .nr-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+    .nr-root .nr-counts label { display: block; font-size: 13px; font-weight: 700; color: var(--ink); }
+    .nr-root .nr-counts input { width: 100%; font: inherit; font-size: 18px; font-weight: 700; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; background: #fff; color: var(--ink); }
+    .nr-root .nr-counts input:focus { outline: 2px solid var(--red); outline-offset: 0; }
+    .nr-root .nr-counts .hint { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .nr-root .nr-picksum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+    .nr-root .nr-find { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; max-width: 320px; margin-bottom: 10px; background: #fff; color: var(--ink); }
+    .nr-root .nr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .nr-root .nr-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .nr-root .nr-card .k { font-size: 13px; color: var(--muted); }
+    .nr-root .nr-card .v { font-size: 26px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+    .nr-root .nr-card.bud { background: #FFFBEA; border: 2px dashed #A16207; }
+    .nr-root .nr-tablewrap { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; overflow-x: auto; }
+    .nr-root .nr-scroll { max-height: 560px; overflow: auto; }
+    .nr-root table.nr-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .nr-root .nr-t th, .nr-root .nr-t td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .nr-root .nr-t th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+    .nr-root .nr-t td.nw { white-space: nowrap; }
+    .nr-root .nr-t td.nm { font-weight: 700; }
+    .nr-root .nr-t tr.bud td { background: #FFFBEA; }
+    .nr-root .nr-t tr.locked td { color: #4B5563; }
+    .nr-root .nr-t select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+    .nr-root .nr-t input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--red); cursor: pointer; margin: 0 6px 0 0; vertical-align: -3px; }
+    .nr-root .nr-t label.ov { font-size: 13px; white-space: nowrap; cursor: pointer; }
+    .nr-root .nr-role { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12.5px; white-space: nowrap; border: 1px solid transparent; }
+    .nr-root .r-C0 { background: #7CCEE9; color: #0B3B4C; }
+    .nr-root .r-LD { background: #E9C6E4; color: #5B2150; }
+    .nr-root .r-ORE-Driver, .nr-root .r-ORE-Trainer, .nr-root .r-ORE { background: #B5EBF3; color: #0E4B57; }
+    .nr-root .r-Nursery { background: var(--good-bg); color: var(--good); }
+    .nr-root .r-Sweeper { background: #E5E7EB; color: #374151; }
+    .nr-root .r-EDV { background: #DBEAFE; color: #1E40AF; }
+    .nr-root .r-Gas { background: #FFEDD5; color: #9A3412; }
+    .nr-root .r-BUD { background: #FCDE4D; color: #5C3D00; border: 2px dashed #A16207; letter-spacing: .6px; }
+    .nr-root .r-Not-needed { background: #F3F4F6; color: #6B7280; }
+    .nr-root .r-Unrostered { background: var(--bad-bg); color: var(--bad); }
+    .nr-root .r-Driver { background: #FFE4DC; color: #8A2E12; }
+    .nr-root .nr-flag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin: 0 4px 3px 0; white-space: nowrap; background: #F3F4F6; color: #374151; }
+    .nr-root .nr-flag.bad { background: var(--bad-bg); color: var(--bad); }
+    .nr-root .nr-flag.warn { background: var(--warn-bg); color: var(--warn); }
+    .nr-root .nr-flag.good { background: var(--good-bg); color: var(--good); }
+    .nr-root .nr-ovtag { display: inline-block; margin-left: 6px; font-size: 11.5px; font-weight: 800; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 0 5px; }
+    .nr-root .nr-why { font-size: 13px; color: #4B5563; }
+    .nr-root .nr-small { font-size: 12.5px; color: var(--muted); }
+    .nr-root .nr-buildbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .nr-root .nr-dirty { color: var(--warn); font-weight: 700; font-size: 14px; }
+    .nr-root .nr-foot { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+    .nr-root h4.nr-h4 { font-size: 15px; font-weight: 800; margin: 18px 0 8px; }
+    @media (max-width: 720px) {
+      .nr-root .nr-body { padding: 18px 14px; } .nr-root .nr-launch { padding: 0 16px 20px; } .nr-root .nr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+      a.nr-tile { padding: 16px; } a.nr-tile .nr-name { font-size: 16px; }
+      .nr-root .nr-panel { padding: 12px; }
+      .nr-root .nr-counts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .nr-root .nr-tablewrap { overflow-x: visible; } .nr-root .nr-scroll { max-height: none; overflow: visible; }
+      .nr-root table.nr-t, .nr-root .nr-t thead, .nr-root .nr-t tbody { display: block; width: 100%; }
+      .nr-root .nr-t thead { display: none; }
+      .nr-root .nr-t tbody tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 6px; }
+      .nr-root .nr-t tbody td { display: block; border: 0; padding: 2px 6px; white-space: normal !important; }
+      .nr-root .nr-t tbody td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; font-weight: 700; }
+      .nr-root .nr-cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .nr-root .nr-buildbar .nr-btn { width: 100%; }
+      .nr-root .nr-find { max-width: none; }
+    }
+  </style>
+
+  <div class="nr-launch" data-nr="launch" hidden>
+    <div class="nr-grid">
+      <a class="bd-tile nr-tile" data-nr="tile" href="#/dispatch/night-roster">
+        <div class="nr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/><path d="M8 13h4"/><path d="M8 16.5h6"/></svg></div>
+        <div><div class="nr-name">Nighttime Rostering</div><div class="nr-desc">Build tomorrow's roster: EDV vs Gas by pace and van affinity, ORE, Nursery, Sweepers and BUDs</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="nr-body" data-nr="report" hidden>
+    <div class="nr-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Nighttime Rostering</div>
+    <div class="nr-titlerow">
+      <h2 class="nr-h">Nighttime Rostering · <span data-nr="st">DII5</span></h2>
+      <div class="nr-actions">
+        <button type="button" class="nr-btn" data-nr="reload" title="Read the compiled roster inputs again">&#8635; Refresh</button>
+        <button type="button" class="nr-btn" data-nr="reset" title="Double-click: clear your picks and counts for this station and day">Reset</button>
+      </div>
+    </div>
+    <p class="nr-lede">Tomorrow's scheduled drivers from the Cortex schedule, compiled by Lucy at 7:00 PM station time. <b>Step 1:</b> check the route counts and pick the ORE trainers and sweepers (and any EDV/Gas affinity overrides). <b>Step 2:</b> press <b>Build Roster</b> and work from the table alongside Cortex. Nothing here changes Cortex.</p>
+    <div class="nr-seg" data-nr="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="true">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="false">DII4</button>
+    </div>
+    <div class="nr-status" data-nr="status" role="status"></div>
+    <div data-nr="notes"></div>
+    <div class="nr-msg" data-nr="msg" hidden></div>
+    <div data-nr="data" hidden>
+      <section class="nr-panel" data-nr="step1">
+        <h3 class="nr-step"><span class="n">1</span>Pre-assignment</h3>
+        <p class="nr-sub" data-nr="s1sub"></p>
+        <div class="nr-counts" data-nr="counts"></div>
+        <div class="nr-picksum" data-nr="picksum"></div>
+        <input type="search" class="nr-find" data-nr="find" placeholder="Find a driver…" aria-label="Find a driver">
+        <div class="nr-tablewrap"><div class="nr-scroll"><table class="nr-t"><thead><tr>
+          <th>Driver</th><th>Shift</th><th>Cortex block</th><th>Best fit</th><th>Flags</th><th>Pick role</th><th>Affinity override</th>
+        </tr></thead><tbody data-nr="tb1"></tbody></table></div></div>
+        <div class="nr-buildbar">
+          <span data-nr="dirty" class="nr-small"></span>
+          <button type="button" class="nr-btn primary big" data-nr="build">Build Roster</button>
+        </div>
+      </section>
+      <section class="nr-panel built" data-nr="step2" hidden>
+        <h3 class="nr-step"><span class="n">2</span>Roster for <span data-nr="day2"></span></h3>
+        <p class="nr-sub" data-nr="s2sub"></p>
+        <div class="nr-cards" data-nr="cards"></div>
+        <div data-nr="warn"></div>
+        <div class="nr-tablewrap"><table class="nr-t"><thead><tr>
+          <th>Role</th><th>Driver</th><th>Shift</th><th>Vehicle</th><th>Pace · 6 wk</th><th>Affinity · 30 d</th><th>Flags</th><th>In Cortex now</th><th>Why</th>
+        </tr></thead><tbody data-nr="tb2"></tbody></table></div>
+        <div data-nr="unr"></div>
+        <p class="nr-foot" data-nr="foot2"></p>
+      </section>
+    </div>
+  </div>
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('nr-root');
+    if (!root || root.getAttribute('data-nr-ready')) return;
+    root.setAttribute('data-nr-ready', '1');
+    /* ---------- settings (nothing private: the link-shared sheet id only) ---------- */
+    var LRTS_SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // "BRDZ Late RTS Data": RosterInputs
+    var FETCH_TIMEOUT_MS = 25000;
+    /*__ENGINE__*/
+    var E = NREngine, STATIONS = E.STATIONS;
+    function q(k) { return root.querySelector('[data-nr="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'own', 'reload', 'reset', 'status', 'notes', 'msg', 'data', 'step1', 's1sub', 'counts', 'picksum', 'find', 'tb1', 'dirty', 'build', 'step2', 'day2', 's2sub', 'cards', 'warn', 'tb2', 'unr', 'foot2'].forEach(function (k) { el[k] = q(k); });
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function td(tr, label, content, cls) { var c = mk('td', cls || ''); if (label) c.setAttribute('data-l', label); if (content && content.nodeType) c.appendChild(content); else c.textContent = content == null ? '' : String(content); tr.appendChild(c); return c; }
+    function setStatus(m) { el.status.textContent = m; }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'nr-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; el.data.hidden = true; }
+    function note(content, kind, into) { var n = mk('div', 'nr-note' + (kind ? ' ' + kind : '')); if (typeof content === 'string') n.textContent = content; else n.appendChild(content); (into || el.notes).appendChild(n); return n; }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(id, name, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = objects(parseCsv(text));
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          if (must && !o.length && String(text).toLowerCase().indexOf(must.toLowerCase()) < 0) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpack(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+    function clock(ms, tz) { try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(+ms)); } catch (e) { return ''; } }
+    function niceDay(d) { var t = new Date(d + 'T12:00:00Z'); return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(t); }
+    /* ---------- picks kept in this browser, per station + rostered day ---------- */
+    function dKey(st, d) { return 'brdzNightRoster:' + st + ':' + d; }
+    function loadDraft(st, d) { try { var o = JSON.parse(localStorage.getItem(dKey(st, d)) || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } }
+    function saveDraft() { if (!cur) return; try { localStorage.setItem(dKey(cur.st, cur.day), JSON.stringify(draft)); } catch (e) {} }
+    function pruneOld() { try { var keep = {}; ['DII5', 'DII4'].forEach(function (s) { var t = E.dayIn(Date.now(), STATIONS[s].tz); [t, E.addDays(t, 1), E.addDays(t, 2)].forEach(function (d) { keep[dKey(s, d)] = 1; }); }); for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('brdzNightRoster:') === 0 && !keep[k]) localStorage.removeItem(k); } } catch (e) {} }
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (x) {} paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+    function onStationChanged() { el.st.textContent = station; paintOwn(); if (view === 'report') load(); }
+    /* ---------- tile placement: same shared hook as the other Dispatch blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+    /* ---------- state ---------- */
+    var cur = null, draft = null, busy = false, built = null, builtSig = '';
+    var COUNT_FIELDS = [['edv', 'EDV routes'], ['gas', 'Gas routes'], ['nursery', 'Nursery blocks'], ['c0', 'Cycle 0 (C0)'], ['ld', 'Lead Driver'], ['ore', 'ORE pairs'], ['sweep', 'Sweepers'], ['bud', 'BUDs']];
+    function freshDraft(inp) { var c = {}; COUNT_FIELDS.forEach(function (f) { c[f[0]] = String(inp.counts[f[0]] == null ? 0 : inp.counts[f[0]]); }); return { counts: c, trainers: {}, sweepers: {}, overrides: {}, built: false }; }
+    function sig() { return JSON.stringify([draft.counts, draft.trainers, draft.sweepers, draft.overrides]); }
+    function pickDay(rows, st) {
+      var tz = STATIONS[st].tz, today = E.dayIn(Date.now(), tz), tom = E.addDays(today, 1);
+      var ok = rows.filter(function (x) { return String(x.station).toUpperCase() === st && String(x.status).toLowerCase() === 'ok'; });
+      var want = ok.filter(function (x) { return x.tomorrowdate === tom; });
+      if (!want.length) want = ok.filter(function (x) { return x.tomorrowdate >= today; });
+      want.sort(function (a, b) { return String(a.tomorrowdate).localeCompare(String(b.tomorrowdate)) || (+b.compiledat || 0) - (+a.compiledat || 0); });
+      if (want.length && want[0].tomorrowdate === tom) return want[0];
+      want.sort(function (a, b) { return (+b.compiledat || 0) - (+a.compiledat || 0); });
+      return want[0] || null;
+    }
+    function load() {
+      if (busy) return Promise.resolve();
+      busy = true; el.reload.disabled = true;
+      var st = station;
+      clear(el.notes); el.msg.hidden = true; setStatus('Reading tomorrow\'s roster inputs…');
+      return fetchTab(LRTS_SHEET_ID, 'RosterInputs', 'tomorrowdate').then(function (rows) {
+        if (st !== station) return;
+        var row = pickDay(rows, st), inp = row ? unpack(row) : null;
+        if (!inp) { cur = null; setStatus(''); showMsg('Tomorrow\'s roster inputs aren\'t compiled yet.', 'Lucy compiles them from the Cortex schedule at 7:00 PM ' + STATIONS[st].zone + '. Press Refresh after that.'); return; }
+        cur = { st: st, day: inp.tomorrowDate, tz: STATIONS[st].tz, inp: inp, at: Date.now() };
+        draft = loadDraft(st, cur.day) || freshDraft(inp);
+        COUNT_FIELDS.forEach(function (f) { if (draft.counts[f[0]] == null) draft.counts[f[0]] = String(inp.counts[f[0]] || 0); });
+        ['trainers', 'sweepers', 'overrides'].forEach(function (k) { draft[k] = draft[k] || {}; });
+        built = null; builtSig = '';
+        if (draft.built) doBuild(true);
+        render();
+      }).catch(function (e) {
+        var m = String(e && e.message || e); setStatus('');
+        showMsg('Could not read the roster inputs.', /not shared|missing/.test(m) ? 'The sheet is not link-shared or the RosterInputs tab is missing (' + m + ').' : 'Check the connection and press Refresh (' + m + ').', true);
+      }).then(function () { busy = false; el.reload.disabled = false; });
+    }
+    /* ---------- Step 1 ---------- */
+    function bestFit(d, means) {
+      var set = { affinityWeight: cur.inp.settings ? cur.inp.settings.affinityWeight : 3, unknownPenalty: 10, shrinkDays: 2 };
+      var fe = E.fit(d, 'EDV', means, set), fg = E.fit(d, 'Gas', means, set);
+      return fe === -Infinity ? 'Gas' : fe >= fg ? 'EDV' : 'Gas';
+    }
+    function flagsOf(d, into) {
+      if (d.nursery) into.appendChild(mk('span', 'nr-flag good', 'Nursery'));
+      if (d.ncns7) into.appendChild(mk('span', 'nr-flag bad', 'NCNS 7d'));
+      if (d.co7 && d.co7.length && !(d.ncns7 && d.co7.every(function (x) { return x.type === 'NCNS'; }))) into.appendChild(mk('span', 'nr-flag warn', 'Call-Out 7d' + (d.co7.length > 1 ? ' ×' + d.co7.length : '')));
+      if (d.block === 'C0' || d.block === 'LD' || d.block === 'ORE') into.appendChild(mk('span', 'nr-flag', d.block));
+      if (d.edvOk === false) into.appendChild(mk('span', 'nr-flag', 'No EDV qual'));
+      if (d.co7 && d.co7.length) into.title = d.co7.map(function (x) { return x.date + ' ' + x.type; }).join(', ');
+      return into;
+    }
+    function blockBadge(d) { var b = d.block === 'ORE' ? 'ORE' : d.block, txt = b === 'ORE' ? 'ORE (Training)' : b === 'Driver' ? (d.nursery ? 'Driver · Nursery' : 'Driver') : b; return mk('span', 'nr-role r-' + (d.nursery && b === 'Driver' ? 'Nursery' : b), txt); }
+    function renderCounts() {
+      clear(el.counts);
+      COUNT_FIELDS.forEach(function (f) {
+        var w = mk('div'), lab = mk('label', '', f[1]), inp = document.createElement('input');
+        inp.type = 'number'; inp.min = '0'; inp.step = '1'; inp.inputMode = 'numeric'; inp.value = draft.counts[f[0]]; inp.setAttribute('data-count', f[0]);
+        inp.addEventListener('input', function () { draft.counts[f[0]] = inp.value; saveDraft(); paintDirty(); paintPickSum(); });
+        lab.appendChild(inp); w.appendChild(lab);
+        var c = cur.inp.counts[f[0]], src = f[0] === 'sweep' ? 'dispatch picks' : f[0] === 'bud' ? 'default ' + E.DEFAULTS.budDefault + (c > E.DEFAULTS.budDefault ? ' (Cortex BUD shifts ' + c + ')' : '') : (f[0] === 'c0' || f[0] === 'ld' ? 'Cortex shifts: ' : 'Cortex blocks: ') + c;
+        w.appendChild(mk('div', 'hint', src)); el.counts.appendChild(w);
+      });
+    }
+    function paintPickSum() {
+      clear(el.picksum);
+      var n = function (o) { return Object.keys(o).filter(function (k) { return o[k]; }).length; };
+      var oreNeed = Math.max(parseInt(draft.counts.ore, 10) || 0, cur.inp.drivers.filter(function (d) { return d.block === 'ORE'; }).length), swNeed = parseInt(draft.counts.sweep, 10) || 0;
+      var a = n(draft.trainers), b = n(draft.sweepers);
+      el.picksum.appendChild(mk('span', 'nr-flag' + (a < oreNeed ? ' warn' : ' good'), 'ORE trainers picked ' + a + ' of ' + oreNeed));
+      el.picksum.appendChild(mk('span', 'nr-flag' + (b < swNeed ? ' warn' : ' good'), 'Sweepers picked ' + b + ' of ' + swNeed));
+      el.picksum.appendChild(mk('span', 'nr-flag', 'Affinity overrides ' + n(draft.overrides)));
+    }
+    function renderStep1() {
+      var inp = cur.inp, means = E.groupMeans(inp.drivers), f = String(el.find.value || '').toLowerCase();
+      el.s1sub.textContent = inp.drivers.length + ' scheduled in Cortex for ' + niceDay(cur.day) + ' · route counts from ' + inp.countsSource + '. Locked Cortex blocks (C0, Lead DA, Training/ORE, BUD) are kept; everyone else can be picked.';
+      renderCounts(); paintPickSum();
+      clear(el.tb1);
+      inp.drivers.forEach(function (d) {
+        if (f && d.name.toLowerCase().indexOf(f) < 0) return;
+        var locked = d.block !== 'Driver';
+        var tr = mk('tr', locked ? 'locked' : ''); tr.setAttribute('data-name', d.name);
+        td(tr, '', d.name, 'nm');
+        td(tr, 'Shift', d.start || d.shift || '', 'nw');
+        td(tr, 'Cortex block', blockBadge(d));
+        var bf = locked ? '—' : bestFit(d, means); var bfc = mk('span');
+        if (!locked) { bfc.appendChild(mk('span', 'nr-role r-' + bf, bf)); bfc.appendChild(mk('div', 'nr-small', 'EDV ' + E.paceText(d.pace && d.pace.EDV) + ' · Gas ' + E.paceText(d.pace && d.pace.Gas))); } else bfc.textContent = '—';
+        td(tr, 'Best fit', bfc);
+        td(tr, 'Flags', flagsOf(d, mk('span')));
+        var c6;
+        if (locked || d.nursery) { c6 = mk('span', 'nr-small', locked ? 'Locked (' + d.block + ')' : 'Nursery (auto)'); }
+        else {
+          c6 = document.createElement('select'); c6.setAttribute('data-pick', d.name); c6.setAttribute('aria-label', 'Pick a role for ' + d.name);
+          [['', '— Route —'], ['trainer', 'ORE trainer'], ['sweeper', 'Sweeper']].forEach(function (o) { var op = mk('option', '', o[1]); op.value = o[0]; c6.appendChild(op); });
+          c6.value = draft.trainers[d.name] ? 'trainer' : draft.sweepers[d.name] ? 'sweeper' : '';
+          c6.addEventListener('change', function () { delete draft.trainers[d.name]; delete draft.sweepers[d.name]; if (c6.value === 'trainer') draft.trainers[d.name] = true; if (c6.value === 'sweeper') draft.sweepers[d.name] = true; saveDraft(); paintPickSum(); paintDirty(); });
+        }
+        td(tr, 'Pick role', c6);
+        var c7;
+        if (locked || d.nursery) c7 = mk('span', 'nr-small', '—');
+        else {
+          c7 = mk('label', 'ov'); var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!draft.overrides[d.name]; cb.setAttribute('data-ov', d.name);
+          var other = bf === 'EDV' ? 'Gas' : 'EDV'; if (other === 'EDV' && d.edvOk === false) { cb.disabled = true; }
+          cb.addEventListener('change', function () { if (cb.checked) draft.overrides[d.name] = true; else delete draft.overrides[d.name]; saveDraft(); paintPickSum(); paintDirty(); });
+          c7.appendChild(cb); c7.appendChild(document.createTextNode('Build ' + other));
+        }
+        td(tr, 'Affinity override', c7);
+        el.tb1.appendChild(tr);
+      });
+      paintDirty();
+    }
+    function paintDirty() {
+      if (!built) { el.dirty.textContent = 'Pick the ORE trainers and sweepers first, then build.'; el.dirty.className = 'nr-small'; el.build.textContent = 'Build Roster'; return; }
+      if (sig() !== builtSig) { el.dirty.textContent = 'Changes since the last build: press Rebuild Roster.'; el.dirty.className = 'nr-dirty'; el.build.textContent = 'Rebuild Roster'; }
+      else { el.dirty.textContent = 'Roster built ' + clock(built.at, cur.tz) + ' ' + STATIONS[cur.st].zone + '. Change anything above and rebuild.'; el.dirty.className = 'nr-small'; el.build.textContent = 'Rebuild Roster'; }
+    }
+    /* ---------- Step 2 ---------- */
+    function doBuild(silent) {
+      var res = E.build(cur.inp, draft.counts, { trainers: draft.trainers, sweepers: draft.sweepers, overrides: draft.overrides }, cur.inp.settings || {});
+      built = { res: res, at: Date.now() }; builtSig = sig(); draft.built = true; saveDraft();
+      if (!silent) { renderStep2(); paintDirty(); el.step2.scrollIntoView && el.step2.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+    function vehCell(r) {
+      var w = mk('span');
+      if (r.role === 'EDV' || r.role === 'Gas') { w.appendChild(mk('b', '', r.role)); if (r.override) { var t = mk('span', 'nr-ovtag', 'OVERRIDE'); t.title = 'Dispatch override: building ' + r.role + ' affinity'; w.appendChild(t); } }
+      else w.textContent = '—';
+      return w;
+    }
+    function cortexNow(d) { if (!d.cortexNow) return 'Not assigned yet'; return d.cortexNow.svc.replace(/^Standard Parcel( Electric)? - /, '').replace(/ - US$/, ''); }
+    function renderStep2() {
+      var res = built.res, s = res.summary, inp = cur.inp;
+      el.step2.hidden = false; el.day2.textContent = niceDay(cur.day) + ' · ' + cur.st;
+      el.s2sub.textContent = 'EDV vs Gas uses each driver\'s average minutes ahead/behind plan by vehicle group over the last ' + ((inp.settings && inp.settings.paceDays) || 42) + ' days plus ' + ((inp.settings && inp.settings.affinityWeight) || 3) + ' min of credit per Van Affinity day in that group (last ' + ((inp.settings && inp.settings.affinityDays) || 30) + ' days). Drivers with a call-out or NCNS in the last ' + ((inp.settings && inp.settings.recentDays) || 7) + ' days only get routes after reliable drivers and never go on BUD.';
+      clear(el.cards);
+      [['EDV routes', s.edv + ' / ' + s.edvNeed], ['Gas routes', s.gas + ' / ' + s.gasNeed], ['Nursery', s.nursery], ['C0 · LD', s.c0 + ' · ' + s.ld], ['ORE drivers · trainers', s.oreD + ' · ' + s.oreT], ['Sweepers', s.sweep], ['BUD', s.bud + ' / ' + s.budNeed, 'bud'], ['Unrostered', s.unrostered]].forEach(function (c) { var d = mk('div', 'nr-card' + (c[2] ? ' ' + c[2] : '')); d.appendChild(mk('div', 'k', c[0])); d.appendChild(mk('div', 'v', c[1])); el.cards.appendChild(d); });
+      clear(el.warn);
+      if (res.warn.length) { var box = mk('div'); box.appendChild(mk('b', '', 'Check before entering in Cortex:')); var ul = mk('ul'); res.warn.forEach(function (w) { ul.appendChild(mk('li', '', w)); }); box.appendChild(ul); note(box, 'warn', el.warn); }
+      else note('Every slot is filled.', 'good', el.warn);
+      clear(el.tb2);
+      res.rows.filter(function (r) { return r.role !== 'Unrostered' && r.role !== 'Not needed'; }).forEach(function (r) {
+        var d = r.d, tr = mk('tr', r.role === 'BUD' ? 'bud' : ''); tr.setAttribute('data-role', r.role); tr.setAttribute('data-name', r.name);
+        td(tr, '', mk('span', 'nr-role r-' + r.role.replace(/\s+/g, '-'), r.role));
+        td(tr, 'Driver', r.name, 'nm');
+        td(tr, 'Shift', d.start || '', 'nw');
+        td(tr, 'Vehicle', vehCell(r), 'nw');
+        td(tr, 'Pace · 6 wk', 'EDV ' + E.paceText(d.pace && d.pace.EDV) + ' · Gas ' + E.paceText(d.pace && d.pace.Gas));
+        td(tr, 'Affinity · 30 d', 'EDV ' + ((d.aff && d.aff.EDV) || 0) + 'd · Gas ' + ((d.aff && d.aff.Gas) || 0) + 'd', 'nw');
+        td(tr, 'Flags', flagsOf(d, mk('span')));
+        td(tr, 'In Cortex now', cortexNow(d));
+        td(tr, 'Why', mk('span', 'nr-why', r.why));
+        el.tb2.appendChild(tr);
+      });
+      clear(el.unr);
+      var unr = res.rows.filter(function (r) { return r.role === 'Unrostered'; }), nn = res.rows.filter(function (r) { return r.role === 'Not needed'; });
+      el.unr.appendChild(mk('h4', 'nr-h4', 'Unrostered (Recent Call-Out / NCNS) · ' + unr.length));
+      if (unr.length) {
+        var w = mk('div', 'nr-tablewrap'), t = mk('table', 'nr-t'), th = mk('thead'), hr = mk('tr'); ['Role', 'Driver', 'Shift', 'Call-outs (7 d)', 'Why'].forEach(function (h) { hr.appendChild(mk('th', '', h)); }); th.appendChild(hr); t.appendChild(th);
+        var tb = mk('tbody'); tb.setAttribute('data-nr', 'tbu');
+        unr.forEach(function (r) { var tr = mk('tr'); tr.setAttribute('data-name', r.name); td(tr, '', mk('span', 'nr-role r-Unrostered', 'Unrostered')); td(tr, 'Driver', r.name, 'nm'); td(tr, 'Shift', r.d.start || '', 'nw'); td(tr, 'Call-outs (7 d)', (r.d.co7 || []).map(function (x) { return x.date.slice(5) + ' ' + x.type; }).join(', ')); td(tr, 'Why', mk('span', 'nr-why', r.why)); tb.appendChild(tr); });
+        t.appendChild(tb); w.appendChild(t); el.unr.appendChild(w);
+      } else el.unr.appendChild(mk('p', 'nr-small', 'Nobody: every driver with a recent call-out or NCNS fit on a route after the reliable drivers.'));
+      if (nn.length) { el.unr.appendChild(mk('h4', 'nr-h4', 'Not needed tonight (VTO candidates) · ' + nn.length)); el.unr.appendChild(mk('p', 'nr-small', nn.map(function (r) { return r.name; }).join(', '))); }
+      var ns = inp.notScheduled || {};
+      el.foot2.textContent = (ns.callOut && ns.callOut.length ? 'Already called out in Cortex for ' + niceDay(cur.day) + ': ' + ns.callOut.join(', ') + '. ' : '') + (ns.vto ? ns.vto + ' VTO in Cortex. ' : '') + 'Roles: Cortex C0, Lead DA, Training/ORE and BUD shifts are kept; drivers whose most recent route was Nursery get Nursery blocks (lowest level first); dispatch picks ORE trainers and sweepers; then EDV and Gas routes go to reliable drivers first, then recent call-outs, then recent NCNS. Leftover reliable drivers fill BUD slots.';
+    }
+    function render() {
+      var inp = cur.inp, st = cur.st;
+      el.msg.hidden = true; el.data.hidden = false; clear(el.notes);
+      var tom = E.addDays(E.dayIn(Date.now(), cur.tz), 1);
+      setStatus('Roster for ' + niceDay(cur.day) + ' · compiled ' + clock(inp.compiledAt, cur.tz) + ' ' + STATIONS[st].zone + ' on ' + niceDay(inp.date) + ' · Cortex read ' + clock(inp.sources && inp.sources.cortexAt, cur.tz) + ' · pace rows since ' + ((inp.sources && inp.sources.paceFrom) || '?'));
+      if (cur.day !== tom) note('This is the roster for ' + niceDay(cur.day) + ' (today). Tomorrow\'s inputs appear after the 7:00 PM ' + STATIONS[st].zone + ' compile.', 'warn');
+      renderStep1();
+      if (built) { el.step2.hidden = false; renderStep2(); } else el.step2.hidden = true;
+      paintDirty();
+    }
+    el.build.addEventListener('click', function () { if (cur) doBuild(false); });
+    el.find.addEventListener('input', function () { if (cur) renderStep1(); });
+    var resetArm = 0;
+    el.reset.addEventListener('click', function () { if (Date.now() - resetArm < 1500) return; resetArm = 0; el.reset.textContent = 'Double-click to reset'; setTimeout(function () { el.reset.textContent = 'Reset'; }, 2000); });
+    el.reset.addEventListener('dblclick', function () { if (!cur) return; try { localStorage.removeItem(dKey(cur.st, cur.day)); } catch (e) {} draft = freshDraft(cur.inp); built = null; builtSig = ''; el.find.value = ''; el.reset.textContent = 'Reset'; render(); });
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-nr-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'night-roster') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; paintOwn(); load(); }
+    }
+    el.reload.addEventListener('click', function () { load(); });
+    window.addEventListener('hashchange', route);
+    pruneOld(); findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

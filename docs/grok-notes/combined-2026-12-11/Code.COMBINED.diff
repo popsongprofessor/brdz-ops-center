@@ -1,0 +1,7 @@
+39a40,42
+>     /* Fleet tools (Vehicle Flags, PAVE Damage) use their own keys; each hook returns null for anything that isn't theirs. Added 2026-12-11 combined deploy. */
+>     if (typeof vfHandleGet_ === 'function') { var vfg = vfHandleGet_(e); if (vfg) return vfg; }
+>     if (typeof pdHandleGet_ === 'function') { var pdg = pdHandleGet_(e); if (pdg) return pdg; }
+56a60,61
+>     if (typeof vfHandlePost_ === 'function') { var vfp = vfHandlePost_(body); if (vfp) return vfp; }   // Vehicle Flags (own keys)
+>     if (typeof pdHandlePost_ === 'function') { var pdp = pdHandlePost_(body); if (pdp) return pdp; }   // PAVE Damage (own key)

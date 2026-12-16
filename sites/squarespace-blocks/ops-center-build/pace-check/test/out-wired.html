@@ -1,0 +1,891 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): PACE CHECK v2 (Dispatch tool) · built Dec 12 2026 for Clifford's spec (Dec 11 2026, t9u)
+     REPLACES the v1 Pace check block (same #pc-root id): never install both.
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected Operations Center page, below the
+     other Dispatch blocks. It edits no other block. It only:
+       - reads the header station toggle (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Pace check" tile on the Dispatch page (#/dispatch) through the shared #mc-root tile grid hook,
+       - shows the tool at #/dispatch/pace-check.
+     Reads (gviz CSV, link-shared Viewer): "BRDZ Pace Check Data" tabs PaceCheck (built on the box after every Late RTS on-road capture: no extra
+     Cortex polls) and PaceTexts (send log for the 2-hour guard).
+     Writes ONLY text requests, through an anonymous Google Form (same pattern as DVIC / Late RTS). The box sender validates every request
+     (2-hour guard, today's data, message length), resolves the phone privately on the box, and sends from Quo Operations (+16163334085).
+     The page never sees, stores or sends a phone number.
+     Generated file: edit /workspace/ops-center-build/pace-check/site/src/ and run node build.js.
+     ============================================================ -->
+<div id="pc-root" class="pc-root" data-pc-view="off" data-pc-version="2">
+  <style>
+    body:has(#pc-root[data-pc-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#pc-root[data-pc-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#pc-root[data-pc-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#pc-root[data-pc-view="report"]) #mc-root, body:has(#pc-root[data-pc-view="report"]) #dv-root,
+    body:has(#pc-root[data-pc-view="report"]) #lr-root, body:has(#pc-root[data-pc-view="report"]) #edv-root, body:has(#pc-root[data-pc-view="report"]) #va-root { display: none !important; }
+    .pc-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .pc-root[data-pc-view="off"] { display: none !important; }
+    .pc-root[data-pc-view="launch"] { background: transparent; }
+    .pc-root[data-pc-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .pc-root *, .pc-root *::before, .pc-root *::after { box-sizing: border-box; }
+    .pc-root h2, .pc-root h3, .pc-root p { margin: 0; }
+    .pc-root [hidden] { display: none !important; }
+    a.pc-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; text-align: left; box-sizing: border-box; }
+    a.pc-tile:hover, a.pc-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.pc-tile .pc-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.pc-tile .pc-icon svg { width: 34px; height: 34px; }
+    a.pc-tile .pc-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.pc-tile .pc-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .pc-root .pc-launch { padding: 0 32px 28px; }
+    .pc-root .pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .pc-root .pc-body { padding: 28px 32px; }
+    .pc-root .pc-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .pc-root .pc-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .pc-root .pc-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .pc-root h2.pc-h { font-size: 22px; font-weight: 800; }
+    .pc-root .pc-lede { color: var(--muted); margin: 4px 0 14px; max-width: 900px; }
+    .pc-root .pc-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .pc-root .pc-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .pc-root .pc-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .pc-root .pc-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .pc-root .pc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pc-root .pc-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .pc-root .pc-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .pc-root .pc-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .pc-root .pc-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .pc-root .pc-status.bad { color: var(--bad); font-weight: 700; }
+    .pc-root .pc-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); }
+    .pc-root .pc-note.warn { background: var(--warn-bg); color: var(--warn); }
+    .pc-root .pc-note.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .pc-root .pc-note a { color: inherit !important; font-weight: 800; }
+    .pc-root .pc-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .pc-root .pc-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .pc-root .pc-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .pc-root .pc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .pc-root .pc-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .pc-root .pc-card .k { font-size: 13px; color: var(--muted); }
+    .pc-root .pc-card .v { font-size: 28px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+    .pc-root .pc-card.alert .v { color: var(--bad); }
+    .pc-root .pc-card.warn .v { color: var(--warn); }
+    .pc-root .pc-panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    .pc-root .pc-panel h3 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+    .pc-root .pc-panel .hint { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .pc-root .pc-tablewrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; }
+    .pc-root table.pc-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .pc-root .pc-t th, .pc-root .pc-t td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .pc-root .pc-t th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; white-space: nowrap; }
+    .pc-root .pc-t td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pc-root .pc-t td.nw { white-space: nowrap; }
+    .pc-root .pc-t tr.flag td { background: #FFF7F7; }
+    .pc-root .pc-t tr.blanked td { background: var(--bad-bg); }
+    .pc-root .pc-t tr.hl td { box-shadow: inset 0 0 0 2px var(--red); }
+    .pc-root .pc-t tr.detail td { background: #FAFAFA; }
+    .pc-root .pc-t select { font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 280px; background: #fff; }
+    .pc-root .pc-why { color: var(--muted); font-size: 13px; }
+    .pc-root .pc-flag { color: var(--bad); font-weight: 700; font-size: 13px; }
+    .pc-root .pc-pill.pc-lr { margin-left: 6px; text-transform: none; }
+    .pc-root .pc-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .pc-root .pc-pill.top { background: var(--good-bg); color: var(--good); }
+    .pc-root .pc-pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .pc-root .pc-pill.bad { background: var(--bad-bg); color: var(--bad); }
+    .pc-root .pc-pill.ov { background: var(--info-bg); color: var(--info); }
+    .pc-root .pc-top3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .pc-root .pc-top3 div b { display: block; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: .4px; margin-bottom: 2px; }
+    .pc-root .pc-top3 ol { margin: 0; padding-left: 18px; font-size: 13px; }
+    .pc-root .pc-x { border: 0; background: none; color: var(--red); font-weight: 800; cursor: pointer; font: inherit; padding: 0; }
+    .pc-root .pc-foot { font-size: 12.5px; color: var(--muted); }
+    .pc-root .pc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    @media (max-width: 720px) { .pc-root .pc-body { padding: 18px 14px; } .pc-root .pc-launch { padding: 0 16px 20px; } .pc-root .pc-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; } a.pc-tile { padding: 16px; } a.pc-tile .pc-name { font-size: 16px; } }
+
+    .pc-root .pc-t td.nm b { display: block; }
+    .pc-root .pc-t .pc-sub { color: var(--muted); font-size: 12px; display: block; }
+    .pc-root .pc-pill.late { background: var(--warn-bg); color: var(--warn); }
+    .pc-root .pc-pill.slow { background: var(--bad-bg); color: var(--bad); }
+    .pc-root .pc-pill.earlier { background: var(--info-bg); color: var(--info); }
+    .pc-root .pc-pill.help { background: #F3F4F6; color: #4B5563; margin-top: 2px; }
+    .pc-root .pc-pill.unk { background: var(--warn-bg); color: var(--warn); margin-top: 2px; }
+    .pc-root .pc-detail { display: grid; grid-template-columns: minmax(0, 3fr) minmax(240px, 2fr); gap: 16px; padding: 6px 4px; }
+    .pc-root .pc-detail h4 { margin: 0 0 6px; font-size: 14px; }
+    .pc-root .pc-facts { margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+    .pc-root .pc-facts li { padding: 3px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; }
+    .pc-root .pc-facts li span:first-child { color: var(--muted); }
+    .pc-root .pc-graph { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+    .pc-root .pc-graph text { font-size: 11px; fill: #4B5563; font-family: inherit; }
+    .pc-root .pc-legend { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
+    .pc-root textarea.pc-ta { width: 100%; min-height: 150px; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #fff; color: var(--ink); resize: vertical; }
+    .pc-root .pc-practice { font-size: 12.5px; color: var(--warn); font-weight: 700; margin: 4px 0; }
+    .pc-root details.pc-ex { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
+    .pc-root details.pc-ex summary { cursor: pointer; font-weight: 800; }
+    .pc-root details.pc-ex p, .pc-root details.pc-ex li { font-size: 14px; margin: 6px 0; }
+    .pc-root .pc-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+    .pc-root .pc-filters button { font: inherit; font-weight: 700; font-size: 13px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; color: var(--ink); }
+    .pc-root .pc-filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+    @media (max-width: 860px) { .pc-root .pc-detail { grid-template-columns: 1fr; } }
+
+    /* ---- v2 (Dec 12 2026): station selector, select/send, review + Discord dialogs ---- */
+    .pc-root .pc-seg3 { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 3px; gap: 2px; margin: 0 0 14px; }
+    .pc-root .pc-seg3 button { font: inherit; font-weight: 700; font-size: 14px; border: 0; background: transparent; color: var(--ink); padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .pc-root .pc-seg3 button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .pc-root .pc-selrow { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 6px; }
+    .pc-root .pc-selrow .lbl { font-size: 13px; font-weight: 700; color: var(--muted); }
+    .pc-root .pc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 12px 0; }
+    .pc-root .pc-bar .grow { flex: 1 1 auto; }
+    .pc-root .pc-radio { display: inline-flex; gap: 12px; align-items: center; font-size: 14px; }
+    .pc-root .pc-radio label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+    .pc-root td.ck, .pc-root th.ck { width: 34px; text-align: center; }
+    .pc-root td.ck input, .pc-root th.ck input { width: 17px; height: 17px; cursor: pointer; }
+    .pc-root .pc-why2 { display: flex; flex-wrap: wrap; gap: 4px; }
+    .pc-root .pc-sub2 { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+    .pc-root .pc-tx { font-size: 12px; font-weight: 700; }
+    .pc-root .pc-tx.ok { color: var(--good); } .pc-root .pc-tx.cool { color: var(--warn); } .pc-root .pc-tx.bad { color: var(--bad); } .pc-root .pc-tx.wait { color: var(--info); }
+    .pc-root .pc-pill.gaps { background: #EDE9FE; color: #5B21B6; }
+    .pc-root .pc-reasons { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+    .pc-modal { position: fixed; inset: 0; background: rgba(17,24,39,.55); display: flex; align-items: flex-start; justify-content: center; z-index: 2147483000; padding: 24px 12px; overflow-y: auto;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1A1A1A; line-height: 1.4; text-align: left; font-size: 15px; }
+    .pc-modal[hidden] { display: none !important; }
+    .pc-modal *, .pc-modal *::before, .pc-modal *::after { box-sizing: border-box; }
+    .pc-dialog { background: #fff; border-radius: 14px; max-width: 900px; width: 100%; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+    .pc-dialog h3 { font-size: 19px; font-weight: 800; margin: 0 0 4px; }
+    .pc-dialog p.hint { font-size: 13px; color: #6B7280; margin: 0 0 10px; }
+    .pc-dialog .row { display: flex; gap: 10px; justify-content: flex-end; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+    .pc-dialog .row .grow { flex: 1 1 auto; font-size: 13px; color: #6B7280; }
+    .pc-dialog .err { color: #B91C1C; font-weight: 700; font-size: 13px; }
+    .pc-dialog .okmsg { color: #15803D; font-weight: 700; font-size: 13px; }
+    .pc-dialog textarea { width: 100%; font: 14px/1.4 inherit; font-family: inherit; padding: 8px 10px; border: 1px solid #E5E7EB; border-radius: 8px; min-height: 96px; resize: vertical; }
+    .pc-dialog .pc-btn { font: inherit; font-weight: 700; border: 1px solid #E5E7EB; background: #fff; color: #1A1A1A; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .pc-dialog .pc-btn.primary { background: #C8102E; border-color: #C8102E; color: #fff; }
+    .pc-dialog .pc-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .pc-dialog .pc-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .pc-rv { border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+    .pc-rv.off { opacity: .55; background: #F9FAFB; }
+    .pc-rv .hd { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+    .pc-rv .hd input[type=checkbox] { width: 18px; height: 18px; }
+    .pc-rv .hd b { font-size: 15px; }
+    .pc-rv .meta { font-size: 12px; color: #6B7280; }
+    .pc-rv .cnt { font-size: 12px; color: #6B7280; text-align: right; }
+    .pc-rv .cnt.over { color: #B91C1C; font-weight: 700; }
+    .pc-rv .cool { font-size: 12px; font-weight: 700; color: #92400E; }
+    .pc-dc-img { display: block; max-width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; margin: 8px 0; background: #fff; }
+    .pc-dialog h4 { font-size: 14px; margin: 14px 0 6px; }
+    .pc-dialog .pc-seg3 { display: inline-flex; border: 1px solid #E5E7EB; border-radius: 999px; padding: 3px; gap: 2px; }
+    .pc-dialog .pc-seg3 button { font: inherit; font-weight: 700; font-size: 13px; border: 0; background: transparent; padding: 5px 12px; border-radius: 999px; cursor: pointer; }
+    .pc-dialog .pc-seg3 button[aria-pressed="true"] { background: #C8102E; color: #fff; }
+    @media (max-width: 700px) { .pc-root .pc-body { padding: 18px 12px; } .pc-dialog { padding: 14px; } }
+  </style>
+
+  <div class="pc-launch" data-pc="launch" hidden>
+    <div class="pc-grid">
+      <a class="bd-tile pc-tile" data-pc="tile" href="#/dispatch/pace-check">
+        <div class="pc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M9 3h6"/><path d="M12 3v2"/></svg></div>
+        <div><div class="pc-name">Pace Check</div><div class="pc-desc">Drivers projected 1+ hour past 10 hours, with texts and a Discord post</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="pc-body" data-pc="report" hidden>
+    <div class="pc-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Pace Check</div>
+    <div class="pc-titlerow">
+      <h2 class="pc-h">Pace Check · <span data-pc="st">DII5</span></h2>
+    </div>
+    <p class="pc-lede">Pick a station and press <b>Submit</b>. The list shows every driver whose <b>current pace</b> projects a clock-out <b>more than 1 hour past their 10-hour mark</b> (stand-up + 10 h), why they are behind (<b>pace too slow</b>, <b>long gaps between stops</b>, <b>late start</b>), how far behind they are and when they are projected to finish. Check the drivers to contact, then <b>Review &amp; send texts</b> or open the <b>Discord post</b>.</p>
+    <div class="pc-selrow">
+      <span class="lbl">Station</span>
+      <div class="pc-seg3" data-pc="sel" role="group" aria-label="Station">
+        <button type="button" data-sel="DII4" aria-pressed="false">DII4</button>
+        <button type="button" data-sel="DII5" aria-pressed="true">DII5</button>
+        <button type="button" data-sel="BOTH" aria-pressed="false">Both</button>
+      </div>
+      <button type="button" class="pc-btn primary" data-pc="submit" title="Read the newest on-road capture (no new Cortex pull) and list everyone projected more than 1 hour past 10 hours">&#9654; Submit</button>
+    </div>
+    <div class="pc-status" data-pc="status" role="status"></div>
+    <div data-pc="notes"></div>
+    <div class="pc-msg" data-pc="msg" hidden></div>
+    <div data-pc="data" hidden>
+      <div class="pc-cards" data-pc="cards"></div>
+      <div class="pc-bar">
+        <span class="pc-radio" data-pc="ptype" role="radiogroup" aria-label="Text which phone">
+          <b style="font-size:13px">Text to:</b>
+          <label><input type="radio" name="pc-ptype" value="route" checked> Route-assigned phone</label>
+          <label><input type="radio" name="pc-ptype" value="personal"> Personal phone</label>
+        </span>
+        <span class="grow"></span>
+        <span class="pc-why" data-pc="selcount"></span>
+        <button type="button" class="pc-btn primary" data-pc="review">Review &amp; send texts</button>
+        <button type="button" class="pc-btn" data-pc="discord">Discord post</button>
+      </div>
+      <div class="pc-tablewrap"><table class="pc-t"><thead><tr><th class="ck"><input type="checkbox" data-pc="all" aria-label="Select all drivers who can be texted"></th><th>Station</th><th>Route</th><th>Driver</th><th>Why behind</th><th>How far behind</th><th>Projected finish</th><th>Text (2-h guard)</th><th></th></tr></thead><tbody data-pc="tb"></tbody></table></div>
+      <details class="pc-ex"><summary>How Pace Check works</summary>
+        <ol>
+          <li><b>Data:</b> the newest Late RTS on-road capture (about every 30 minutes). Submit re-reads it; it never starts a new Cortex pull.</li>
+          <li><b>Pace</b> = Amazon's planned minutes divided by the minutes the driver actually took, over the last 90 minutes of stops (at least 12 stops; otherwise since the first stop). The longest gap of 25+ minutes counts as the 30-minute break.</li>
+          <li><b>Projected finish</b> (clock-out) = last stop at that pace + Amazon's planned drive back + 15 min check-in + 30 min if no break yet. <b>10-hour mark</b> = stand-up + 10 h (planned departure − 15 min without a stand-up).</li>
+          <li><b>Behind</b> = projected finish more than <b>60 minutes</b> past the 10-hour mark. Drivers 0–60 minutes past are counted but not listed.</li>
+          <li><b>Why:</b> <i>Pace too slow</i> = under 95% of Amazon's planned pace. <i>Long gaps</i> = gaps between stops at least 15 min longer than planned, adding up to 20+ min (including a stop the driver has been sitting on now). <i>Late start</i> = the first stop the driver reached (any stop, in any order) was more than 15 min after Amazon's planned time for the first stop, or no stop is reached yet more than 15 min after that time. None of these = <i>lost time earlier</i>.</li>
+          <li><b>Texts</b> go from Quo <b>Operations (555) 555-0100</b> to the phone you pick. A driver gets at most <b>one Pace Check text every 2 hours</b>; drivers inside that window can't be selected.</li>
+        </ol>
+      </details>
+      <p class="pc-foot" data-pc="foot"></p>
+    </div>
+  </div>
+
+  <div class="pc-modal" data-pc="rvmodal" hidden role="dialog" aria-modal="true" aria-labelledby="pc-rv-title">
+    <div class="pc-dialog">
+      <h3 id="pc-rv-title">Review texts before sending</h3>
+      <p class="hint" data-pc="rvhint"></p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Send to:</b>
+        <div class="pc-seg3" data-pc="rvptype"><button type="button" data-pt="route" aria-pressed="true">Route-assigned phone</button><button type="button" data-pt="personal" aria-pressed="false">Personal phone</button></div></div>
+      <div data-pc="rvlist"></div>
+      <div class="row"><span class="grow" data-pc="rvfoot"></span><span data-pc="rverr"></span>
+        <button type="button" class="pc-btn" data-pc="rvcancel">Cancel</button>
+        <button type="button" class="pc-btn primary" data-pc="rvsend">Send</button></div>
+    </div>
+  </div>
+
+  <div class="pc-modal" data-pc="dcmodal" hidden role="dialog" aria-modal="true" aria-labelledby="pc-dc-title">
+    <div class="pc-dialog">
+      <h3 id="pc-dc-title">Discord post</h3>
+      <p class="hint">Copy the message and the image, then paste both into the station's Discord channel yourself. Nothing is posted from here. Names are shortened to first name + last initial.</p>
+      <h4>Message</h4>
+      <textarea data-pc="dctext" aria-label="Discord message" style="min-height:160px"></textarea>
+      <div class="row" style="justify-content:flex-start;margin-top:6px"><button type="button" class="pc-btn sm" data-pc="dccopy">Copy message</button><span class="pc-why" data-pc="dccopied"></span></div>
+      <h4>Image</h4>
+      <img class="pc-dc-img" data-pc="dcimg" alt="Pace Check image">
+      <div class="row" style="justify-content:flex-start;margin-top:6px"><button type="button" class="pc-btn sm" data-pc="dcimgcopy">Copy image</button><a class="pc-btn sm" data-pc="dcdl" download="pace-check.png" href="#">Download PNG</a><span class="pc-why" data-pc="dcimgcopied"></span></div>
+      <div class="row"><button type="button" class="pc-btn" data-pc="dcclose">Close</button></div>
+    </div>
+  </div>
+
+  <script>
+/* Pace Check shared logic (v2, Dec 12 2026). Pure functions: no network, no storage, never sends anything.
+   Used by BOTH the Operations Center code block (inlined at build) and the box sender (require()).
+   Clifford's rules (t9u, Dec 11 2026):
+   - Behind = current pace projects a clock-out MORE THAN 60 MIN past the 10-hour mark (stand-up + 10 h).
+   - Why: pace not keeping up with what is required, long gaps between stops, late start (else: lost time earlier).
+   - Late start (Clifford, Dec 14 2026; refined Dec 15 2026): the driver's earliest actual delivery arrival at ANY stop (any order) was more than 15 min
+     after the planned time of the first stop in Amazon's sequence (or no stop is done yet more than 15 min after it). Computed by
+     late-rts/pipeline/pace-check-core.js (lateStart / lateMin).
+   - Texts: from Quo Operations (+16163334085) to the route-assigned OR personal phone (dispatcher picks), reviewed first,
+     never more than one Pace Check text per driver every 2 hours.
+   Phone numbers never enter this module on the page; the sender only passes them through planSend() and keeps last 4 digits. */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PCShared = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var CFG = { BEHIND_MIN: 60, COOLDOWN_MIN: 120, SLOW_RATIO: 0.95, GAP_EXCESS_MIN: 15, GAP_REASON_MIN: 20, LATE_GRACE_MIN: 15, MSG_MAX: 600, MSG_MIN: 20, REQUEST_EXPIRE_MIN: 30 };
+  var FROM = { inboxId: 'PNX0ANYmnR', name: 'Operations', number: '+16163334085', display: '(555) 555-0100' };
+  var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET' }, DII4: { tz: 'America/Chicago', zone: 'CT' } };
+  var SIGN = ' - BRDZ Dispatch';
+  var BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? Reply and let us know.';
+  var PHONE_TYPES = { route: 'Route-assigned phone (Cortex)', personal: 'Personal phone (Cortex Associates)' };
+
+  function fmtMin(m) { if (m === null || m === undefined || !isFinite(m)) return ''; var t = Math.round(m), h = Math.floor(t / 60) % 24, mm = ((t % 60) + 60) % 60; return ((h + 11) % 12 + 1) + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function fmtDur(min) { min = Math.round(Math.abs(min)); var h = Math.floor(min / 60), m = min % 60; return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min'; }
+  function first(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
+  function shortName(n) { var p = String(n || '').trim().split(/\s+/).filter(function (x) { return !/^(jr|sr|ii|iii|iv)\.?$/i.test(x); }); return p.length < 2 ? (p[0] || '') : p[0] + ' ' + p[p.length - 1][0].toUpperCase() + '.'; }
+  function round1(x) { return Math.round(x * 10) / 10; }
+
+  /* ---------- who is behind ---------- */
+  function projectable(r) { return r && (r.status === 'flag' || r.status === 'watch' || r.status === 'ok') && isFinite(r.over) && isFinite(r.projOut); }
+  function isBehind(r, cfg) { cfg = cfg || CFG; return projectable(r) && r.over > cfg.BEHIND_MIN; }
+  function isNear(r, cfg) { cfg = cfg || CFG; return projectable(r) && r.over > 0 && r.over <= cfg.BEHIND_MIN; }
+
+  /* ---------- why (auto-detected) ---------- */
+  function reasonsFor(r, cfg) {
+    cfg = cfg || CFG; var out = [];
+    var slow = isFinite(r.pace) && r.pace < cfg.SLOW_RATIO * 100;
+    if (slow) out.push({ key: 'pace', label: 'Pace too slow', detail: 'Averaging ' + (r.sph != null ? r.sph + ' stops/hr' : r.pace + '% of plan') + (r.planSph != null ? " vs Amazon's plan of " + r.planSph + '/hr' : '') + (r.needSph ? '; needs about ' + r.needSph + '/hr from here to make 10 hours' : '') + ' (' + (r.paceBasis || 'recent stops') + ')' });
+    var g = r.gaps;
+    if (g && g.lostMin >= cfg.GAP_REASON_MIN) out.push({ key: 'gaps', label: 'Long gaps between stops', detail: g.count + ' long gap' + (g.count === 1 ? '' : 's') + ' (' + g.lostMin + ' min more than planned' + (g.longestMin ? '; longest ' + g.longestMin + ' min after ' + fmtMin(g.longestAt) : '') + ')' + (g.stalledMin ? '; no stop for the last ' + g.stalledMin + ' min' : '') });
+    if (r.lateStart) out.push({ key: 'late', label: 'Late start', detail: r.firstStopPlan !== undefined
+      ? (r.firstStopDone === false ? 'No stop reached yet, ' + r.lateMin + " min after Amazon's planned first-stop time (" + fmtMin(r.firstStopPlan) + ')'
+        : 'First stop reached ' + fmtMin(r.firstStopAct) + ", " + r.lateMin + " min after Amazon's planned first-stop time (" + fmtMin(r.firstStopPlan) + ')')
+      : "First stop reached more than 15 min after Amazon's planned first-stop time (" + r.lateMin + ' min)' });   // label "Late start" since Dec 14 2026 (was "Late departure")
+    if (!out.length) out.push({ key: 'earlier', label: 'Lost time earlier', detail: 'Moving at about plan pace now but still ' + (r.behind > 0 ? r.behind + ' min behind plan' : 'behind') + ' from earlier in the route' });
+    return out;
+  }
+
+  /* ---------- list for one or both stations ---------- */
+  function behindList(datasets, cfg) {   // datasets: [{station, data}] -> rows sorted worst first
+    cfg = cfg || CFG; var out = [];
+    (datasets || []).forEach(function (ds) {
+      var d = ds.data; if (!d || !d.rows) return;
+      d.rows.forEach(function (r) {
+        if (!isBehind(r, cfg)) return;
+        var o = {}; for (var k in r) o[k] = r[k];
+        o.station = ds.station; o.tz = STATIONS[ds.station].tz; o.zone = STATIONS[ds.station].zone; o.date = d.date;
+        o.asOfTxt = d.asOfTxt || ''; o.reasons = reasonsFor(r, cfg);
+        o.key = driverKey(o);
+        out.push(o);
+      });
+    });
+    return out.sort(function (a, b) { return b.over - a.over; });
+  }
+  function primaryTid(r) { var p = (r.drivers || []).filter(function (d) { return d.role === 'Primary'; })[0]; return p && p.tid ? p.tid : ((r.drivers || []).length === 1 && r.drivers[0].tid ? r.drivers[0].tid : ''); }
+  function driverKey(r) { var t = primaryTid(r); return r.station + '|' + (t ? 'T:' + t : 'R:' + r.code); }
+  function displayName(r) { return r.primary || r.name || ''; }
+
+  /* ---------- message text ---------- */
+  function driverText(r, opts) {
+    opts = opts || {}; var zone = r.zone || (STATIONS[r.station] || {}).zone || '';
+    var hi = 'Hi ' + (first(displayName(r)) || 'there') + ', BRDZ Dispatch pace check on ' + r.code + (opts.asOfTxt ? ' (' + opts.asOfTxt + ' ' + zone + ')' : '') + ': ' + r.done + ' of ' + r.total + ' stops done. ';
+    var where = "At your current pace you'd finish around " + fmtMin(r.projOut) + ' ' + zone + ', ' + fmtDur(r.over) + ' past your 10-hour mark (' + fmtMin(r.limit) + '). ';
+    var why = [], rs = r.reasons || reasonsFor(r);
+    rs.forEach(function (x) {
+      if (x.key === 'pace') why.push('your pace is ' + (r.sph != null ? r.sph + ' stops/hr' : r.pace + '% of plan') + (r.planSph != null ? " vs Amazon's plan of " + r.planSph + '/hr' : ''));
+      if (x.key === 'gaps') {
+        var older = r.gaps.count - (r.gaps.stalledMin ? 1 : 0);
+        if (older > 0) why.push((older === 1 ? 'a long gap' : older + ' long gaps') + ' between stops');
+        if (r.gaps.stalledMin) why.push('no stop has been completed since ' + fmtMin(r.lastAe) + ' (' + fmtDur(r.gaps.stalledMin) + ')');
+        if (older <= 0 && !r.gaps.stalledMin) why.push('long gaps between stops');
+      }
+      if (x.key === 'late') why.push(r.firstStopDone === false ? 'you have not reached a stop yet, about ' + r.lateMin + " min after Amazon's planned first-stop time" : 'you reached your first stop about ' + r.lateMin + " min after Amazon's planned first-stop time");
+      if (x.key === 'earlier') why.push('time was lost earlier in the route and has not been made back');
+    });
+    var whyTxt = why.length ? 'Why: ' + joinAnd(why) + '. ' : '';
+    var ask = 'We need you to speed up' + (r.needSph ? ' to about ' + r.needSph + ' stops/hr' : '') + ' to finish within 10 hours. ' + BARRIER_Q;
+    return hi + where + whyTxt + ask + SIGN;
+  }
+  function joinAnd(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function discordText(rows, meta) {   // meta: {asOf: {DII5:'3:00 PM', DII4:'2:00 PM'}}
+    meta = meta || {}; var by = {}; rows.forEach(function (r) { (by[r.station] = by[r.station] || []).push(r); });
+    var parts = [];
+    ['DII5', 'DII4'].forEach(function (st) {
+      var list = by[st]; if (!list || !list.length) return;
+      var z = STATIONS[st].zone;
+      var lines = list.map(function (r) {
+        return '- **' + r.code + ' ' + shortName(displayName(r)) + '**: ' + r.done + '/' + r.total + ' stops, projected finish **' + fmtMin(r.projOut) + ' ' + z + '** (' + fmtDur(r.over) + ' past 10 h). Why: ' + (r.reasons || reasonsFor(r)).map(function (x) { return x.label.toLowerCase(); }).join(', ') + '.';
+      });
+      parts.push('**Pace check: ' + st + '**' + (meta.asOf && meta.asOf[st] ? ' (as of ' + meta.asOf[st] + ' ' + z + ')' : '') + '\n' + list.length + ' driver' + (list.length === 1 ? ' is' : 's are') + ' projected more than 1 hour past their 10-hour mark at current pace:\n' + lines.join('\n'));
+    });
+    if (!parts.length) return '';
+    return parts.join('\n\n') + '\n\nIf you are on this list, we need you to pick up the pace. Running into any barriers or could use some assistance? Reach out to dispatch and let us know.';
+  }
+
+  /* ---------- 2-hour guard ---------- */
+  /** log: [{key, status, at (ms), kind?}] (Pace Check sends from the PaceTexts tab + this browser's pending presses). Only Pace Check texts count:
+      an entry with a kind other than 'pace' (e.g. the hourly efficiency pace texts) is ignored (Clifford, Dec 11 2026). Returns {blocked, last, untilMs, status}. */
+  function cooldown(log, key, now, cfg) {
+    cfg = cfg || CFG; var last = null;
+    (log || []).forEach(function (e) { if (e.key !== key) return; if (e.kind && e.kind !== 'pace') return; if (['sent', 'sending', 'requested', 'practice'].indexOf(e.status) < 0) return; if (!last || e.at > last.at) last = e; });
+    if (!last) return { blocked: false };
+    var until = last.at + cfg.COOLDOWN_MIN * 60000;
+    if (last.status === 'practice') return { blocked: false, last: last, untilMs: until, status: last.status };
+    return { blocked: now < until, last: last, untilMs: until, status: last.status };
+  }
+  /** PaceTexts rows (objects from gviz) -> log entries */
+  function logFromRows(rows, date) {
+    return (rows || []).filter(function (r) { return !date || r.date === date; }).map(function (r) { return { key: r.driver_key, route: r.route, status: String(r.status || '').toLowerCase(), at: Date.parse(r.status_at_iso) || 0, request_id: r.request_id }; });
+  }
+
+  /* ---------- phones (sender only) ---------- */
+  function normalizePhone(v) {
+    if (v == null) return null;
+    var d = String(v).replace(/(?:ext\.?|x)\s*\d+\s*$/i, '').replace(/\D/g, '');
+    if (d.length === 11 && d[0] === '1') d = d.slice(1);
+    if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(d)) return null;
+    if (d.slice(1, 3) === '11' || d.slice(4, 6) === '11') return null;
+    return '+1' + d;
+  }
+  function last4(p) { return String(p || '').replace(/\D/g, '').slice(-4); }
+
+  /* ---------- sender: plan one request (never sends) ----------
+     req   : {request_id, station, route_code, driver_key, phone_type, message, ms}
+     ctx   : {data (today's pace data for the station), log (cooldown log), phones: {route: {CX: '+1..'}, personal: {tid: '+1..'}}, mode, now}
+     return: {status, why, last4?, call?: {route, to, content}} -- status: sending | practice | blocked | no_phone | failed | expired */
+  function planSend(req, ctx, cfg) {
+    cfg = cfg || CFG; var now = ctx.now;
+    if (now - req.ms > cfg.REQUEST_EXPIRE_MIN * 60000) return { status: 'expired', why: 'not handled within ' + cfg.REQUEST_EXPIRE_MIN + ' min; review and send again' };
+    var code = String(req.route_code || '').trim().toUpperCase();
+    var row = ctx.data && (ctx.data.rows || []).filter(function (r) { return r.code === code; })[0];
+    if (!row) return { status: 'failed', why: code + ' is not in today\'s pace data for ' + req.station };
+    var r = {}; for (var k in row) r[k] = row[k]; r.station = req.station;
+    var key = driverKey(r);
+    if (req.driver_key && req.driver_key !== key) return { status: 'failed', why: 'driver on ' + code + ' changed since the page was loaded; press Submit and review again' };
+    var cd = cooldown(ctx.log, key, now, cfg);
+    if (cd.blocked) return { status: 'blocked', why: 'already texted at ' + new Date(cd.last.at).toISOString() + '; next Pace Check text allowed after ' + new Date(cd.untilMs).toISOString() };
+    var msg = String(req.message || '').replace(/\s+$/, '');
+    if (msg.length < cfg.MSG_MIN) return { status: 'failed', why: 'message is empty or too short' };
+    if (msg.length > cfg.MSG_MAX) return { status: 'failed', why: 'message is longer than ' + cfg.MSG_MAX + ' characters' };
+    var type = req.phone_type === 'personal' ? 'personal' : req.phone_type === 'route' ? 'route' : null;
+    if (!type) return { status: 'failed', why: 'unknown phone type' };
+    var ptid = primaryTid(r), raw;
+    if (type === 'route') {   // Dec 12 2026: the driver's OWN route phone first (works on multi-driver / rescued routes where the route-level phone is ambiguous), then the route phone as before
+      var rp = ctx.phones || {}, pin = ptid && (rp.routeByTidRoute || {})[ptid];
+      raw = (ptid && (rp.routeByRouteTid || {})[code + ':' + ptid]) || (ptid && (!pin || pin === code) && (rp.routeByTid || {})[ptid]) || (rp.route || {})[code];
+    } else raw = (ctx.phones.personal || {})[primaryTid(r)];
+    var to = normalizePhone(raw);
+    if (!to) return { status: 'no_phone', why: type === 'route' ? 'no route-assigned phone captured for ' + code + ' (not falling back to personal)' : 'no personal phone on file for this driver (not falling back to the route phone)' };
+    if (to === FROM.number) return { status: 'no_phone', why: 'that phone is the Operations number itself' };
+    if (ctx.mode !== 'live') return { status: 'practice', why: 'Pace Check texting is in practice mode; nothing was sent', last4: last4(to), key: key, message: msg };
+    return { status: 'sending', last4: last4(to), key: key, call: { route: code, to: to, content: msg } };
+  }
+
+  return { CFG: CFG, FROM: FROM, STATIONS: STATIONS, SIGN: SIGN, BARRIER_Q: BARRIER_Q, PHONE_TYPES: PHONE_TYPES, fmtMin: fmtMin, fmtDur: fmtDur, first: first, shortName: shortName, round1: round1,
+    isBehind: isBehind, isNear: isNear, reasonsFor: reasonsFor, behindList: behindList, primaryTid: primaryTid, driverKey: driverKey, displayName: displayName,
+    driverText: driverText, discordText: discordText, cooldown: cooldown, logFromRows: logFromRows, normalizePhone: normalizePhone, last4: last4, planSend: planSend, joinAnd: joinAnd };
+});
+  </script>
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('pc-root');
+    if (!root || root.getAttribute('data-pc-ready')) return;
+    root.setAttribute('data-pc-ready', '1');
+    var S = window.PCShared;
+
+    /* ---------- settings (filled in at build) ---------- */
+    var PC_SHEET_ID = 'TESTPC';                                              // "BRDZ Pace Check Data": tabs PaceCheck (+ PaceTexts). Link-shared Viewer.
+    var PC_FORM_URL = 'https://docs.google.com/forms/d/e/TESTFORM/formResponse';                                              // Pace Check requests Form .../formResponse (empty = text sending not connected)
+    var PC_ENTRY = {'request_id':'101','type':'102','station':'103','route_code':'104','driver_key':'105','phone_type':'106','message':'107','requested_by':'108','client_epoch':'109'};
+    var STATIONS = S.STATIONS, FETCH_TIMEOUT_MS = 25000, STALE_MIN = 50, PENDING_KEY = 'pcPending';
+    var sendOn = !!PC_FORM_URL && Object.keys(PC_ENTRY).every(function (k) { return !!PC_ENTRY[k]; });
+
+    function q(k) { return root.querySelector('[data-pc="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'sel', 'submit', 'status', 'notes', 'msg', 'data', 'cards', 'ptype', 'selcount', 'review', 'discord', 'all', 'tb', 'foot',
+     'rvmodal', 'rvhint', 'rvptype', 'rvlist', 'rvfoot', 'rverr', 'rvcancel', 'rvsend', 'dcmodal', 'dctext', 'dccopy', 'dccopied', 'dcimg', 'dcimgcopy', 'dcdl', 'dcimgcopied', 'dcclose'].forEach(function (k) { el[k] = q(k); });
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function svg(tag, attrs, text) { var n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); }); if (text !== undefined) n.textContent = text; return n; }
+    function dayIn(t, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); }
+    function clock(t, tz) { var d = new Date(typeof t === 'number' ? t : Date.parse(t)); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d); }
+    var fm = S.fmtMin, dur = S.fmtDur;
+    function setStatus(m, bad) { el.status.textContent = m; el.status.className = 'pc-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'pc-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; el.data.hidden = true; }
+    function note(text, kind) { var n = mk('div', 'pc-note' + (kind ? ' ' + kind : ''), text); el.notes.appendChild(n); return n; }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(id, name, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = objects(parseCsv(text));
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          if (must && !o.length && String(text).toLowerCase().indexOf(must) < 0) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpack(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+    function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+    /* ---------- station selection (DII4 / DII5 / Both); follows the header toggle unless Both is picked ---------- */
+    var sel = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function headerStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : null; }
+    function paintSel() { var b = el.sel.querySelectorAll('button'); for (var i = 0; i < b.length; i++) b[i].setAttribute('aria-pressed', b[i].getAttribute('data-sel') === sel ? 'true' : 'false'); el.st.textContent = sel === 'BOTH' ? 'DII4 + DII5' : sel; }
+    function setSel(s, reload) { if (s === sel) return; sel = s; paintSel(); cur = null; clear(el.notes); el.data.hidden = true; el.msg.hidden = true; setStatus(''); if (reload && view === 'report') load(); }
+    el.sel.addEventListener('click', function (e) { var b = e.target.closest('button[data-sel]'); if (b) setSel(b.getAttribute('data-sel'), true); });
+    function syncStation() { var s = headerStation(); if (s && sel !== 'BOTH' && s !== sel) setSel(s, true); }
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250);
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement: same shared hook as the Late RTS / DVIC / Van Affinity blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- load ---------- */
+    var cur = null, busy = false, openKey = '', checked = {}, edits = {}, ptype = 'route';
+    function stationsFor(s) { return s === 'BOTH' ? ['DII5', 'DII4'] : [s]; }
+    function load() {
+      if (busy) return Promise.resolve();
+      busy = true; el.submit.disabled = true;
+      var want = sel, sts = stationsFor(want);
+      clear(el.notes); el.msg.hidden = true; openKey = '';
+      if (!PC_SHEET_ID) { busy = false; el.submit.disabled = false; setStatus(''); showMsg('Pace Check isn\'t connected yet.', 'The "BRDZ Pace Check Data" sheet id is added at install.', true); return Promise.resolve(); }
+      setStatus('Reading the newest on-road capture…');
+      var textsP = fetchTab(PC_SHEET_ID, 'PaceTexts', 'request_id').then(function (r) { return { rows: r }; }, function (e) { return { rows: [], err: String(e && e.message || e) }; });
+      return Promise.all([fetchTab(PC_SHEET_ID, 'PaceCheck', 'station'), textsP]).then(function (res) {
+        if (want !== sel) return;
+        var rows = res[0], sets = [], problems = [];
+        sts.forEach(function (st) {
+          var tz = STATIONS[st].tz, today = dayIn(Date.now(), tz);
+          var row = rows.filter(function (x) { return String(x.station).toUpperCase() === st; })[0];
+          if (!row) { problems.push(st + ': no pace data yet. It is built after each on-road capture (every 30 minutes from 12:15 PM ET).'); return; }
+          var data = String(row.status).toLowerCase() === 'ok' ? unpack(row) : null;
+          if (!data || !data.rows) { problems.push(st + ': the pace data could not be read (row marked ' + (row.status || 'empty') + '). Try again after the next capture.'); return; }
+          if (data.date !== today) { problems.push(st + ': no pace data for today yet (newest is from ' + data.date + ').'); return; }
+          sets.push({ station: st, tz: tz, today: today, data: data });
+        });
+        if (!sets.length) { setStatus(''); showMsg('No pace data to show.', problems.join(' '), false); return; }
+        cur = { sel: want, sets: sets, problems: problems, textsRows: res[1].rows, textsErr: res[1].err, loadedAt: Date.now() };
+        cur.rows = S.behindList(sets.map(function (s) { return { station: s.station, data: s.data }; }));
+        checked = {}; edits = {};
+        cur.rows.forEach(function (r) { checked[r.key] = !guard(r).blocked; });
+        render();
+      }).catch(function (e) {
+        var m = String(e && e.message || e);
+        setStatus('');
+        showMsg('Could not read the data.', /not shared|missing/.test(m) ? 'The sheet is not link-shared or the tab is missing (' + m + ').' : 'Check the connection and press Submit again (' + m + ').', true);
+      }).then(function () { busy = false; el.submit.disabled = false; });
+    }
+
+    /* ---------- 2-hour guard: PaceTexts (box sender) + this browser's own pending presses ---------- */
+    function pendingLog() {
+      var p = lsGet(PENDING_KEY, []), now = Date.now();
+      p = p.filter(function (x) { return now - x.at < 3 * 3600000; }); lsSet(PENDING_KEY, p); return p;
+    }
+    function logFor(r) {
+      var day = r.date, sheet = S.logFromRows((cur && cur.textsRows || []).filter(function (x) { return x.station === r.station; }), day);
+      var seen = {}; sheet.forEach(function (x) { seen[x.request_id] = 1; });
+      var pend = pendingLog().filter(function (x) { return !seen[x.request_id]; }).map(function (x) { return { key: x.key, status: 'requested', at: x.at, request_id: x.request_id }; });
+      return sheet.concat(pend);
+    }
+    function guard(r) { return S.cooldown(logFor(r), r.key, Date.now()); }
+    function lastNonBlocking(r) { var l = logFor(r).filter(function (x) { return x.key === r.key; }).sort(function (a, b) { return b.at - a.at; }); return l[0] || null; }
+    function txCell(td, r) {
+      var g = guard(r), tz = r.tz, z = r.zone;
+      if (g.blocked) {
+        var lbl = g.status === 'requested' ? 'Requested ' + clock(g.last.at, tz) + ' (waiting for sender)' : (g.status === 'sending' ? 'Sending since ' : 'Texted ') + clock(g.last.at, tz) + ' ' + z;
+        td.appendChild(mk('span', 'pc-tx ' + (g.status === 'requested' ? 'wait' : 'cool'), lbl));
+        td.appendChild(mk('span', 'pc-sub2', 'Next text allowed after ' + clock(g.untilMs, tz) + ' ' + z));
+        return;
+      }
+      var l = lastNonBlocking(r);
+      if (l && l.status === 'practice') { td.appendChild(mk('span', 'pc-tx wait', 'Practice ' + clock(l.at, tz) + ' (not sent)')); td.appendChild(mk('span', 'pc-sub2', 'Ready')); return; }
+      if (l && /failed|no_phone|expired/.test(l.status)) { td.appendChild(mk('span', 'pc-tx bad', (l.status === 'no_phone' ? 'No phone' : l.status === 'expired' ? 'Expired' : 'Failed') + ' ' + clock(l.at, tz))); td.appendChild(mk('span', 'pc-sub2', 'Ready to try again')); return; }
+      if (l && l.status === 'sent') { td.appendChild(mk('span', 'pc-tx ok', 'Texted ' + clock(l.at, tz) + ' ' + z)); td.appendChild(mk('span', 'pc-sub2', 'Ready (2 h passed)')); return; }
+      td.appendChild(mk('span', 'pc-tx ok', 'Ready'));
+    }
+
+    /* ---------- render ---------- */
+    function pill(cls, text) { return mk('span', 'pc-pill ' + cls, text); }
+    var RCLS = { pace: 'slow', gaps: 'gaps', late: 'late', earlier: 'earlier' };
+    function driverCell(td, r) {
+      var primary = (r.drivers || []).filter(function (d) { return d.role === 'Primary'; })[0];
+      td.className = 'nm';
+      if (!r.drivers || r.drivers.length < 2) { td.appendChild(mk('b', '', r.name || '')); return; }
+      if (primary) {
+        td.appendChild(mk('b', '', primary.name));
+        td.appendChild(pill('help', r.primaryBasis === 'inferred' ? 'Primary (inferred)' : 'Primary'));
+        r.drivers.forEach(function (d) { if (d !== primary) td.appendChild(mk('span', 'pc-sub', 'Helper: ' + d.name)); });
+      } else {
+        td.appendChild(mk('b', '', r.drivers.map(function (d) { return d.name; }).join(' / ')));
+        td.appendChild(pill('unk', 'Primary unconfirmed'));
+      }
+    }
+    function asOfFor(st) { var s = cur.sets.filter(function (x) { return x.station === st; })[0]; return s ? s.data.asOfTxt : ''; }
+    function render() {
+      var rows = cur.rows;
+      clear(el.notes);
+      var st = cur.sets.map(function (s) {
+        var pulled = Date.parse(s.data.pulledAt), age = Math.round((Date.now() - pulled) / 60000);
+        if (age > STALE_MIN) note(s.station + ' data is ' + age + ' minutes old. A capture should arrive about every 30 minutes; if it is late, request a refresh from the Late RTS page.', 'warn');
+        if (!s.data.standupsAvailable) note(s.station + ': no sign-out stand-up list for this capture, so the 10-hour mark uses planned departure − 15 min.', 'warn');
+        if (s.data.v !== 2) note(s.station + ' data was built by the older Pace check step: "long gaps between stops" is not available until the v2 build step is installed.', 'warn');
+        return s.station + ' last updated ' + clock(pulled, s.tz) + ' ' + STATIONS[s.station].zone + ' (' + (age < 1 ? 'just now' : age + ' min ago') + ')';
+      });
+      setStatus(st.join(' · ') + '. Submit re-reads the newest capture; no new Cortex pull.');
+      cur.problems.forEach(function (p) { note(p, 'warn'); });
+      if (cur.textsErr) note('The text log (PaceTexts) could not be read (' + cur.textsErr + '). The 2-hour guard on this page only knows about texts requested from this browser; the box sender still enforces it.', 'warn');
+      if (!sendOn) note('Text sending isn\'t connected yet: you can review and copy the messages, and use the Discord post, but the Send button stays off until the Pace Check Form is added at install.', 'warn');
+      var cnt = { pace: 0, gaps: 0, late: 0, earlier: 0 }, near = 0, cool = 0;
+      rows.forEach(function (r) { r.reasons.forEach(function (x) { cnt[x.key]++; }); if (guard(r).blocked) cool++; });
+      cur.sets.forEach(function (s) { s.data.rows.forEach(function (r) { if (S.isNear(r)) near++; }); });
+      clear(el.cards);
+      [['Behind 1 h+', rows.length, rows.length ? 'alert' : ''], ['Pace too slow', cnt.pace, ''], ['Long gaps', cnt.gaps, ''], ['Late start', cnt.late, ''], ['Lost time earlier', cnt.earlier, ''],
+        ['0–60 min past 10 h (not listed)', near, near ? 'warn' : ''], ['Texted in last 2 h', cool, '']].forEach(function (c) {
+        var card = mk('div', 'pc-card ' + c[2]); card.appendChild(mk('div', 'k', c[0])); card.appendChild(mk('div', 'v', c[1])); el.cards.appendChild(card);
+      });
+      paintRows();
+      el.foot.textContent = cur.sets.map(function (s) { return s.station + ': ' + s.data.rows.length + ' routes checked, source ' + (s.data.source || 'Late RTS history'); }).join(' · ') + '. Times are station-local (DII5 ET, DII4 CT).';
+      el.data.hidden = false; el.msg.hidden = true;
+      if (!rows.length) note('Nobody is projected more than 1 hour past their 10-hour mark right now.');
+    }
+    function selectedRows() { return (cur ? cur.rows : []).filter(function (r) { return checked[r.key]; }); }
+    function paintCount() {
+      var n = selectedRows().length, sendable = selectedRows().filter(function (r) { return !guard(r).blocked; }).length;
+      el.selcount.textContent = n + ' selected';
+      el.review.textContent = 'Review & send texts (' + sendable + ')'; el.review.disabled = !sendable;
+      el.discord.textContent = 'Discord post (' + n + ')'; el.discord.disabled = !n;
+      var able = (cur ? cur.rows : []).filter(function (r) { return !guard(r).blocked; });
+      el.all.checked = able.length > 0 && able.every(function (r) { return checked[r.key]; });
+      el.all.indeterminate = !el.all.checked && able.some(function (r) { return checked[r.key]; });
+    }
+    el.all.addEventListener('change', function () { (cur ? cur.rows : []).forEach(function (r) { if (!guard(r).blocked) checked[r.key] = el.all.checked; }); paintRows(); });
+    function paintRows() {
+      clear(el.tb);
+      var list = cur.rows;
+      if (!list.length) { var tr0 = mk('tr'), td0 = mk('td', 'pc-why', 'Nobody is projected more than 1 hour past the 10-hour mark.'); td0.colSpan = 9; tr0.appendChild(td0); el.tb.appendChild(tr0); paintCount(); return; }
+      list.forEach(function (r) {
+        var tr = mk('tr', 'flag'), td, g = guard(r);
+        td = mk('td', 'ck'); var cb = mk('input'); cb.type = 'checkbox'; cb.checked = !!checked[r.key]; cb.setAttribute('aria-label', 'Select ' + r.code);
+        cb.addEventListener('change', function () { checked[r.key] = cb.checked; paintCount(); }); td.appendChild(cb); tr.appendChild(td);
+        tr.appendChild(mk('td', 'nw', r.station));
+        tr.appendChild(mk('td', 'nw', r.code));
+        td = mk('td'); driverCell(td, r); tr.appendChild(td);
+        td = mk('td'); var w = mk('div', 'pc-why2'); r.reasons.forEach(function (x) { var p = pill(RCLS[x.key] || '', x.label); p.title = x.detail; w.appendChild(p); }); td.appendChild(w); tr.appendChild(td);
+        td = mk('td', 'n'); td.appendChild(mk('b', '', '+' + dur(r.over) + ' past 10 h')); td.appendChild(mk('span', 'pc-sub2', r.done + '/' + r.total + ' stops · ' + (r.behind > 0 ? 'Cortex bar ' + r.behind + ' min behind' : 'Cortex bar on plan'))); tr.appendChild(td);
+        td = mk('td', 'n'); td.appendChild(mk('b', '', fm(r.projOut) + ' ' + r.zone)); td.appendChild(mk('span', 'pc-sub2', '10-h mark ' + fm(r.limit))); tr.appendChild(td);
+        td = mk('td'); txCell(td, r); tr.appendChild(td);
+        td = mk('td'); var b = mk('button', 'pc-btn sm', openKey === r.key ? 'Hide' : 'Details'); b.type = 'button';
+        b.addEventListener('click', function () { openKey = openKey === r.key ? '' : r.key; paintRows(); }); td.appendChild(b); tr.appendChild(td);
+        el.tb.appendChild(tr);
+        if (openKey === r.key) { var dr = mk('tr', 'detail'), dd = mk('td'); dd.colSpan = 9; dd.appendChild(detail(r)); dr.appendChild(dd); el.tb.appendChild(dr); }
+      });
+      paintCount();
+    }
+    function fact(ul, k, v) { var li = mk('li'); li.appendChild(mk('span', '', k)); li.appendChild(mk('span', '', v)); ul.appendChild(li); }
+    function msgFor(r) { return edits[r.key] !== undefined ? edits[r.key] : S.driverText(r, { asOfTxt: asOfFor(r.station) }); }
+    function detail(r) {
+      var box = mk('div', 'pc-detail'), left = mk('div'), right = mk('div');
+      left.appendChild(mk('h4', '', r.code + ' · pace graph'));
+      if (r.plan && r.act) { left.appendChild(graph(r)); left.appendChild(mk('p', 'pc-legend', 'Solid red = stops actually done. Dashed grey = Amazon\'s planned stop end times. Dotted red = the rest of the route at the current pace. Vertical lines: last stop, last-stop deadline, and the 10-hour mark.')); }
+      else left.appendChild(mk('p', 'pc-legend', 'No graph for this route in this capture.'));
+      var ul = mk('ul', 'pc-reasons'); r.reasons.forEach(function (x) { var li = mk('li'); li.appendChild(mk('b', '', x.label + ': ')); li.appendChild(document.createTextNode(x.detail)); ul.appendChild(li); });
+      left.appendChild(mk('h4', '', 'Why behind')); left.appendChild(ul);
+      var f = mk('ul', 'pc-facts');
+      fact(f, 'Pace vs Amazon plan', r.pace + '% (' + r.sph + ' stops/hr vs plan ' + r.planSph + '/hr, ' + r.paceBasis + ')');
+      if (r.needSph) fact(f, 'Needed from now to make 10 h', r.needSph + ' stops/hr');
+      fact(f, 'Stand-up', r.standup ? r.standup.txt + ' (sign-out sheet)' : 'none (' + (r.standupWhy || 'no match') + ')');
+      fact(f, 'Left station', r.depAct === null || r.depAct === undefined ? 'not yet' : fm(r.depAct));
+      if (r.firstStopPlan !== undefined && r.firstStopPlan !== null) fact(f, 'First stop', (r.firstStopDone ? 'first arrival ' + fm(r.firstStopAct) : 'no stop reached yet') + " · planned first stop " + fm(r.firstStopPlan) + (r.lateStart ? ' · +' + r.lateMin + ' min late start' : ''));
+      if (r.gaps) fact(f, 'Long gaps', r.gaps.count ? r.gaps.count + ' (' + r.gaps.lostMin + ' min over plan)' : 'none');
+      fact(f, 'Last stop at this pace', fm(r.projLast));
+      fact(f, 'Projected finish (clock-out)', fm(r.projOut) + ' ' + r.zone);
+      fact(f, '10-hour mark', fm(r.limit) + ' ' + r.zone);
+      fact(f, 'How far past', dur(r.over));
+      right.appendChild(f);
+      right.appendChild(mk('h4', '', 'Text preview'));
+      right.appendChild(mk('p', 'pc-legend', msgFor(r)));
+      var dc = mk('button', 'pc-btn sm', 'Discord post for this driver'); dc.type = 'button'; dc.addEventListener('click', function () { openDiscord([r], true); });
+      right.appendChild(dc);
+      box.appendChild(left); box.appendChild(right);
+      return box;
+    }
+
+    /* ---------- review + send ---------- */
+    function paintPt(container, attr) { var b = container.querySelectorAll('button'); for (var i = 0; i < b.length; i++) b[i].setAttribute('aria-pressed', b[i].getAttribute(attr) === ptype ? 'true' : 'false'); }
+    root.addEventListener('change', function (e) { if (e.target && e.target.name === 'pc-ptype') { ptype = e.target.value; } });
+    el.rvptype.addEventListener('click', function (e) { var b = e.target.closest('button[data-pt]'); if (!b) return; ptype = b.getAttribute('data-pt'); paintPt(el.rvptype, 'data-pt'); syncRadio(); paintReviewFoot(); });
+    function syncRadio() { var r = el.ptype.querySelectorAll('input'); for (var i = 0; i < r.length; i++) r[i].checked = r[i].value === ptype; }
+    var rvItems = [], rvBusy = false;
+    function openReview() {
+      if (!cur) return;
+      rvItems = selectedRows().map(function (r) { return { r: r, on: !guard(r).blocked, text: msgFor(r) }; });
+      el.rvhint.textContent = 'From Quo Operations ' + S.FROM.display + '. Uncheck anyone you don\'t want to text and edit any message. Each driver can get one Pace Check text every 2 hours.' + (sendOn ? '' : ' Text sending isn\'t connected yet, so Send is off (you can still copy the texts).');
+      paintPt(el.rvptype, 'data-pt'); clear(el.rverr);
+      clear(el.rvlist);
+      rvItems.forEach(function (it) {
+        var r = it.r, g = guard(r), box = mk('div', 'pc-rv' + (it.on ? '' : ' off')), hd = mk('div', 'hd');
+        var cb = mk('input'); cb.type = 'checkbox'; cb.checked = it.on; cb.disabled = g.blocked; cb.setAttribute('aria-label', 'Text ' + r.code);
+        hd.appendChild(cb); hd.appendChild(mk('b', '', r.code + ' · ' + S.displayName(r))); hd.appendChild(mk('span', 'meta', r.station + ' · +' + dur(r.over) + ' past 10 h · finish ' + fm(r.projOut) + ' ' + r.zone));
+        if (g.blocked) hd.appendChild(mk('span', 'cool', 'In 2-hour guard: last ' + (g.status === 'requested' ? 'requested' : 'texted') + ' ' + clock(g.last.at, r.tz) + ', next after ' + clock(g.untilMs, r.tz) + ' ' + r.zone));
+        var ta = mk('textarea'); ta.value = it.text; ta.disabled = g.blocked; ta.setAttribute('aria-label', 'Message to ' + S.displayName(r));
+        var cnt = mk('div', 'cnt'), reset = mk('button', 'pc-btn sm', 'Reset text'); reset.type = 'button';
+        function count() { cnt.textContent = ta.value.length + ' / ' + S.CFG.MSG_MAX + ' characters'; cnt.className = 'cnt' + (ta.value.length > S.CFG.MSG_MAX ? ' over' : ''); }
+        ta.addEventListener('input', function () { it.text = ta.value; edits[r.key] = ta.value; count(); paintReviewFoot(); });
+        reset.addEventListener('click', function () { delete edits[r.key]; it.text = ta.value = S.driverText(r, { asOfTxt: asOfFor(r.station) }); count(); paintReviewFoot(); });
+        cb.addEventListener('change', function () { it.on = cb.checked; box.className = 'pc-rv' + (it.on ? '' : ' off'); paintReviewFoot(); });
+        count();
+        var ft = mk('div'); ft.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:4px'; ft.appendChild(reset); ft.appendChild(cnt);
+        box.appendChild(hd); box.appendChild(ta); box.appendChild(ft); el.rvlist.appendChild(box);
+      });
+      paintReviewFoot();
+      el.rvmodal.hidden = false; rvBusy = false;
+    }
+    function rvReady() { return rvItems.filter(function (it) { return it.on && !guard(it.r).blocked; }); }
+    function paintReviewFoot() {
+      var ready = rvReady(), bad = ready.filter(function (it) { return it.text.trim().length < S.CFG.MSG_MIN || it.text.length > S.CFG.MSG_MAX; });
+      el.rvfoot.textContent = ready.length + ' text' + (ready.length === 1 ? '' : 's') + ' to the ' + (ptype === 'route' ? 'route-assigned' : 'personal') + ' phone' + (bad.length ? ' · ' + bad.length + ' message(s) empty or too long' : '');
+      el.rvsend.textContent = 'Send ' + ready.length + ' text' + (ready.length === 1 ? '' : 's') + ' from Operations';
+      el.rvsend.disabled = !sendOn || !ready.length || !!bad.length || rvBusy;
+      el.rvsend.title = sendOn ? '' : 'Text sending isn\'t connected yet';
+    }
+    function rid() { return 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    function postForm(fields) {
+      var body = new URLSearchParams();
+      Object.keys(PC_ENTRY).forEach(function (k) { body.append('entry.' + PC_ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(PC_FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    }
+    el.rvsend.addEventListener('click', function () {
+      if (!sendOn || rvBusy) return;
+      var ready = rvReady(); if (!ready.length) return;
+      rvBusy = true; paintReviewFoot(); clear(el.rverr);
+      var by = (function () { try { return localStorage.getItem('lrBy') || ''; } catch (e) { return ''; } })();
+      var ok = 0, failed = [], pend = pendingLog();
+      var chain = Promise.resolve();
+      ready.forEach(function (it) {
+        chain = chain.then(function () {
+          if (guard(it.r).blocked) { failed.push(it.r.code + ' (2-hour guard)'); return; }
+          var id = rid(), at = Date.now();
+          return postForm({ request_id: id, type: 'pctext', station: it.r.station, route_code: it.r.code, driver_key: it.r.key, phone_type: ptype, message: it.text.trim(), requested_by: by, client_epoch: at })
+            .then(function () { ok++; pend.push({ key: it.r.key, route: it.r.code, station: it.r.station, at: at, request_id: id }); lsSet(PENDING_KEY, pend); },
+                  function (e) { failed.push(it.r.code + ' (' + (e && e.message || 'network') + ')'); });
+        });
+      });
+      chain.then(function () {
+        rvBusy = false;
+        var m = mk('span', failed.length ? 'err' : 'okmsg', ok + ' text request' + (ok === 1 ? '' : 's') + ' queued. The box sender picks them up within about 5 minutes and sends from Operations; the Text column shows the result.' + (failed.length ? ' Not queued: ' + failed.join(', ') + '.' : ''));
+        clear(el.rverr); el.rverr.appendChild(m);
+        rvItems.forEach(function (it) { checked[it.r.key] = false; });
+        paintRows(); el.rvsend.disabled = true;
+      });
+    });
+    el.review.addEventListener('click', openReview);
+    el.rvcancel.addEventListener('click', function () { el.rvmodal.hidden = true; });
+
+    /* ---------- Discord pop-up: copyable message + copyable image ---------- */
+    var dcBlob = null, dcUrl = '';
+    function openDiscord(rows, single) {
+      if (!rows.length) return;
+      var asOf = {}; cur.sets.forEach(function (s) { asOf[s.station] = s.data.asOfTxt; });
+      el.dctext.value = S.discordText(rows, { asOf: asOf }); el.dccopied.textContent = ''; el.dcimgcopied.textContent = '';
+      el.dcimg.removeAttribute('src'); dcBlob = null;
+      (single && rows[0].plan && rows[0].act ? graphPng(rows[0]) : summaryPng(rows, asOf)).then(function (canvas) {
+        el.dcimg.src = canvas.toDataURL('image/png'); el.dcdl.href = el.dcimg.src;
+        el.dcdl.setAttribute('download', 'pace-check-' + (single ? rows[0].code : (cur.sel === 'BOTH' ? 'DII4-DII5' : cur.sel)) + '.png');
+        if (canvas.toBlob) canvas.toBlob(function (b) { dcBlob = b; }, 'image/png');
+      }, function (e) { el.dcimgcopied.textContent = 'The image could not be drawn (' + (e && e.message || e) + ').'; });
+      el.dcmodal.hidden = false;
+    }
+    el.discord.addEventListener('click', function () { openDiscord(selectedRows(), false); });
+    el.dcclose.addEventListener('click', function () { el.dcmodal.hidden = true; });
+    el.dccopy.addEventListener('click', function () { copyText(el.dctext.value, el.dccopied); });
+    el.dcimgcopy.addEventListener('click', function () {
+      var out = el.dcimgcopied;
+      try {
+        if (!dcBlob || !window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) throw new Error('no image clipboard');
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': dcBlob })]).then(function () { out.textContent = 'Image copied. Paste it into Discord.'; }, function () { out.textContent = 'Right-click the image and choose Copy image, or use Download PNG.'; });
+      } catch (e) { out.textContent = 'Right-click the image and choose Copy image, or use Download PNG.'; }
+    });
+    function copyText(text, out) {
+      function ok() { out.textContent = 'Copied.'; }
+      function fallback() { try { var t = mk('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); var r = document.execCommand('copy'); document.body.removeChild(t); out.textContent = r ? 'Copied.' : 'Select the text and copy it by hand.'; } catch (e) { out.textContent = 'Select the text and copy it by hand.'; } }
+      try { navigator.clipboard.writeText(text).then(ok, fallback); } catch (e) { fallback(); }
+    }
+
+    /* summary card: one row per driver with a timeline bar (shift start -> 10-h mark -> projected finish) */
+    var FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    function summaryPng(rows, asOf) {
+      return new Promise(function (resolve) {
+        var W = 1000, HEAD = 96, RH = 62, FOOT = 46, H = HEAD + rows.length * RH + FOOT, sc = 2;
+        var c = document.createElement('canvas'); c.width = W * sc; c.height = H * sc; var g = c.getContext('2d'); g.scale(sc, sc);
+        g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+        g.fillStyle = '#C8102E'; g.fillRect(0, 0, W, 70);
+        g.fillStyle = '#FFFFFF'; g.font = '800 26px ' + FONT; g.fillText('PACE CHECK', 24, 36);
+        var sts = []; rows.forEach(function (r) { if (sts.indexOf(r.station) < 0) sts.push(r.station); });
+        g.font = '600 15px ' + FONT; g.fillText(sts.map(function (s) { return s + (asOf[s] ? ' as of ' + asOf[s] + ' ' + STATIONS[s].zone : ''); }).join('  ·  ') + '  ·  projected 1+ hour past the 10-hour mark', 24, 58);
+        g.fillStyle = '#6B7280'; g.font = '700 12px ' + FONT;
+        g.fillText('DRIVER', 24, 88); g.fillText('WHY', 290, 88); g.fillText('PROJECTED FINISH', 560, 88); g.fillText('SHIFT  ·  10-H MARK  ·  FINISH', 760, 88);
+        var x0 = 760, x1 = 976;
+        rows.forEach(function (r, i) {
+          var y = HEAD + i * RH;
+          if (i % 2) { g.fillStyle = '#F9FAFB'; g.fillRect(0, y, W, RH); }
+          g.fillStyle = '#E5E7EB'; g.fillRect(0, y, W, 1);
+          g.fillStyle = '#1A1A1A'; g.font = '700 17px ' + FONT; g.fillText(S.shortName(S.displayName(r)), 24, y + 26);
+          g.fillStyle = '#6B7280'; g.font = '500 13px ' + FONT; g.fillText(r.station + ' · ' + r.code + ' · ' + r.done + '/' + r.total + ' stops', 24, y + 46);
+          g.fillStyle = '#374151'; g.font = '600 14px ' + FONT;
+          var why = r.reasons.map(function (x) { return x.label; }); g.fillText(why.slice(0, 2).join(', '), 290, y + 26); if (why.length > 2) g.fillText(why.slice(2).join(', '), 290, y + 46);
+          g.fillStyle = '#C8102E'; g.font = '800 20px ' + FONT; g.fillText(fm(r.projOut) + ' ' + r.zone, 560, y + 28);
+          g.fillStyle = '#B91C1C'; g.font = '700 13px ' + FONT; g.fillText('+' + dur(r.over) + ' past 10 h', 560, y + 47);
+          var s0 = r.shiftStart, span = Math.max(r.projOut - s0, 660), X = function (m) { return x0 + (m - s0) / span * (x1 - x0); };
+          g.fillStyle = '#E5E7EB'; g.fillRect(x0, y + 24, x1 - x0, 12);
+          g.fillStyle = '#9CA3AF'; g.fillRect(x0, y + 24, X(r.limit) - x0, 12);
+          g.fillStyle = '#C8102E'; g.fillRect(X(r.limit), y + 24, X(r.projOut) - X(r.limit), 12);
+          g.fillStyle = '#1A1A1A'; g.fillRect(X(r.limit) - 1, y + 18, 2, 24);
+          g.fillStyle = '#6B7280'; g.font = '500 11px ' + FONT; g.fillText(fm(s0), x0, y + 52); g.textAlign = 'right'; g.fillText(fm(r.limit), X(r.limit) - 4, y + 16); g.textAlign = 'left';
+        });
+        g.fillStyle = '#E5E7EB'; g.fillRect(0, H - FOOT, W, 1);
+        g.fillStyle = '#6B7280'; g.font = '500 13px ' + FONT; g.fillText('Grey = shift up to the 10-hour mark · Red = projected time past it at current pace. Need help? Reach out to dispatch.  · Big Red Logistics', 24, H - 18);
+        resolve(c);
+      });
+    }
+    /* one driver: the pace graph (same drawing as the Details view) rendered to PNG with a title strip */
+    function graphPng(r) {
+      return new Promise(function (resolve, reject) {
+        var s = graph(r); s.setAttribute('width', '760'); s.setAttribute('height', '310'); s.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        var xml = new XMLSerializer().serializeToString(s), img = new Image();
+        img.onload = function () {
+          var sc = 2, W = 800, H = 400, c = document.createElement('canvas'); c.width = W * sc; c.height = H * sc; var g = c.getContext('2d'); g.scale(sc, sc);
+          g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H); g.fillStyle = '#C8102E'; g.fillRect(0, 0, W, 64);
+          g.fillStyle = '#FFFFFF'; g.font = '800 20px ' + FONT; g.fillText('PACE CHECK · ' + r.station + ' · ' + r.code + ' · ' + S.shortName(S.displayName(r)), 20, 28);
+          g.font = '600 14px ' + FONT; g.fillText('Projected finish ' + fm(r.projOut) + ' ' + r.zone + ' (+' + dur(r.over) + ' past 10 h) · ' + r.done + '/' + r.total + ' stops · ' + r.reasons.map(function (x) { return x.label.toLowerCase(); }).join(', '), 20, 50);
+          g.drawImage(img, 20, 76, 760, 310);
+          resolve(c);
+        };
+        img.onerror = function () { reject(new Error('graph image')); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+      });
+    }
+
+    /* ---------- pace graph (SVG): stops done vs time (v1 design; inline text styling so it also renders as an image) ---------- */
+    function graph(r) {
+      var W = 760, H = 310, L = 40, R = 14, T = 42, B = 28, total = r.total;
+      var deadline = r.limit - (r.driveBack + 15 + (r.brkAdd || 0));
+      var xs = [r.plan[0][0], r.act[0][0], r.projOut, r.limit, r.projLast, r.shiftStart]; var x0 = Math.floor((Math.min.apply(null, xs) - 10) / 60) * 60, x1 = Math.max.apply(null, xs) + 15;
+      var nowM = r.act[r.act.length - 1][0];
+      function X(m) { return L + (m - x0) / (x1 - x0) * (W - L - R); } function Y(s) { return T + (1 - s / total) * (H - T - B); }
+      var TS = { 'font-size': 11, fill: '#4B5563', 'font-family': 'Helvetica, Arial, sans-serif' };
+      function tx(a, t) { var o = {}; Object.keys(TS).forEach(function (k) { o[k] = TS[k]; }); Object.keys(a).forEach(function (k) { o[k] = a[k]; }); return svg('text', o, t); }
+      var s = svg('svg', { 'class': 'pc-graph', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Pace graph for ' + r.code });
+      s.appendChild(svg('rect', { x: 0, y: 0, width: W, height: H, fill: '#FFFFFF' }));
+      [0, 0.25, 0.5, 0.75, 1].forEach(function (f) { s.appendChild(svg('line', { x1: L, x2: W - R, y1: Y(f * total), y2: Y(f * total), stroke: '#E5E7EB' })); s.appendChild(tx({ x: L - 5, y: Y(f * total) + 4, 'text-anchor': 'end' }, Math.round(f * total))); });
+      var step = x1 - x0 > 600 ? 120 : 60; for (var m = x0; m <= x1; m += step) s.appendChild(tx({ x: X(m), y: H - 10, 'text-anchor': 'middle' }, fm(m).replace(':00', '')));
+      function vline(m, color, dash, text, row) { s.appendChild(svg('line', { x1: X(m), x2: X(m), y1: T - 4, y2: H - B, stroke: color, 'stroke-width': 1.25, 'stroke-dasharray': dash })); s.appendChild(tx({ x: X(m) + 3, y: 12 + row * 12 }, text)); }
+      vline(nowM, '#9CA3AF', '0', 'Last stop ' + fm(nowM), 0); vline(deadline, '#6B7280', '2 4', 'Last-stop deadline ' + fm(deadline), 1); vline(r.limit, '#1A1A1A', '6 4', '10-hr mark ' + fm(r.limit), 2);
+      function path(pts) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' '); }
+      s.appendChild(svg('path', { d: path(r.plan), fill: 'none', stroke: '#6B7280', 'stroke-width': 2, 'stroke-dasharray': '6 5' }));
+      s.appendChild(svg('path', { d: path(r.act), fill: 'none', stroke: '#C8102E', 'stroke-width': 3 }));
+      s.appendChild(svg('path', { d: 'M' + X(nowM) + ' ' + Y(r.done) + ' L' + X(r.projLast) + ' ' + Y(total), fill: 'none', stroke: '#C8102E', 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
+      s.appendChild(svg('circle', { cx: X(r.projLast), cy: Y(total), r: 4, fill: '#C8102E' }));
+      s.appendChild(tx({ x: X(r.projOut) - 4, y: Y(total * 0.12), 'text-anchor': 'end', fill: '#C8102E', 'font-weight': 700 }, 'Projected finish ' + fm(r.projOut)));
+      s.appendChild(svg('line', { x1: X(r.projOut), x2: X(r.projOut), y1: Y(total), y2: H - B, stroke: '#C8102E', 'stroke-dasharray': '1 3' }));
+      return s;
+    }
+
+    el.submit.addEventListener('click', function () { load(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { el.rvmodal.hidden = true; el.dcmodal.hidden = true; } });
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      if (view !== 'report') { el.rvmodal.hidden = true; el.dcmodal.hidden = true; }
+      root.setAttribute('data-pc-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'pace-check') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { var hs = headerStation(); if (hs && sel !== 'BOTH') sel = hs; paintSel(); if (!cur || cur.sel !== sel) load(); }
+    }
+    window.addEventListener('hashchange', route);
+    paintSel(); findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

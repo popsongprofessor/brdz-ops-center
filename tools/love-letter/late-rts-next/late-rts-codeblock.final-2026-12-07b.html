@@ -1,0 +1,640 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): LATE RTS RISK  (Dispatch tool)
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected
+     Operations Center page, below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Late RTS Risk" tile on the Dispatch page (#/dispatch), next to the Morning Count / DVIC tiles,
+       - shows the tool at #/dispatch/late-rts.
+     Data: link-shared Google Sheet "BRDZ Late RTS Data" (gviz read of the Snapshots tab only; read-only, the page writes nothing). Final 2026-12-07b (final 2026-12-07 + notice cleanup): no Refresh button (the on-road view updates every 15 minutes on a schedule), no dispatch status controls (Watching / Rescue assigned / OK), legend says where the dots are, pre-loadout switch "Adjust for driver pace (scorecard)" (off = planned route time only), wheel/pinch zoom on the map, selected route's detail at the top of the right-hand column, desktop map height follows the viewport. Shows driver names (Clifford, Dec 7 2026).
+     Map: Leaflet 1.9.4 + OpenStreetMap tiles.
+     ============================================================ -->
+<div id="lr-root" class="lr-root" data-lr-view="off">
+  <style>
+    body:has(#lr-root[data-lr-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#lr-root[data-lr-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#lr-root[data-lr-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#lr-root[data-lr-view="report"]) #mc-root, body:has(#lr-root[data-lr-view="report"]) #dv-root { display: none !important; }
+
+    .lr-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --hi:#B91C1C; --hi-bg:#FEE2E2; --wa:#92400E; --wa-bg:#FEF3C7; --okc:#15803D; --ok-bg:#DCFCE7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .lr-root[data-lr-view="off"] { display: none !important; }
+    .lr-root[data-lr-view="launch"] { background: transparent; }
+    .lr-root[data-lr-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .lr-root *, .lr-root *::before, .lr-root *::after { box-sizing: border-box; }
+    .lr-root h2, .lr-root h3, .lr-root p { margin: 0; }
+    .lr-root [hidden] { display: none !important; }
+
+    a.lr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    a.lr-tile:hover, a.lr-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.lr-tile .lr-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.lr-tile .lr-icon svg { width: 34px; height: 34px; }
+    a.lr-tile .lr-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.lr-tile .lr-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .lr-root .lr-launch { padding: 0 32px 28px; }
+    .lr-root .lr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .lr-root .lr-body { padding: 28px 32px; }
+    .lr-root .lr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .lr-root .lr-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .lr-root .lr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .lr-root h2.lr-h { font-size: 22px; font-weight: 800; }
+    .lr-root .lr-lede { color: var(--muted); margin: 4px 0 14px; max-width: 860px; }
+    .lr-root .lr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .lr-root .lr-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .lr-root .lr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .lr-root .lr-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .lr-root .lr-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .lr-root .lr-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .lr-root .lr-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .lr-root .lr-updates { font-size: 14px; font-weight: 700; color: var(--ink); text-align: right; }
+    .lr-root .lr-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .lr-root .lr-status:empty { display: none; }
+    .lr-root .lr-status.bad { color: var(--hi); font-weight: 700; }
+    .lr-root .lr-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 12px; background: #EAF1FB; color: #1F3A5F; }
+    .lr-root .lr-note.warn { background: var(--wa-bg); color: var(--wa); }
+    .lr-root .lr-note.bad { background: var(--hi-bg); color: var(--hi); }
+    .lr-root .lr-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .lr-root .lr-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .lr-root .lr-msg.bad { border-color: var(--hi); background: var(--hi-bg); color: var(--hi); }
+
+    .lr-root .lr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .lr-root .lr-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .lr-root .lr-card .k { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+    .lr-root .lr-card .v { font-size: 26px; font-weight: 800; margin-top: 2px; }
+    .lr-root .lr-card .s { font-size: 12px; color: var(--muted); }
+    .lr-root .lr-card.hi .v { color: var(--hi); } .lr-root .lr-card.wa .v { color: var(--wa); }
+
+    .lr-root .lr-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; margin-bottom: 14px; }
+    /* Desktop: the map box and the right-hand column share one viewport-based height; the column scrolls on its own. */
+    @media (min-width: 721px) {
+      .lr-root .lr-row { height: clamp(460px, calc(100vh - 150px), 920px); flex-wrap: nowrap; }
+      .lr-root .lr-mapcard { display: flex; flex-direction: column; }
+      .lr-root .lr-side { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+    }
+    .lr-root .lr-side > .lr-panel { flex: none; }
+    .lr-root .lr-side.lr-detail-top > .lr-panel[data-lr="detail"] { order: -1; }
+    .lr-root .lr-map { overscroll-behavior: contain; }
+    .lr-root .lr-pace { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin: 0 0 12px 4px; cursor: pointer; vertical-align: middle; }
+    .lr-root .lr-pace input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .lr-root .lr-pace .sw { width: 40px; height: 22px; border-radius: 999px; background: #C8102E; position: relative; transition: background .15s; flex: none; }
+    .lr-root .lr-pace .sw::after { content: ''; position: absolute; top: 3px; left: 21px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+    .lr-root .lr-pace input:not(:checked) + .sw { background: #9CA3AF; }
+    .lr-root .lr-pace input:not(:checked) + .sw::after { left: 3px; }
+    .lr-root .lr-pace input:focus-visible + .sw { outline: 2px solid #2563EB; outline-offset: 2px; }
+    .lr-root .lr-note.pace { background: #F3F4F6; color: #1F2937; }
+    .lr-root .lr-mapcard { flex: 999 1 560px; min-width: 0; position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .lr-root .lr-map { height: 560px; background: #E9EDE4; }
+    @media (min-width: 721px) { .lr-root .lr-map { flex: 1 1 auto; height: auto; min-height: 0; } }
+    .lr-root .lr-legend { position: absolute; left: 10px; bottom: 10px; z-index: 500; width: 230px; max-width: calc(100% - 20px); background: rgba(255,255,255,.96); border-radius: 8px; padding: 9px 11px; box-shadow: 0 1px 4px rgba(0,0,0,.25); font-size: 12px; }
+    .lr-root .lr-grad { height: 12px; border-radius: 3px; margin: 6px 0 3px; background: linear-gradient(90deg, hsl(120,70%,35%) 0%, hsl(60,85%,42%) 40%, hsl(0,80%,45%) 67%, #000 100%); }
+    .lr-root .lr-lgl { display: flex; justify-content: space-between; color: #3E434E; }
+    .lr-root .lr-side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .lr-root .lr-panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .lr-root .lr-side > .lr-panel[data-lr="recs"], .lr-root .lr-side > .lr-panel[data-lr="alerts"] { max-height: 420px; overflow-y: auto; }
+    .lr-root .lr-panel h3 { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+    .lr-root .lr-rec { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+    .lr-root .lr-rec:first-of-type { border-top: 0; }
+    .lr-root .lr-badge { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+    .lr-root .lr-muted { color: var(--muted); font-size: 13px; }
+    .lr-root .lr-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+    .lr-root .lr-chip.high { background: var(--hi-bg); color: var(--hi); } .lr-root .lr-chip.watch { background: var(--wa-bg); color: var(--wa); }
+    .lr-root .lr-chip.ok { background: var(--ok-bg); color: var(--okc); } .lr-root .lr-chip.done, .lr-root .lr-chip.none { background: #E8EAEE; color: #3E434E; }
+    .lr-root .lr-tablewrap { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+    .lr-root table.lr-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .lr-root table.lr-t th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #FAFAFB; }
+    .lr-root table.lr-t td { padding: 9px 12px; border-bottom: 1px solid #F0F1F3; vertical-align: top; }
+    .lr-root table.lr-t tr[data-code] { cursor: pointer; } .lr-root table.lr-t tr[data-code]:hover { background: #FAFAFB; }
+    .lr-root table.lr-t tr.sel { background: #FFF5F6 !important; }
+    .lr-root .lr-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+    .lr-root .lr-detail .big { font-size: 22px; font-weight: 800; }
+    .lr-root .lr-facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 10px 0; }
+    .lr-root .lr-fact { background: #F6F7F9; border-radius: 8px; padding: 8px 10px; } .lr-root .lr-fact .k { font-size: 11px; color: var(--muted); font-weight: 700; } .lr-root .lr-fact .v { font-weight: 800; }
+    .lr-root .lr-foot { font-size: 12px; color: var(--muted); margin-top: 12px; }
+    .lr-root .lr-pin { width: 28px; height: 28px; border-radius: 50%; color: #fff; font: 800 10px/28px Arial, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); position: relative; }
+    .lr-root.lr-pinwrap, .lr-divicon { background: transparent !important; border: none !important; padding: 0 !important; margin: 0; line-height: 0; width: 100%; height: 100%; box-shadow: none !important; overflow: visible; }
+    .lr-root .lr-pin.small { width: 18px; height: 18px; line-height: 18px; font-size: 8px; }
+    .lr-root .lr-pin .n { position: absolute; right: -5px; top: -5px; background: #111; color: #fff; border-radius: 6px; font-size: 8px; line-height: 11px; padding: 0 3px; }
+    .lr-root .lr-pin.sel { outline: none; box-shadow: 0 0 0 3px #2563EB, 0 1px 3px rgba(0,0,0,.4); }
+    .lr-root .lr-zb { width: 24px; height: 24px; border-radius: 50%; color: #fff; font: 800 13px/20px Arial, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+    @media (max-width: 720px) { .lr-root .lr-body { padding: 18px 14px; } .lr-root .lr-launch { padding: 0 16px 20px; } .lr-root .lr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; } a.lr-tile { padding: 16px; } a.lr-tile .lr-name { font-size: 16px; } .lr-root .lr-map { height: 380px; } }
+  </style>
+
+  <div class="lr-launch" data-lr="launch" hidden>
+    <div class="lr-grid">
+      <a class="bd-tile lr-tile" data-lr="tile" href="#/dispatch/late-rts">
+        <div class="lr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></div>
+        <div><div class="lr-name">Late RTS Risk</div><div class="lr-desc">Possible sweeper areas, and who's at risk on the road</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="lr-body" data-lr="report" hidden>
+    <div class="lr-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Late RTS Risk</div>
+    <div class="lr-titlerow">
+      <h2 class="lr-h">Late RTS Risk · <span data-lr="st">DII4</span></h2>
+      <div class="lr-updates" data-lr="updates" hidden></div>
+    </div>
+    <p class="lr-lede">Projected clock-out for every route against the 10-hour limit, using Amazon's plan, each driver's scorecard history and, once routes are moving, today's pace. Suggestions only. Dispatch decides.</p>
+    <div>
+      <div class="lr-seg" data-lr="own" hidden><button type="button" data-st="DII5">DII5</button><button type="button" data-st="DII4">DII4</button></div>
+      <div class="lr-seg" data-lr="mode"><button type="button" data-mode="pre">Pre-loadout</button><button type="button" data-mode="live">On the road</button></div>
+      <label class="lr-pace" data-lr="pace-wrap" hidden title="On: the projection includes each driver's scorecard pace. Off: planned route time only (clock-in + routed + 15 min pre-trip + 30 min break + 15 min RTS).">
+        <input type="checkbox" data-lr="pace" role="switch" checked><span class="sw" aria-hidden="true"></span><span>Adjust for driver pace (scorecard)</span></label>
+    </div>
+    <div class="lr-status" data-lr="status"></div>
+    <div data-lr="notes"></div>
+    <div class="lr-msg" data-lr="msg" hidden></div>
+    <div data-lr="data" hidden>
+      <div class="lr-cards" data-lr="cards"></div>
+      <div class="lr-row">
+        <div class="lr-mapcard">
+          <div class="lr-map" data-lr="map"></div>
+          <div class="lr-legend"><b data-lr="lg-t"></b><div class="lr-grad"></div><div class="lr-lgl"><span data-lr="lg-lo"></span><span data-lr="lg-mid"></span><span data-lr="lg-hi"></span></div><div class="lr-muted" style="margin-top:4px" data-lr="lg-n"></div></div>
+        </div>
+        <div class="lr-side">
+          <div class="lr-panel" data-lr="recs"></div>
+          <div class="lr-panel" data-lr="alerts" hidden></div>
+          <div class="lr-panel lr-detail" data-lr="detail"></div>
+        </div>
+      </div>
+      <div class="lr-tablewrap"><table class="lr-t"><thead><tr data-lr="th"></tr></thead><tbody data-lr="tb"></tbody></table></div>
+      <div class="lr-foot" data-lr="foot"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('lr-root');
+    if (!root || root.getAttribute('data-lr-ready')) return;
+    root.setAttribute('data-lr-ready', '1');
+
+    /* ---------- settings (Form entry ids filled in at install; see INSTALL.md) ---------- */
+    var SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // "BRDZ Late RTS Data": Snapshots + RequestStatus, link-shared Viewer
+    var LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    var LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+    var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET', center: [41.6, -86.3] }, DII4: { tz: 'America/Chicago', zone: 'CT', center: [41.3, -87.4] } };
+    var AUTO_MS = 60000, FETCH_TIMEOUT_MS = 20000, STALE_MIN = 20;
+
+    function q(k) { return root.querySelector('[data-lr="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'own', 'mode', 'updates', 'status', 'notes', 'msg', 'data', 'cards', 'map', 'lg-t', 'lg-lo', 'lg-mid', 'lg-hi', 'lg-n',
+     'recs', 'alerts', 'detail', 'th', 'tb', 'foot', 'pace', 'pace-wrap'].forEach(function (k) { el[k] = q(k); });
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function clock(t, tz) { if (t == null || t === '') return '—'; var d = new Date(typeof t === 'number' ? t : Date.parse(t)); return isNaN(d) ? '—' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d); }
+    function hm(m) { if (m == null) return '—'; m = Math.round(m); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; }
+    function marginTxt(m) { if (m == null) return '—'; return m >= 0 ? m + ' min to spare' : (-m) + ' min over'; }
+    function color(m) {           // margin to the 10-hour limit: 90+ green, 0 red, -45 black
+      if (m == null) return '#8a8a8a';
+      if (m >= 0) { var f = Math.min(1, m / 90); return 'hsl(' + Math.round(120 * f) + ',' + (f > .5 ? 70 : 85) + '%,' + (f > .5 ? 35 : 42) + '%)'; }
+      return 'hsl(0,80%,' + (45 * (1 - Math.min(1, -m / 45))).toFixed(1) + '%)';
+    }
+    var RISK = { high: 'High', watch: 'Watch', ok: 'On track', done: 'Done', none: '—' };
+    var CI_SRC = { standup: 'stand-up', 'amazon-no-sheet': 'Amazon plan', 'amazon-no-match': 'Amazon plan (not on sign-out sheet)', 'amazon-bad-standup': 'Amazon plan (sheet time doesn\'t fit)', 'amazon-multi': 'Amazon plan (2+ drivers)', 'amazon-unassigned': 'Amazon plan (no driver)', unknown: 'unknown' };
+    function setStatus(msg, bad) { el.status.textContent = msg; el.status.className = 'lr-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'lr-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; }
+    function note(text, kind) { var n = mk('div', 'lr-note' + (kind ? ' ' + kind : ''), text); el.notes.appendChild(n); }
+    function dayIn(t, tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true;
+        else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+        else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = { _row: r }; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(name, id) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + (id || SHEET_ID) + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) { if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not csv'); return parseCsv(text); },
+              function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpackSnap(row, st, date, mode) {
+      if (!row) return null;
+      var parts = +row.parts || 1, chunks = [];
+      for (var i = 1; i <= parts; i++) chunks.push(row['json' + i] || '');
+      try { return JSON.parse(chunks.join('')); }
+      catch (e) { return { status: 'failed', reason: 'stored data unreadable', station: st, date: date, mode: mode }; }
+    }
+    function latestFromTabs(snapRows, st) {
+      var date = dayIn(Date.now(), STATIONS[st].tz), snaps = objects(snapRows);
+      var preRow = snaps.filter(function (r) { return r.station === st && r.date === date && r.mode === 'pre'; }).pop();
+      var liveRow = snaps.filter(function (r) { return r.station === st && r.date === date && r.mode === 'live'; }).pop();
+      return { ok: true, station: st, date: date, pre: unpackSnap(preRow, st, date, 'pre'), live: unpackSnap(liveRow, st, date, 'live') };
+    }
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII4', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- tile placement ----------
+       Uses the Morning Count block's shared tile hook: append to #mc-root [data-mc="launch"] .mc-grid
+       (data-mc-tools="fallback"). The Morning Count block then moves companion tiles into the live
+       Dispatch grid next to its own tile, before "More tools". Without that block, our own grid is used. */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- map ---------- */
+    var map = null, layer = null, leafletState = 'idle';
+    function loadLeaflet(cb) {
+      if (window.L && window.L.map) { leafletState = 'ready'; return cb(); }
+      if (leafletState === 'loading') return; leafletState = 'loading';
+      var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = LEAFLET_CSS; document.head.appendChild(css);
+      var s = document.createElement('script'); s.src = LEAFLET_JS;
+      s.onload = function () { leafletState = 'ready'; cb(); };
+      s.onerror = function () { leafletState = 'failed'; el.map.textContent = 'The map could not load. The list below still works.'; el.map.style.padding = '20px'; };
+      document.head.appendChild(s);
+    }
+    function ensureMap() {
+      if (map || !window.L) return !!map;
+      map = L.map(el.map, { zoomControl: true, scrollWheelZoom: true, wheelPxPerZoomLevel: 90, wheelDebounceTime: 30, touchZoom: true, dragging: true, zoomSnap: 0.25 }); el.map._lrMap = map;
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+      map.setView(STATIONS[station].center, 9);
+      layer = L.layerGroup().addTo(map);
+      return true;
+    }
+    function drawMap(S, mode) {
+      if (!ensureMap()) return;
+      layer.clearLayers(); map.invalidateSize();
+      if (!S) return;
+      var pts = [];
+      (S.zones || []).forEach(function (z) {
+        var c = z.sev === 2 ? '#C8102E' : '#D97706';
+        L.circle([z.center.lat, z.center.lng], { radius: z.radiusMi * 1609, color: c, weight: 3, dashArray: z.sev === 2 ? null : '10 6', fillColor: c, fillOpacity: .08, interactive: false }).addTo(layer);
+        L.marker([z.center.lat + z.radiusMi / 69 * .72, z.center.lng + z.radiusMi / (69 * Math.cos(z.center.lat * Math.PI / 180)) * .72], { icon: L.divIcon({ className: 'lr-divicon', html: '<div class="lr-root lr-pinwrap"><div class="lr-zb" style="background:' + c + '">' + z.n + '</div></div>', iconSize: [24, 24], iconAnchor: [12, 12] }), interactive: false, zIndexOffset: 1000 }).addTo(layer);
+      });
+      var rs = S.routes.slice().sort(function (a, b) { return (b.margin == null ? 999 : b.margin) - (a.margin == null ? 999 : a.margin); });
+      rs.forEach(function (o) {
+        var p = mode === 'live' && o.pos ? o.pos : o; if (p.lat == null) return;
+        pts.push([p.lat, p.lng]);
+        var small = o.addon, sz = small ? 18 : 28, c = o.addon ? '#8a8a8a' : (o.risk === 'done' ? '#9CA3AF' : color(o.margin));
+        var html = '<div class="lr-root lr-pinwrap"><div class="lr-pin' + (small ? ' small' : '') + (o.code === sel ? ' sel' : '') + '" style="background:' + c + '">' + esc(String(o.code).replace(/^CX/, '')) + (o.nurseryLevel ? '<span class="n">N</span>' : '') + '</div></div>';
+        var m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'lr-divicon', html: html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }), title: o.code + (o.driver ? ' · ' + o.driver : ''), zIndexOffset: o.code === sel ? 2000 : 0, keyboard: true });
+        m.on('click', function () { select(o.code); }); m.addTo(layer);
+      });
+      if (pts.length && !map.__lrFitted) { map.fitBounds(pts, { padding: [30, 30] }); map.__lrFitted = station + mode; }
+      else if (pts.length && map.__lrFitted !== station + mode) { map.fitBounds(pts, { padding: [30, 30] }); map.__lrFitted = station + mode; }
+    }
+
+    /* On-road dots: the snapshot gives each route a position, in this order: the van's GPS spot, its last completed stop (only if that
+       stop has coordinates), otherwise the route's center. Tonight's captures had no stop coordinates, so every on-road dot is at the route center.
+       Pre-loadout dots are always at the route's center. The legend says which of these apply to the routes on screen. */
+    function dotLegend(S, mode) {
+      if (mode !== 'live') return 'Dots at each route\'s center.';
+      var n = (S.routes || []).length, placed = (S.routes || []).filter(function (o) { return o.pos && (o.pos.src === 'gps' || o.pos.src === 'last stop'); }).length;
+      if (n && placed === n) return 'Dots at the driver\'s last known position (the van\'s GPS spot or last completed stop).';
+      if (placed) return 'Dots at the driver\'s last known position (GPS or last completed stop) where available, otherwise at the route\'s center.';
+      return 'Dots at each route\'s center (no stop positions available).';
+    }
+
+    /* ---------- render ---------- */
+    /* ---------- pre-loadout "Adjust for driver pace (scorecard)" switch (draft 2026-12-07b) ----------
+       On (default) = the snapshot as built: clock-in + routed + 60 (15 pre-trip + 30 break + 15 RTS) + the driver's shrunk scorecard efficiency.
+       Off = planned route time only: the same projection minus the scorecard adjustment (projOut - effAdj).
+       Labels, margins, dot colors, counts, sweeper areas and swap ideas are recomputed from those projections with the same rules
+       as pipeline/late-rts-core.js (zones / sweeperAreas / swapRecs). Only the pre-loadout view uses the switch. */
+    var LR_TOWNS_INLINE = [["Elkhart", 41.68, -85.98],["South Bend", 41.68, -86.25],["Mishawaka", 41.66, -86.16],["Goshen", 41.58, -85.83],["Osceola", 41.66, -86.08],["Bristol", 41.72, -85.82],["Middlebury", 41.68, -85.71],["Granger", 41.75, -86.11],["Plymouth", 41.34, -86.31],["La Porte", 41.61, -86.72],["Michigan City", 41.71, -86.9],["Knox", 41.3, -86.62],["Walkerton", 41.47, -86.48],["Bremen", 41.45, -86.15],["Nappanee", 41.44, -86.0],["Wakarusa", 41.54, -85.99],["Warsaw", 41.24, -85.85],["Milford", 41.41, -85.85],["Syracuse", 41.43, -85.75],["Culver", 41.22, -86.42],["North Liberty", 41.53, -86.43],["Lakeville", 41.52, -86.27],["La Paz", 41.46, -86.31],["Union Mills", 41.49, -86.79],["Kingsbury", 41.53, -86.7],["New Carlisle", 41.7, -86.51],["Rolling Prairie", 41.67, -86.62],["Westville", 41.54, -86.9],["Argos", 41.24, -86.25],["Bourbon", 41.3, -86.12],["Rochester", 41.06, -86.22],["Winamac", 41.05, -86.6],["North Judson", 41.21, -86.78],["Hamlet", 41.38, -86.6],["Koontz Lake", 41.42, -86.48],["Leesburg", 41.33, -85.85],["North Webster", 41.33, -85.7],["Etna Green", 41.28, -86.05],["Mentone", 41.17, -86.03],["Ligonier", 41.47, -85.59],["Shipshewana", 41.67, -85.58],["LaGrange", 41.64, -85.42],["Niles", 41.83, -86.25],["Edwardsburg", 41.8, -86.08],["Cassopolis", 41.91, -86.01],["Buchanan", 41.83, -86.36],["Dowagiac", 41.98, -86.11],["Three Oaks", 41.8, -86.61],["New Buffalo", 41.79, -86.74],["Chesterton", 41.61, -87.06],["Valparaiso", 41.47, -87.06],["Crown Point", 41.42, -87.37],["Lowell", 41.29, -87.42],["Cedar Lake", 41.36, -87.44],["St. John", 41.45, -87.47],["Schererville", 41.48, -87.45],["Merrillville", 41.48, -87.33],["Hobart", 41.53, -87.26],["Dyer", 41.49, -87.52],["Munster", 41.56, -87.51],["Highland", 41.55, -87.45],["Hebron", 41.32, -87.2],["Kouts", 41.32, -87.03],["Roselawn", 41.14, -87.32],["Lake Village", 41.14, -87.44],["Schneider", 41.19, -87.45],["DeMotte", 41.2, -87.2],["Wheatfield", 41.19, -87.05],["Rensselaer", 40.94, -87.15],["Momence", 41.16, -87.66],["Grant Park", 41.24, -87.65],["Hopkins Park", 41.07, -87.62],["Sun River Terrace", 41.13, -87.59],["St. Anne", 41.02, -87.71],["Beecher", 41.34, -87.62]];
+    var PACE_KEY = 'lrPrePaceAdjust';
+    var paceAdjust = true;
+    try { paceAdjust = localStorage.getItem(PACE_KEY) !== 'off'; } catch (e) {}
+    var WATCH_MARGIN_MIN = 20, HELPER_MARGIN_MIN = 60, RESCUE_OVERHEAD_MIN = 30, GROUP_MI = 8, HELP_MI = 10, SLOW_EFF_MIN = 60;
+    function lrMiles(a, b) {
+      if (!a || !b || a.lat == null || b.lat == null) return null;
+      var R = 3958.8, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lng - a.lng) * r;
+      var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) * Math.sin(dg / 2);
+      return 2 * R * Math.asin(Math.sqrt(x));
+    }
+    function lrAvg(a) { return a.length ? a.reduce(function (s, x) { return s + x; }, 0) / a.length : null; }
+    function lrAreaName(c) {
+      var best = null; LR_TOWNS_INLINE.forEach(function (t) { var p = { lat: t[1], lng: t[2] }, d = lrMiles(c, p); if (best == null || d < best.d) best = { name: t[0], lat: t[1], lng: t[2], d: d }; });
+      if (!best) return 'Unnamed area';
+      if (best.d <= 3) return best.name;
+      var dy = c.lat - best.lat, dx = (c.lng - best.lng) * Math.cos(best.lat * Math.PI / 180);
+      var a = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+      return '~' + Math.round(best.d) + ' mi ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(a / 45) % 8] + ' of ' + best.name;
+    }
+    function lrZones(routes) {            // pre-loadout only (positions = route centers)
+      var rs = routes.filter(function (o) { return !o.addon && o.margin != null && o.risk !== 'done'; });
+      var flagged = rs.filter(function (o) { return o.risk === 'high' || o.risk === 'watch'; });
+      var helpers = routes.filter(function (o) { return !o.addon && o.margin != null && (o.risk === 'done' || o.margin >= HELPER_MARGIN_MIN); });
+      var groups = [];
+      flagged.sort(function (a, b) { return a.margin - b.margin; }).forEach(function (o) {
+        var g = groups.find(function (g) { return g.some(function (x) { return lrMiles(x, o) <= GROUP_MI; }); });
+        if (g) g.push(o); else groups.push([o]);
+      });
+      var out = groups.map(function (g) {
+        var c = { lat: lrAvg(g.map(function (x) { return x.lat; })), lng: lrAvg(g.map(function (x) { return x.lng; })) };
+        var rad = Math.max.apply(null, g.map(function (x) { return lrMiles(c, x); })) + 1.8;
+        var hs = helpers.filter(function (h) { return lrMiles(c, h) <= rad + HELP_MI; })
+          .map(function (h) { return { code: h.code, driver: h.driver, margin: h.margin, mi: Math.round(lrMiles(c, h) * 10) / 10, done: h.risk === 'done' }; })
+          .sort(function (a, b) { return a.mi - b.mi; });
+        var deficit = g.reduce(function (s, x) { return s + Math.max(0, -x.margin); }, 0);
+        var sev = (hs.length <= 1 || (g.length >= 2 && hs.length <= 1)) ? 2 : hs.length <= 3 ? 1 : 0;
+        return { center: c, radiusMi: Math.round(rad * 10) / 10, area: lrAreaName(c), sev: sev, routes: g.map(function (x) { return x.code; }),
+          deficitMin: deficit, helpers: hs.slice(0, 5), helperCount: hs.length, score: sev * 10000 + deficit + g.length * 10 };
+      }).sort(function (a, b) { return b.score - a.score; });
+      var circled = out.filter(function (z) { return z.sev > 0; }).slice(0, 6), covered = out.filter(function (z) { return z.sev === 0; });
+      circled.forEach(function (z, i) { z.n = i + 1; });
+      return { circled: circled, covered: covered.map(function (z) { return { area: z.area, routes: z.routes, helperCount: z.helperCount }; }) };
+    }
+    function lrSweeperAreas(Z, routes) {
+      var by = {};
+      routes.forEach(function (o) { by[o.code] = o; });
+      return Z.circled.map(function (z, i) {
+        var rs = z.routes.map(function (c) { return by[c]; }).filter(Boolean);
+        var high = rs.filter(function (o) { return o.risk === 'high'; }).length;
+        var watch = rs.filter(function (o) { return o.risk === 'watch'; }).length;
+        var worst = rs.reduce(function (m, o) { return o.margin < m ? o.margin : m; }, 999);
+        var cluster = [];
+        if (high) cluster.push(high + ' High');
+        if (watch) cluster.push(watch + ' Watch');
+        var parts = [cluster.join(' and ') + ' route' + (rs.length === 1 ? '' : 's') + ' clustered here.'];
+        if (worst < 999) parts.push(worst < 0 ? 'Worst projected clock-out is ' + (-worst) + ' min past the 10-hour limit.' : 'Worst projected clock-out is within ' + worst + ' min of the 10-hour limit.');
+        parts.push(z.helperCount === 0 ? 'No route nearby is projected to finish early.' : 'Only ' + z.helperCount + ' route' + (z.helperCount === 1 ? '' : 's') + ' nearby projected to finish early.');
+        return { n: i + 1, zone: z.n, area: z.area, routes: z.routes, high: high, watch: watch, worstMargin: worst === 999 ? null : worst,
+          minutesNeeded: z.deficitMin + RESCUE_OVERHEAD_MIN * z.routes.length, helperCount: z.helperCount, why: parts.join(' ') };
+      });
+    }
+    function lrSwaps(routes) {            // planned-time swaps: no scorecard adjustment, and no "slow driver closer to the station" rule
+      var pool = routes.filter(function (o) { return !o.addon && !o.nurseryLevel && o.margin != null && o.transporterIds.length === 1 && o.dep && o.blockKnown && o.clockIn; });
+      var used = {}, recs = [];
+      pool.filter(function (o) { return o.margin < WATCH_MARGIN_MIN; }).sort(function (a, b) { return a.margin - b.margin; }).forEach(function (a) {
+        if (used[a.code]) return;
+        var best = null;
+        pool.forEach(function (b) {
+          if (b === a || used[b.code]) return;
+          if (Math.abs(b.dep - a.dep) > 5 * 60000 || b.blockHrs !== a.blockHrs || b.svc !== a.svc) return;
+          var newA = Math.round((a.limit - (a.clockIn + (b.routedMin + 60) * 60000)) / 60000), newB = Math.round((b.limit - (b.clockIn + (a.routedMin + 60) * 60000)) / 60000);
+          var oldMin = Math.min(a.margin, b.margin), newMin = Math.min(newA, newB), gain = newMin - oldMin;
+          if (newMin < 0 && oldMin >= 0) return;
+          if (gain < 10) return;
+          if (!best || gain > best.score) best = { b: b, newA: newA, newB: newB, oldMin: oldMin, newMin: newMin, score: gain };
+        });
+        if (!best) return;
+        used[a.code] = used[best.b.code] = true;
+        var b = best.b;
+        recs.push({ swap: [a.code, b.code], drivers: [a.driver, b.driver],
+          before: (function (x) { x[a.code] = a.margin; x[b.code] = b.margin; return x; })({}),
+          after: (function (x) { x[b.code] = best.newA; x[a.code] = best.newB; return x; })({}),
+          text: a.driver + ' → ' + b.code + ' and ' + b.driver + ' → ' + a.code,
+          why: 'Worst projected margin goes from ' + best.oldMin + ' to ' + best.newMin + ' min before the 10-hour limit (planned route time).',
+          driverNotes: [] });
+      });
+      return recs.slice(0, 8);
+    }
+    var planCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    function plannedView(S) {
+      if (planCache && planCache.has(S)) return planCache.get(S);
+      var V = {}, k;
+      for (k in S) if (Object.prototype.hasOwnProperty.call(S, k)) V[k] = S[k];
+      V.routes = S.routes.map(function (o) {
+        var c = {}, kk; for (kk in o) if (Object.prototype.hasOwnProperty.call(o, kk)) c[kk] = o[kk];
+        if (o.addon || o.margin == null || o.projOut == null || o.limit == null) return c;
+        var e = o.hist && o.hist.effAdj ? o.hist.effAdj : 0;
+        c.paceAdjMin = Math.round(e);
+        c.projOut = o.projOut - e * 60000;
+        c.margin = Math.round((o.limit - c.projOut) / 60000) + 0;
+        if (o.marginBlock != null) c.marginBlock = Math.round((o.blockEnd - c.projOut) / 60000) + 0;
+        c.risk = c.margin < 0 ? 'high' : c.margin < WATCH_MARGIN_MIN ? 'watch' : 'ok';
+        if (c.marginBlock != null && c.marginBlock < 0 && c.risk === 'ok') c.risk = 'watch';
+        c.reasons = [];
+        if (c.margin < 0) c.reasons.push('Projected ' + (-c.margin) + ' min past the 10-hour limit');
+        else if (c.margin < WATCH_MARGIN_MIN) c.reasons.push('Projected within ' + c.margin + ' min of the 10-hour limit');
+        if (c.marginBlock != null && c.marginBlock < 0) c.reasons.push('Projected ' + (-c.marginBlock) + ' min over its ' + o.blockHrs + '-hour block');
+        c.projBasis = 'plan';
+        return c;
+      });
+      var scored = V.routes.filter(function (o) { return !o.addon && o.margin != null; });
+      V.summary = {}; for (k in S.summary) V.summary[k] = S.summary[k];
+      V.summary.high = scored.filter(function (o) { return o.risk === 'high'; }).length;
+      V.summary.watch = scored.filter(function (o) { return o.risk === 'watch'; }).length;
+      var Z = lrZones(V.routes);
+      V.zones = Z.circled; V.covered = Z.covered;
+      V.recs = { areas: lrSweeperAreas(Z, V.routes), swaps: lrSwaps(V.routes) };
+      V.plannedTime = true;
+      if (planCache) planCache.set(S, V);
+      return V;
+    }
+
+    var current = null, mode = null, sel = null, busy = false;
+    function snapFor(res, m) { return res ? res[m] : null; }
+    function card(k, v, s, cls) { var c = mk('div', 'lr-card' + (cls ? ' ' + cls : '')); c.appendChild(mk('div', 'k', k)); c.appendChild(mk('div', 'v', v)); c.appendChild(mk('div', 's', s || '')); return c; }
+    function paintMode() { el.mode.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-mode') === mode ? 'true' : 'false'); }); }
+
+    function render() {
+      var res = current, cfg = STATIONS[station];
+      clear(el.notes); el.msg.hidden = true; el.data.hidden = true; paintMode();
+      if (!res) return;
+      var S0 = snapFor(res, mode);
+      var paceOff = mode === 'pre' && !paceAdjust;
+      var S = (paceOff && S0 && S0.status !== 'failed' && S0.routes) ? plannedView(S0) : S0;
+      el['pace-wrap'].hidden = !(mode === 'pre' && S0 && S0.status !== 'failed');
+      el.pace.checked = paceAdjust;
+      el.updates.hidden = mode !== 'live';
+      el.updates.textContent = 'Updates every 15 minutes' + (S && S.pulledAt ? ' · last updated ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone : '');
+      if (!S) {
+        if (mode === 'pre') showMsg('No pre-loadout map yet today.', 'It is built from Cortex from 8:35 AM ' + cfg.zone + ' and is normally ready by 8:45.');
+        else showMsg('No on-the-road data yet today.', 'On-road updates start once routes are delivering and then every 15 minutes until 10:30 PM ET (DII5) or 11:00 PM CT (DII4).');
+        return;
+      }
+      if (S.status === 'failed') { showMsg('The ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone + ' pull from Cortex failed.', (S.reason ? S.reason + '. ' : '') + 'The next scheduled update will try again.', true); return; }
+      if (S.sources && S.sources.standupNote) note(S.sources.standupNote, 'warn');
+      ((S.sources && S.sources.sheetNotes) || []).forEach(function (t) {
+        if (/^clock-in matched/i.test(t)) return;   // internal match count, not useful on the page (older rows still carry it)
+        note(t.replace(/unmatched drivers use Amazon.s plan\.?$/, 'unmatched drivers use Amazon\'s plan, with clock-in set to 15 minutes before departure.'), 'warn');
+      });
+      if (S.lastFailure) note('The latest pull at ' + clock(S.lastFailure.at, cfg.tz) + ' ' + cfg.zone + ' failed (' + S.lastFailure.reason + '). Showing the ' + clock(S.pulledAt, cfg.tz) + ' data.', 'bad');
+      var age = (Date.now() - S.pulledAt) / 60000;
+      if (mode === 'live' && age > STALE_MIN) note('This on-road data is ' + Math.round(age) + ' minutes old.', 'warn');
+      if (paceOff) note('Showing planned route time (no driver-pace adjustment): clock-in + routed time + 15 min pre-trip + 30 min break + 15 min RTS.', 'pace');
+      if (S.missingDetails && S.missingDetails.length) note('Stop details missing for ' + S.missingDetails.join(', ') + '. Those routes use the pre-loadout projection.', 'warn');
+      el.data.hidden = false;
+      var sm = S.summary;
+      clear(el.cards);
+      el.cards.appendChild(card('CX routes', sm.cxRoutes, sm.addons ? '+' + sm.addons + ' AmFlex (not scored) · TX left out' : 'TX left out'));
+      if (mode === 'live') el.cards.appendChild(card('Pace vs plan', sm.avgPace == null ? '—' : (sm.avgPace > 1 ? Math.round((sm.avgPace - 1) * 100) + '% slower' : sm.avgPace < 1 ? Math.round((1 - sm.avgPace) * 100) + '% faster' : 'On plan'), sm.paceRoutes + ' routes with enough stops'));
+      else el.cards.appendChild(card('Avg route length', hm(sm.avgRoutedMin), 'Amazon routed minutes'));
+      el.cards.appendChild(card('High risk', sm.high, 'Projected past 10 hours', 'hi'));
+      el.cards.appendChild(card('Watch', sm.watch, 'Within 20 min of the 10-hour limit', 'wa'));
+      el['lg-t'].textContent = (mode === 'live' ? 'On the road · ' : 'Pre-loadout · ') + 'projected clock-out vs 10-hour limit';
+      el['lg-lo'].textContent = '90+ min spare'; el['lg-mid'].textContent = 'At limit'; el['lg-hi'].textContent = '45+ min over';
+      el['lg-n'].textContent = dotLegend(S, mode) + ' N = nursery. Gray = AmFlex. Circles = areas with little help nearby.';
+      renderRecs(S); renderAlerts(S); renderTable(S); renderDetail(S);
+      placeDetail(false);
+      loadLeaflet(function () { drawMap(S, mode); if (map) setTimeout(function () { map.invalidateSize(); }, 60); });
+      el.foot.textContent = station + ' · ' + S.date + ' · pulled from Cortex ' + clock(S.pulledAt, cfg.tz) + ' ' + cfg.zone + ' · clock-in: ' + S.sources.clockIn.standup + ' from stand-up times, ' +
+        (S.sources.clockIn.amazonNoSheet + S.sources.clockIn.amazonNoMatch + (S.sources.clockIn.amazonBadStandup || 0)) + ' from Amazon\'s plan · driver history: ' + S.sources.history + ' (' + S.sources.historyMatched + ' matched).';
+    }
+    function recRow(n, color, title, sub) { var r = mk('div', 'lr-rec'), b = mk('div', 'lr-badge', n); b.style.background = color; r.appendChild(b); var t = mk('div'); t.appendChild(mk('div', '', title)); t.lastChild.style.fontWeight = '700'; if (sub) t.appendChild(mk('div', 'lr-muted', sub)); r.appendChild(t); return r; }
+    function renderRecs(S) {
+      var p = el.recs; clear(p);
+      var areas = S.recs.areas || [];
+      p.appendChild(mk('h3', '', 'Possible sweeper areas'));
+      if (!areas.length) p.appendChild(mk('div', 'lr-muted', 'No area looks like it needs a sweeper right now: every at-risk route has shorter routes close by.'));
+      areas.forEach(function (r) { p.appendChild(recRow(r.n, r.helperCount <= 1 ? '#C8102E' : '#D97706', r.area, r.routes.join(', ') + '. ' + r.why + ' About ' + r.minutesNeeded + ' min of help needed.')); });
+      if (areas.length) p.appendChild(mk('div', 'lr-muted', 'Dispatch decides how many sweepers to send.'));
+      if (mode === 'pre') {
+        p.appendChild(mk('h3', '', 'Driver swaps to consider')); p.lastChild.style.marginTop = '12px';
+        var sp = S.recs.swaps || [];
+        if (!sp.length) p.appendChild(mk('div', 'lr-muted', 'No same-wave swap clearly helps.'));
+        sp.forEach(function (r, i) { p.appendChild(recRow(i + 1, '#374151', r.text, r.why + ' ' + r.driverNotes.join(' · '))); });
+        p.appendChild(mk('div', 'lr-muted', 'Swaps only pair routes in the same wave with the same block length and van type. Make any change in Cortex yourself.')); p.lastChild.style.marginTop = '8px';
+        (S.covered || []).length && p.appendChild(mk('div', 'lr-muted', 'Not circled: ' + S.covered.map(function (c) { return c.area + ' (' + c.routes.join(', ') + ', ' + c.helperCount + ' shorter routes nearby)'; }).join('; ') + '.'));
+      } else {
+        p.appendChild(mk('h3', '', 'Rescue ideas' + (S.recs.rescues.length > 10 ? ' (worst 10 of ' + S.recs.rescues.length + ')' : '')));
+        var rr = S.recs.rescues || [];
+        if (!rr.length) p.appendChild(mk('div', 'lr-muted', 'No route is projected past 10 hours right now.'));
+        rr.slice(0, 10).forEach(function (r, i) { p.appendChild(recRow(i + 1, r.helper ? '#D97706' : '#C8102E', r.route + ' (' + (r.driver || 'no driver') + '), ' + r.shortMin + ' min over · ' + r.area, r.text)); });
+      }
+    }
+    function renderAlerts(S) {
+      var p = el.alerts; clear(p);
+      if (mode !== 'live') { p.hidden = true; return; }
+      p.hidden = false; p.appendChild(mk('h3', '', 'Problems coming up'));
+      if (!S.alerts.length) p.appendChild(mk('div', 'lr-muted', 'Nothing flagged.'));
+      S.alerts.forEach(function (a) { var r = mk('div', 'lr-rec'), c = mk('span', 'lr-chip ' + a.risk, RISK[a.risk]); r.appendChild(c); var t = mk('div'); t.appendChild(mk('b', '', a.route + ' · ' + (a.driver || '—'))); t.appendChild(mk('div', 'lr-muted', a.reasons.join(' · '))); r.appendChild(t); r.style.cursor = 'pointer'; r.addEventListener('click', function () { select(a.route); }); p.appendChild(r); });
+    }
+    function renderTable(S) {
+      var cfg = STATIONS[station], live = mode === 'live';
+      var cols = live ? ['Route', 'Driver', 'Risk', 'Stops', 'Pace', 'Proj. clock-out', '10-hr limit', 'Margin'] : ['Route', 'Driver', 'Risk', 'Length', 'Clock-in', 'Proj. clock-out', 'Margin', 'Scorecard'];
+      clear(el.th); cols.forEach(function (c) { el.th.appendChild(mk('th', '', c)); });
+      clear(el.tb);
+      var order = { high: 0, watch: 1, ok: 2, done: 3, none: 4 };
+      S.routes.filter(function (o) { return !o.addon; }).sort(function (a, b) { return order[a.risk] - order[b.risk] || (a.margin == null ? 1e9 : a.margin) - (b.margin == null ? 1e9 : b.margin); }).forEach(function (o) {
+        var tr = mk('tr' + ''); tr.setAttribute('data-code', o.code); if (o.code === sel) tr.className = 'sel';
+        var td0 = mk('td'), dot = mk('span', 'lr-dot'); dot.style.background = o.risk === 'done' ? '#9CA3AF' : color(o.margin); td0.appendChild(dot); td0.appendChild(mk('b', '', o.code + (o.nurseryLevel ? ' N' : ''))); tr.appendChild(td0);
+        tr.appendChild(mk('td', '', o.driver || '(unassigned)'));
+        var tdr = mk('td'); tdr.appendChild(mk('span', 'lr-chip ' + o.risk, RISK[o.risk])); tr.appendChild(tdr);
+        if (live) {
+          tr.appendChild(mk('td', '', o.live ? o.live.done + ' / ' + o.live.total : '—'));
+          tr.appendChild(mk('td', '', o.live && o.live.ratio != null ? (o.live.todayRatio == null ? 'history ×' + o.live.ratio.toFixed(2) : '×' + o.live.todayRatio.toFixed(2)) : '—'));
+          tr.appendChild(mk('td', '', clock(o.projOut, cfg.tz))); tr.appendChild(mk('td', '', clock(o.limit, cfg.tz)));
+        } else {
+          tr.appendChild(mk('td', '', hm(o.routedMin) + (o.blockHrs ? ' · ' + o.blockHrs + 'h' : '')));
+          tr.appendChild(mk('td', '', clock(o.clockIn, cfg.tz) + (o.clockInSrc !== 'standup' ? ' *' : '')));
+          tr.appendChild(mk('td', '', clock(o.projOut, cfg.tz)));
+        }
+        tr.appendChild(mk('td', '', marginTxt(o.margin)));
+        if (!live) tr.appendChild(mk('td', '', o.hist ? (o.hist.status || '') + (o.hist.eff != null ? ' ' + (o.hist.eff >= 0 ? '+' : '') + o.hist.eff : '') : 'no history'));
+        el.tb.appendChild(tr);
+      });
+    }
+    function renderDetail(S) {
+      var p = el.detail, cfg = STATIONS[station]; clear(p);
+      var o = S && S.routes.find(function (x) { return x.code === sel; });
+      if (!o) { p.appendChild(mk('div', 'lr-muted', 'Click a route on the map or in the list to see its details.')); return; }
+      var head = mk('div'); head.appendChild(mk('div', 'big', o.code)); head.appendChild(mk('div', 'lr-muted', (o.driver || '(unassigned)') + ' · ' + (o.addon ? 'AmFlex add-on' : (o.nurseryLevel ? 'nursery L' + o.nurseryLevel + ' · ' : '') + (o.blockHrs ? o.blockHrs + '-hour block' : 'block unknown')))); p.appendChild(head);
+      var f = mk('div', 'lr-facts');
+      function fact(k, v) { var d = mk('div', 'lr-fact'); d.appendChild(mk('div', 'k', k)); d.appendChild(mk('div', 'v', v)); f.appendChild(d); }
+      fact('Clock-in', clock(o.clockIn, cfg.tz) + ' (' + (CI_SRC[o.clockInSrc] || o.clockInSrc) + (o.clockInMatch && o.clockInMatch !== 'name' ? ', matched by ' + o.clockInMatch : '') + (o.sheetStandup ? '; sheet says ' + o.sheetStandup : '') + ')');
+      fact('10-hour limit', clock(o.limit, cfg.tz));
+      fact('Projected clock-out', clock(o.projOut, cfg.tz));
+      fact('Margin', marginTxt(o.margin));
+      fact('Routed', hm(o.routedMin));
+      fact('Scorecard', o.hist ? (o.hist.status || '—') + ', ' + (o.hist.eff == null ? '—' : (o.hist.eff >= 0 ? '+' : '') + o.hist.eff + ' min vs plan') + ', ' + o.hist.routeDays + ' days' : 'no history');
+      if (o.live) { fact('Stops', o.live.done + ' / ' + o.live.total); fact('Last stop', clock(o.live.lastAt, cfg.tz) + (o.live.behindMin != null ? ' (' + (o.live.behindMin >= 0 ? o.live.behindMin + ' min behind' : (-o.live.behindMin) + ' min ahead') + ')' : '')); }
+      p.appendChild(f);
+      if (o.reasons.length) p.appendChild(mk('div', '', o.reasons.join(' · ')));
+    }
+    function select(code) { sel = code; render(); placeDetail(true); }
+    /* Selected route: its detail goes to the top of the right-hand column (which scrolls on its own on desktop). */
+    function placeDetail(scroll) {
+      var side = el.detail.parentNode;
+      side.classList.toggle('lr-detail-top', !!sel);
+      if (sel && side.firstElementChild !== el.detail) side.insertBefore(el.detail, side.firstElementChild);
+      if (!sel && side.lastElementChild !== el.detail) side.appendChild(el.detail);
+      if (!scroll || !sel) return;
+      if (side.scrollHeight > side.clientHeight + 1 && getComputedStyle(side).overflowY === 'auto') side.scrollTop = 0;
+      else { var r = el.detail.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight * 0.6) el.detail.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    }
+    el.pace.addEventListener('change', function () {
+      paceAdjust = el.pace.checked;
+      try { localStorage.setItem(PACE_KEY, paceAdjust ? 'on' : 'off'); } catch (e) {}
+      render();
+    });
+    el.tb.addEventListener('click', function (e) { var tr = e.target.closest('tr[data-code]'); if (tr) select(tr.getAttribute('data-code')); });
+    el.mode.addEventListener('click', function (e) { var b = e.target.closest('button[data-mode]'); if (!b) return; mode = b.getAttribute('data-mode'); userPickedMode = true; render(); });
+    /* ---------- load ---------- */
+    var userPickedMode = false, loadSeq = 0;
+    function load(quiet) {
+      if (!SHEET_ID) { showMsg('Late RTS Risk isn\'t connected yet.', 'The data sheet is added at install.', true); return; }
+      var seq = ++loadSeq, st = station; busy = true;
+      if (!quiet) setStatus('Loading…');
+      Promise.all([
+        fetchTab('Snapshots')
+      ]).then(function (rows) {
+        if (seq !== loadSeq || st !== station) return;
+        busy = false; current = latestFromTabs(rows[0], st);
+        if (!userPickedMode) mode = (current.live && current.live.status === 'ok') ? 'live' : 'pre';
+        setStatus('');   // the "Updates every 15 minutes · last updated" label shows the data time
+        render();
+      }).catch(function () {
+        if (seq !== loadSeq) return; busy = false;
+        setStatus('Could not reach the Late RTS data. Showing the last numbers loaded.', true);
+        if (!current) showMsg('Could not load Late RTS data.', 'It tries again by itself every minute while the page is open.', true);
+      });
+    }
+    function onStationChanged() {
+      el.st.textContent = station; paintOwn(); current = null; sel = null; userPickedMode = false;
+      if (map) { map.__lrFitted = null; map.setView(STATIONS[station].center, 9); }
+      if (view === 'report') load();
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-lr-view', (view === 'launch' && tileInMc) ? 'off' : view);
+      if (view === 'report' && map) setTimeout(function () { map.invalidateSize(); }, 50);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'late-rts') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; load(); }
+    }
+    window.addEventListener('hashchange', route);
+    window.addEventListener('resize', function () { if (map && view === 'report') setTimeout(function () { map.invalidateSize(); }, 60); });
+    setInterval(function () { if (view === 'report' && !document.hidden && !busy) load(true); }, AUTO_MS);
+    findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

@@ -1,0 +1,694 @@
+<!-- ============================================================
+     BRDZ Operations Center · FLEET → PAVE DAMAGE  (its own Code Block, goes BELOW the existing blocks)
+     GENERATED FILE: edit dashboard/src/template.html and shared/pave-core.js, then run `node build.mjs`.
+     Views:  #/fleet               adds a "PAVE Damage" tile to the existing Fleet page (badge = vans below grade 3)
+             #/fleet/pave-damage   Amazon-owned vans: FCS / grade per the Wear & Tear SOP, 70%/90% meter, quarter comparison,
+                                   cheapest repairs to reach Fair, triage buckets and repair plans
+     - Follows the existing block's DII4/DII5 toggle (read-only). Never edits any other block.
+     - No PIN: like the other Fleet tools it sits behind the Squarespace page password and uses the page key below.
+     - Data: PAVE fleet-dashboard "Export CSV" + Cortex Vehicles export, imported here (or from the Drive folder).
+       Condition-report PDFs are read straight from reports.paveapi.com (public by session key) and parsed in the browser
+       with pdf.js; the parsed damages are saved to the sheet so each report is read once.
+     - No 2-day / 14-day repair clocks (Clifford, Dec 2026).
+     ============================================================ -->
+<div id="pd-root" class="pd-root" data-pd-view="off">
+  <style>
+    body:has(#pd-root[data-pd-view="app"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#pd-root[data-pd-view="app"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#pd-root[data-pd-view="app"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#pd-root) .page-section:has(#pd-root) { padding: 0 !important; background: #F7F7F8 !important; }
+    body:has(#pd-root) .page-section:has(#pd-root) .content-wrapper { padding: 0 !important; max-width: none !important; width: 100% !important; }
+    body:has(#pd-root) .page-section:has(#pd-root) .sqs-block-code { padding: 0 !important; }
+
+    .pd-root { --red: #C8102E; --ink: #1A1A1A; --muted: #6B7280; --line: #E5E7EB; --bg: #F7F7F8;
+      --good: #15803D; --good-bg: #DCFCE7; --bad: #B91C1C; --bad-bg: #FEE2E2; --warn: #92400E; --warn-bg: #FEF3C7; --blue: #1D4ED8; --blue-bg: #DBEAFE;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; line-height: 1.4; text-align: left; font-size: 15px; }
+    .pd-root[data-pd-view="off"], .pd-root[data-pd-view="launch"] .pd-app { display: none !important; }
+    .pd-root[data-pd-view="app"] { min-height: 70vh; padding-bottom: 48px; }
+    .pd-root *, .pd-root *::before, .pd-root *::after { box-sizing: border-box; margin: 0; }
+    .pd-root [hidden] { display: none !important; }
+    .pd-root a { color: var(--red); }
+    .pd-launch { padding: 0 32px 28px; }
+    .pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+    .pd-grid .pd-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: var(--ink) !important; }
+    .pd-grid .pd-tile .bd-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    .pd-grid .pd-tile .bd-icon svg { width: 34px; height: 34px; }
+    .pd-grid .pd-tile .bd-name { font-size: 20px; font-weight: 700; } .pd-grid .pd-tile .bd-desc { font-size: 14px; color: #6B7280; margin-top: 4px; }
+    .pd-badge { display: inline-block; margin-left: 6px; background: #C8102E; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; vertical-align: middle; font-weight: 700; }
+
+    .pd-body { padding: 28px 32px; max-width: 1240px; }
+    .pd-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .pd-crumbs a { text-decoration: none !important; font-weight: 600; }
+    .pd-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+    .pd-h { font-size: 22px; font-weight: 800; }
+    .pd-h2 { font-size: 17px; font-weight: 800; margin: 0 0 10px; }
+    .pd-lede { color: var(--muted); margin-bottom: 14px; max-width: 900px; }
+    .pd-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none !important; display: inline-block; }
+    .pd-btn.red { background: var(--red); border-color: var(--red); color: #fff !important; }
+    .pd-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .pd-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .pd-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pd-status { font-size: 13px; color: var(--muted); min-height: 18px; margin: 6px 0 12px; }
+    .pd-status.bad { color: var(--bad); font-weight: 700; }
+    .pd-note { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); margin-bottom: 12px; }
+    .pd-note.blue { background: var(--blue-bg); }
+    .pd-empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 28px; text-align: center; color: var(--muted); }
+    .pd-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+    .pd-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 0; }
+    .pd-drop { border: 2px dashed #D1D5DB; border-radius: 12px; padding: 14px; text-align: center; color: var(--muted); font-size: 14px; background: #FAFAFA; cursor: pointer; }
+    .pd-drop.over { border-color: var(--red); background: #FFF5F6; }
+    .pd-drop b { color: var(--ink); }
+    .pd-who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    .pd-who input, .pd-in { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .pd-who input.bad { border-color: var(--bad); }
+    /* meter */
+    .pd-meter { position: relative; height: 22px; background: #F3F4F6; border-radius: 999px; overflow: visible; margin: 22px 0 26px; }
+    .pd-meter .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--bad); }
+    .pd-meter .fill.ok70 { background: #D97706; } .pd-meter .fill.ok90 { background: var(--good); }
+    .pd-meter .tick { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--ink); }
+    .pd-meter .tick span { position: absolute; top: -18px; left: -14px; font-size: 12px; font-weight: 800; }
+    .pd-meter .now { position: absolute; top: 26px; font-size: 12px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+    .pd-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .pd-kpi { background: #F9FAFB; border-radius: 10px; padding: 10px 12px; }
+    .pd-kpi .v { font-size: 22px; font-weight: 800; } .pd-kpi .k { font-size: 12px; color: var(--muted); }
+    .pd-kpi.bad .v { color: var(--bad); } .pd-kpi.good .v { color: var(--good); }
+    table.pd-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.pd-t th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+    table.pd-t td { border-bottom: 1px solid #F3F4F6; padding: 6px 8px; vertical-align: top; }
+    table.pd-t td.n, table.pd-t th.n { text-align: right; font-variant-numeric: tabular-nums; }
+    table.pd-t tr.fix td { background: #FFF7ED; }
+    table.pd-t tr.pri td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+    .pd-delta.up { color: var(--good); font-weight: 700; } .pd-delta.down { color: var(--bad); font-weight: 700; }
+    .pd-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+    .pd-filters button { font: inherit; font-weight: 700; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .pd-filters button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+    .pd-filters button .c { font-weight: 600; opacity: .75; margin-left: 4px; }
+    .pd-filters2 { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+    .pd-filters2 label { display: inline-flex; align-items: center; gap: 6px; }
+    .pd-filters2 select, .pd-filters2 input { font: inherit; font-size: 13px; color: var(--ink); padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+    .pd-filters2 input[type=search] { width: 220px; }
+    .pd-van { background: #fff; border: 1px solid var(--line); border-left: 5px solid #D1D5DB; border-radius: 14px; margin-bottom: 12px; }
+    .pd-van.g0, .pd-van.g1, .pd-van.g2 { border-left-color: var(--bad); } .pd-van.g3 { border-left-color: #D97706; } .pd-van.g4, .pd-van.g5 { border-left-color: var(--good); }
+    .pd-van.isnew { box-shadow: 0 0 0 2px var(--blue-bg); }
+    .pd-van > summary { list-style: none; cursor: pointer; padding: 14px 18px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    .pd-van > summary::-webkit-details-marker { display: none; }
+    .pd-van .what { font-size: 17px; font-weight: 800; }
+    .pd-van .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .pd-van .inner { padding: 0 18px 16px; }
+    .pd-pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .pd-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .pd-pill.green { background: var(--good-bg); color: var(--good); } .pd-pill.red { background: var(--bad-bg); color: var(--bad); }
+    .pd-pill.amber { background: var(--warn-bg); color: var(--warn); } .pd-pill.blue { background: var(--blue-bg); color: var(--blue); }
+    .pd-pill.solid { background: var(--bad); color: #fff; }
+    .pd-links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; margin: 4px 0 10px; }
+    .pd-links a { font-weight: 700; text-decoration: none !important; }
+    .pd-plan { background: #F9FAFB; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
+    .pd-plan b { font-weight: 800; }
+    .pd-tri { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 10px; align-items: end; margin-top: 10px; }
+    .pd-tri label { font-size: 12px; color: var(--muted); display: block; }
+    .pd-tri select, .pd-tri input, .pd-tri textarea { width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    .pd-tri textarea { min-height: 38px; resize: vertical; }
+    .pd-tri .wide { grid-column: 1 / -1; }
+    .pd-tri .chk { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); padding-bottom: 8px; }
+    .pd-tri .chk input { width: auto; margin: 0; }
+    .pd-ov { width: 90px; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; text-align: right; }
+    .pd-warn { font-size: 13px; color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+    .pd-small { font-size: 12px; color: var(--muted); }
+    .pd-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 9999; }
+    .pd-own { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin-bottom: 14px; }
+    .pd-own button { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 6px 18px; border-radius: 999px; cursor: pointer; }
+    .pd-own button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    details.pd-sec > summary { cursor: pointer; font-weight: 800; font-size: 16px; }
+    details.pd-sec[open] > summary { margin-bottom: 10px; }
+    .pd-rules li { margin: 0 0 6px 18px; font-size: 14px; }
+    .pd-costs input { width: 90px; text-align: right; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+    @media (max-width: 600px) {
+      .pd-body { padding: 16px; } .pd-launch { padding: 0 16px 16px; }
+      .pd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .pd-grid .pd-tile { padding: 14px; border-radius: 12px; } .pd-grid .pd-tile .bd-icon { width: 44px; height: 44px; } .pd-grid .pd-tile .bd-name { font-size: 16px; }
+      .pd-filters2 input[type=search] { width: 100%; }
+      table.pd-t { font-size: 13px; } .pd-scroll { overflow-x: auto; }
+    }
+  </style>
+
+  <div class="pd-launch" data-pd="launch" hidden><div class="pd-grid" data-pd="grid"></div></div>
+  <div class="pd-app" data-pd="app">
+    <div class="pd-body">
+      <div class="pd-own" data-pd="own" hidden><button type="button" data-st="DII4">DII4</button><button type="button" data-st="DII5">DII5</button></div>
+      <div data-pd="main"></div>
+    </div>
+  </div>
+  <input type="file" data-pd="file" accept=".csv,.json,.xlsx,.pdf,text/csv,application/json,application/pdf" multiple hidden>
+
+  <script>
+  (function () {
+    'use strict';
+    /* ====== CONFIG (fill in at deploy; see HANDOFF.md) ======
+       PD_URL = the Ops Center Apps Script web app /exec URL (the same one Vehicle Flags uses).
+       PD_KEY = the Script Property PAVE_DAMAGE_DASH_KEY.
+       PDFJS / XLSX = pinned library builds (pdf.js reads PAVE condition reports; SheetJS reads the Cortex .xlsx export).
+       Swap them for copies you host if you'd rather not load from a CDN; keep the integrity hash in step with the file. */
+    var PD_URL = 'PASTE_OPS_CENTER_WEB_APP_URL_HERE';
+    var PD_KEY = 'PASTE_PAVE_DAMAGE_DASH_KEY_HERE';
+    var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    var PDFJS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
+    var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    var XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    var XLSX_SRI = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+    var AUTO_PARSE_MAX = 40;          // condition reports read per page load (each is ~350 KB)
+    /* ======================================================== */
+    var root = document.getElementById('pd-root');
+    if (!root || root.getAttribute('data-pd-ready')) return;
+    root.setAttribute('data-pd-ready', '1');
+
+    /*@@PAVECORE@@*/
+
+    var C = PaveCore;
+    function q(n) { return root.querySelector('[data-pd="' + n + '"]'); }
+    var el = { launch: q('launch'), grid: q('grid'), app: q('app'), main: q('main'), own: q('own'), file: q('file') };
+    function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function toast(msg) { var t = document.createElement('div'); t.className = 'pd-toast'; t.textContent = msg; root.appendChild(t); setTimeout(function () { t.remove(); }, 2800); }
+    function money(n) { return n === null || n === undefined || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); }
+    function pct(n) { return (Math.round(n * 10) / 10).toFixed(1) + '%'; }
+    function keyOk(k) { return /^[A-Z]{2,8}-[A-Z0-9]{6,16}$/.test(String(k || '')); }
+    function fmtWhen(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return esc(s || '');
+      var out = (+m[2]) + '/' + (+m[3]) + '/' + m[1]; if (m[4]) { var h = +m[4], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; out += ' ' + h + ':' + m[5] + ' ' + ap; } return out; }
+    function gradePill(g, name) {
+      if (g === null || g === undefined) return '<span class="pd-pill">No PAVE</span>';
+      var cls = g >= 4 ? 'green' : g === 3 ? 'amber' : 'red';
+      return '<span class="pd-pill ' + cls + '">' + g + ' · ' + esc(name || C.gradeName(g)) + '</span>';
+    }
+
+    /* ---------- station: follow the existing block (read-only) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; paintOwn(); setBadgeFromData(); if (view === 'app') render(); } }
+    var ownBtns = el.own.querySelectorAll('button');
+    function paintOwn() { el.own.hidden = !!document.getElementById('brdz-dash'); for (var i = 0; i < ownBtns.length; i++) ownBtns[i].setAttribute('aria-pressed', ownBtns[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    Array.prototype.forEach.call(ownBtns, function (b) { b.addEventListener('click', function () { station = b.getAttribute('data-st'); try { localStorage.setItem('brdzStation', station); } catch (e) {} paintOwn(); render(); }); });
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+
+    /* ---------- API ---------- */
+    var WHO_KEY = 'brdzPdWho';
+    function configured() { return /^https:\/\/script\.google\.com\//.test(PD_URL) && PD_KEY && PD_KEY.indexOf('PASTE_') !== 0; }
+    function api(action, body) {
+      var payload = Object.assign({ action: action, key: PD_KEY }, body || {});
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, 90000) : null;
+      return fetch(PD_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { if (timer) clearTimeout(timer); return r.text(); }, function (e) { if (timer) clearTimeout(timer); throw new Error(e && e.name === 'AbortError' ? 'The PAVE Damage script took longer than 90 seconds to answer. Try Refresh.' : 'Could not reach the PAVE Damage script (' + ((e && e.message) || 'network error') + '). Check the connection and try Refresh.'); })
+        .then(function (t) {
+          var j; try { j = JSON.parse(t); } catch (e) { throw new Error('The PAVE Damage script did not answer properly. Check the web app is deployed with the PaveDamage.gs hooks (see HANDOFF).'); }
+          if (j && j.error === 'forbidden') throw new Error('The page key does not match the Script Property PAVE_DAMAGE_DASH_KEY.');
+          return j;
+        });
+    }
+    function who() { try { return (localStorage.getItem(WHO_KEY) || '').trim(); } catch (e) { return ''; } }
+    function loadScript(src, sri) {
+      return new Promise(function (res, rej) {
+        var s = document.createElement('script'); s.src = src; s.async = true;
+        if (sri) { s.integrity = sri; s.crossOrigin = 'anonymous'; }
+        s.onload = res; s.onerror = function () { rej(new Error('Could not load ' + src)); }; document.head.appendChild(s);
+      });
+    }
+    var pdfjsReady = null, xlsxReady = null;
+    function getPdfjs() {
+      if (!pdfjsReady) pdfjsReady = (window.pdfjsLib ? Promise.resolve() : loadScript(PDFJS_URL, PDFJS_SRI)).then(function () {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return window.pdfjsLib; });
+      pdfjsReady.catch(function () { pdfjsReady = null; });
+      return pdfjsReady;
+    }
+    function getXlsx() {
+      if (!xlsxReady) xlsxReady = (window.XLSX ? Promise.resolve() : loadScript(XLSX_URL, XLSX_SRI)).then(function () { return window.XLSX; });
+      xlsxReady.catch(function () { xlsxReady = null; });
+      return xlsxReady;
+    }
+    function parsePdfBytes(buf) {
+      return getPdfjs().then(function (lib) {
+        return lib.getDocument({ data: new Uint8Array(buf), disableFontFace: true, isEvalSupported: false }).promise.then(function (doc) {
+          var words = [], i = 0;
+          function next() {
+            i++; if (i > doc.numPages) { doc.destroy(); return C.parseReportWords(words); }
+            return doc.getPage(i).then(function (pg) {
+              var vp = pg.getViewport({ scale: 1 });
+              return pg.getTextContent().then(function (tc) { words = words.concat(C.wordsFromPdfjsItems(tc.items, i - 1, vp.height)); return next(); });
+            });
+          }
+          return next();
+        });
+      });
+    }
+
+    /* ---------- tile on the existing Fleet page ---------- */
+    var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="6" width="15" height="11" rx="1"/><path d="M16 9h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/><path d="M6 10l2 2 3-3"/></svg>';
+    var tile = document.createElement('a');
+    tile.className = 'bd-tile pd-tile'; tile.href = '#/fleet/pave-damage'; tile.setAttribute('data-pd-tile', 'pave');
+    tile.innerHTML = '<div class="bd-icon">' + ICON + '</div><div><div class="bd-name">PAVE Damage<span class="pd-badge js-count" hidden></span></div><div class="bd-desc">Van condition grades, cheapest repairs to Fair, repair plans</div></div>';
+    el.grid.appendChild(tile);
+    function setBadgeFromData() {
+      var b = tile.querySelector('.js-count'); if (!b) return;
+      if (!state.data) { b.hidden = true; return; }
+      var ev = evaluate('station'), n = ev.filter(function (e) { return e.below3; }).length;
+      b.textContent = n; b.hidden = !n; tile.title = n ? n + ' Amazon-owned van' + (n === 1 ? '' : 's') + ' below grade 3 (' + station + ')' : '';
+    }
+    function findFleetGrid() {
+      if (!dash) dash = document.getElementById('brdz-dash');
+      if (!dash) return null;
+      var dept = dash.querySelector('[data-view="dept"]');
+      if (!dept || dept.hidden) return null;
+      var h2 = dept.querySelector('h2.bd-h');
+      if (!h2 || (h2.textContent || '').indexOf('Fleet') !== 0) return null;
+      return dept.querySelector('.bd-grid');
+    }
+    var placing = false;
+    function placeTile() {
+      if (placing) return; placing = true;
+      try {
+        if (view !== 'launch') { if (tile.parentNode !== el.grid) el.grid.appendChild(tile); el.launch.hidden = true; return; }
+        var grid = findFleetGrid();
+        if (grid) {
+          var soon = grid.querySelector('.bd-tile.bd-soon');
+          // Only move when the tile is missing or sits after the "coming soon" tiles. (Not "must be right before soon": two Fleet
+          // blocks that both insist on that position would keep swapping and loop through the MutationObservers.)
+          var misplaced = tile.parentNode !== grid || (soon && (tile.compareDocumentPosition(soon) & Node.DOCUMENT_POSITION_PRECEDING));
+          if (misplaced) { if (soon) grid.insertBefore(tile, soon); else grid.appendChild(tile); }
+          var lede = grid.closest('[data-view="dept"]').querySelector('p.bd-lede');
+          if (lede && /No tools here yet/.test(lede.textContent || '')) lede.hidden = true;
+          el.launch.hidden = true; root.setAttribute('data-pd-view', 'off');
+        } else { if (tile.parentNode !== el.grid) el.grid.appendChild(tile); el.launch.hidden = false; root.setAttribute('data-pd-view', 'launch'); }
+        if (!state.data && !state.loading && configured() && Date.now() - state.badgeAt > 60000) { state.badgeAt = Date.now(); load(false); }
+      } finally { placing = false; }
+    }
+
+    /* ---------- routing: only #/fleet/pave-damage is ours ---------- */
+    var view = 'off';
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].split('/');
+      if (h[0] !== 'fleet') view = 'off';
+      else if (!h[1]) view = 'launch';
+      else if (h[1] === 'pave-damage') view = 'app';
+      else view = 'other';                                       // another Fleet tool's page (e.g. Vehicle Flags): stay hidden
+      if (view === 'app') {
+        root.setAttribute('data-pd-view', 'app'); el.launch.hidden = true; placeTile(); station = readStation(); paintOwn(); render(); window.scrollTo(0, 0);
+        if (!state.data && !state.loading) load(true);
+      } else { root.setAttribute('data-pd-view', 'off'); placeTile(); }
+    }
+
+    /* ---------- state ---------- */
+    var state = { data: null, loading: false, error: '', msg: '', msgBad: false, filter: 'attention', type: '', q: '', scope: 'all', autoAll: false, parsing: false, parseNote: '', badgeAt: 0,
+      openVins: {}, failed: {} };
+    function settings() { return (state.data && state.data.settings) || { ownershipTypes: ['AMAZON_OWNED'], newDeployDays: 30, noPaveRule: 'exclude', groundingsPaused: true, today: '' }; }
+    function vansInScope(scope) {
+      var d = state.data; if (!d) return [];
+      var own = settings().ownershipTypes;
+      return (d.fleet || []).filter(function (v) { return own.indexOf(String(v.ownershipType || '').toUpperCase()) >= 0 && (scope === 'all' || v.station === station); });
+    }
+    function evaluate(scope) {
+      var d = state.data; if (!d) return [];
+      var nk = {}; (d.newKeys || []).forEach(function (k) { nk[k] = true; });
+      return C.evaluateFleet(vansInScope(scope || state.scope), { sessions: d.sessions || [], reports: d.reports || {}, triage: d.triage || {}, costs: d.costs,
+        today: settings().today, newDeployDays: settings().newDeployDays, newKeys: nk });
+    }
+    function setMsg(m, bad) { state.msg = m || ''; state.msgBad = !!bad; var s = root.querySelector('.js-msg'); if (s) { s.textContent = state.msg; s.className = 'pd-status js-msg' + (bad ? ' bad' : ''); } }
+
+    function load(showSpinner) {
+      if (!configured()) { render(); return Promise.resolve(); }
+      state.loading = true; if (showSpinner) render();
+      return api('paveData').then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'Could not load PAVE data.');
+        state.data = j; state.error = '';
+      }).catch(function (e) { state.error = e.message; }).then(function () {
+        state.loading = false; setBadgeFromData();
+        if (view === 'app') { render(); autoParse(); }
+      });
+    }
+
+    /* ---------- condition reports: fetch public PDF, parse in the browser, save ---------- */
+    function autoParse() {
+      if (state.parsing || !state.data) return;
+      var ev = C.rank(evaluate('all'), 'nopin'), want = [];   // vans below 3 (cheapest first) are read first
+      ev.forEach(function (e) {
+        [e.latest, e.previous].forEach(function (s, i) {
+          if (!s || !keyOk(s.sessionKey) || state.data.reports[s.sessionKey] || state.failed[s.sessionKey]) return;
+          if (i === 1 && !e.below3) return;              // previous report only matters for vans being worked on
+          if (want.indexOf(s.sessionKey) < 0) want.push(s.sessionKey);
+        });
+      });
+      if (!want.length) return;
+      want = want.slice(0, AUTO_PARSE_MAX);
+      state.parsing = true; var done = 0, saved = 0, buf = [], failed = 0;
+      function note() { state.parseNote = 'Reading condition reports from PAVE: ' + done + ' / ' + want.length + (failed ? ' (' + failed + ' failed)' : '') + '…'; var s = root.querySelector('.js-parse'); if (s) { s.hidden = false; s.textContent = state.parseNote; } }
+      function flush() {
+        if (!buf.length) return Promise.resolve();
+        var batch = buf.splice(0, buf.length);
+        return api('paveSaveParsed', { reports: batch }).then(function (j) {
+          if (j && j.ok) { batch.forEach(function (r) { if (j.saved.indexOf(r.sessionKey) >= 0) { state.data.reports[r.sessionKey] = r; saved++; } }); }
+        }).catch(function () {});
+      }
+      function one(key) {
+        return fetch(C.pdfUrl(key), { credentials: 'omit' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+          .then(parsePdfBytes).then(function (rep) {
+            if (rep.sessionKey !== key) throw new Error('report session ' + rep.sessionKey + ' does not match ' + key);
+            buf.push(rep); if (buf.length >= 8) return flush();
+          }).catch(function (e) { failed++; state.failed[key] = e.message; }).then(function () { done++; note(); });
+      }
+      note();
+      var i = 0;
+      function worker() { if (i >= want.length) return Promise.resolve(); var k = want[i++]; return one(k).then(worker); }
+      Promise.all([worker(), worker(), worker()]).then(flush).then(function () {
+        state.parsing = false;
+        state.parseNote = saved ? 'Read ' + saved + ' condition report' + (saved === 1 ? '' : 's') + ' from PAVE.' + (failed ? ' ' + failed + ' could not be read (see the van cards).' : '') :
+          (failed ? failed + ' condition report(s) could not be read. Damage details for those vans use the PAVE export only.' : '');
+        setBadgeFromData(); if (view === 'app') render();
+      });
+    }
+
+    /* ---------- import (drop zone / file picker) ---------- */
+    function readText(f) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result)); }; r.onerror = function () { rej(new Error('Could not read ' + f.name)); }; r.readAsText(f); }); }
+    function readBuf(f) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(new Error('Could not read ' + f.name)); }; r.readAsArrayBuffer(f); }); }
+    function importFiles(files) {
+      var by = who();
+      if (!by) { setMsg('Enter your name (Updated by) first, so the import is logged under it.', true); var w = root.querySelector('.js-who'); if (w) { w.classList.add('bad'); w.focus(); } return; }
+      files = Array.prototype.slice.call(files || []);
+      if (!files.length) return;
+      var log = [], fresh = [], errs = 0;
+      setMsg('Importing ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…');
+      // fleet files first so the ownership filter is current, then sessions, then reports
+      var order = function (f) { return /\.xlsx$/i.test(f.name) ? 0 : /\.json$/i.test(f.name) ? 2 : /\.pdf$/i.test(f.name) ? 3 : 1; };
+      files.sort(function (a, b) { return order(a) - order(b); });
+      var chain = Promise.resolve();
+      files.forEach(function (f) {
+        chain = chain.then(function () {
+          if (f.size > 8 * 1024 * 1024) { log.push(f.name + ': larger than 8 MB, skipped'); return; }
+          if (/\.xlsx$/i.test(f.name)) {
+            return Promise.all([getXlsx(), readBuf(f)]).then(function (r) {
+              var wb = r[0].read(new Uint8Array(r[1]), { type: 'array' }), csv = r[0].utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
+              return sendCsv(f.name, csv);
+            });
+          }
+          if (/\.pdf$/i.test(f.name)) {
+            return readBuf(f).then(parsePdfBytes).then(function (rep) {
+              if (!keyOk(rep.sessionKey)) throw new Error('not a PAVE condition report');
+              return api('paveSaveParsed', { reports: [rep] }).then(function (j) { if (!j.ok) throw new Error(j.error); log.push(f.name + ': report ' + rep.sessionKey + ' saved'); });
+            });
+          }
+          if (/\.json$/i.test(f.name)) {
+            return readText(f).then(function (t) {
+              var b = JSON.parse(t); if (!b || b.type !== 'pave-bundle') throw new Error('not a pave-bundle file');
+              var p = Promise.resolve();
+              if (b.fleetCsv) p = p.then(function () { return sendCsv(f.name + ' (fleet)', b.fleetCsv); });
+              if (b.csv) p = p.then(function () { return sendCsv(f.name + ' (sessions)', b.csv); });
+              (b.parsed || []).forEach(function (rep, i) { if (i % 50 === 0) p = p.then(function () { return api('paveSaveParsed', { reports: b.parsed.slice(i, i + 50) }).then(function (j) { log.push(f.name + ': ' + (j.ok ? j.saved.length + ' reports saved' : j.error)); }); }); });
+              return p;
+            });
+          }
+          return readText(f).then(function (t) { return sendCsv(f.name, t); });
+        }).catch(function (e) { errs++; log.push(f.name + ': ' + e.message); });
+      });
+      function sendCsv(name, csv) {
+        var hdr = C.csvObjects(csv.split(/\r?\n/).slice(0, 2).join('\n')).headers;
+        if (C.isFleetCsv(hdr)) return api('paveImportFleet', { csv: csv, fileName: name, by: by }).then(function (j) {
+          if (!j.ok) throw new Error(j.error); log.push(name + ': ' + j.vans + ' vehicles (' + j.inScope + ' in scope) for ' + j.stations.join(', ')); });
+        if (hdr.indexOf('sessionkey') >= 0) return api('paveImportSessions', { csv: csv, fileName: name, by: by }).then(function (j) {
+          if (!j.ok) throw new Error(j.error); fresh = fresh.concat(j.newKeys); log.push(name + ': ' + j.rows + ' PAVE sessions, ' + j.newKeys.length + ' new Completed'); });
+        throw new Error('not a PAVE export or a Cortex Vehicles export');
+      }
+      chain.then(function () {
+        setMsg(log.join(' · ') || 'Nothing imported.', errs > 0);
+        if (fresh.length) state.filter = 'new';
+        return load(false);
+      });
+    }
+
+    /* ---------- render ---------- */
+    var FILTERS = [['attention', 'Below 3'], ['new', 'New PAVEs'], ['priority', 'Priority damage'], ['untriaged', 'Below 3, no bucket'], ['Repair immediately', 'Repair immediately'],
+      ['Repair later', 'Repair later'], ['Repair never', 'Repair never'], ['nopave', 'No PAVE'], ['all', 'All vans']];
+    function matches(e, f) {
+      if (f === 'all') return true;
+      if (f === 'attention') return e.below3;
+      if (f === 'new') return e.isNew;
+      if (f === 'priority') return e.priority;
+      if (f === 'untriaged') return e.below3 && !e.bucket;
+      if (f === 'nopave') return !e.hasPave;
+      return e.bucket === f;
+    }
+    function render() {
+      if (view !== 'app') return;
+      var openNow = {}; Array.prototype.forEach.call(root.querySelectorAll('details.pd-van[open]'), function (d) { openNow[d.getAttribute('data-vin')] = true; });
+      if (Object.keys(openNow).length) state.openVins = openNow;
+      var secOpen = {}; Array.prototype.forEach.call(root.querySelectorAll('details.pd-sec'), function (d) { secOpen[d.getAttribute('data-sec')] = d.open; });
+      var h = '<div class="pd-crumbs"><a href="#/">Operations Center</a> / <a href="#/fleet">Fleet</a> / PAVE Damage</div>';
+      h += '<div class="pd-titlerow"><div class="pd-h">PAVE Damage · ' + (state.scope === 'all' ? 'DII4 + DII5' : esc(station)) + '</div>' +
+        '<div class="pd-row"><label class="pd-who">Updated by <input class="js-who" type="text" maxlength="80" placeholder="Your name" value="' + esc(who()) + '"></label>' +
+        '<button class="pd-btn js-refresh" type="button"' + (state.loading ? ' disabled' : '') + '>' + (state.loading ? 'Loading…' : 'Refresh') + '</button></div></div>';
+      h += '<p class="pd-lede">Amazon-owned vans (' + esc(settings().ownershipTypes.join(', ')) + ') graded with the Wear &amp; Tear SOP: Fleet Condition Score = sum of damage points, ' +
+        'Fair (3) or better = FCS 17 or less with no priority damage. Import the latest PAVE export to pick up new inspections; the list re-ranks on every refresh.</p>';
+      if (!configured()) { el.main.innerHTML = h + '<div class="pd-empty">Not connected yet. Fill in PD_URL and PD_KEY at the top of this Code Block (see HANDOFF.md).</div>'; return; }
+      if (state.error) h += '<div class="pd-status bad">' + esc(state.error) + ' <button class="pd-btn sm js-refresh" type="button">Try again</button></div>';
+      if (!state.data) { el.main.innerHTML = h + '<div class="pd-empty">' + (state.loading ? 'Loading PAVE data… the first load can take 5 to 15 seconds.' : (state.error ? '' : 'No data loaded.') + ' <button class="pd-btn sm js-refresh" type="button">Load PAVE data</button>') + '</div>'; bind(); return; }
+      var d = state.data, s = settings();
+      var ev = C.rank(evaluate()), comp = C.compliance(ev, { noPave: s.noPaveRule });
+      // Never open on an empty list: if nothing is below grade 3 in this view, start on "All vans" (once per page load).
+      if (!state.autoAll && state.filter === 'attention') { state.autoAll = true; if (ev.length && !ev.some(function (e) { return e.below3; })) state.filter = 'all'; }
+      // import card
+      h += '<div class="pd-card"><div class="pd-drop js-drop" tabindex="0" role="button"><b>Import</b>: drop the PAVE <b>Export CSV</b> (fleet-dashboard.paveapi.com → Export CSV), the Cortex <b>Vehicles</b> export (.xlsx or .csv), a box-helper <b>bundle</b> (.json) or condition-report <b>PDFs</b> here, or click to choose files.</div>' +
+        '<div class="pd-status js-msg' + (state.msgBad ? ' bad' : '') + '">' + esc(state.msg) + '</div>' +
+        '<div class="pd-small">Last PAVE import: ' + (d.lastImport ? fmtWhen(d.lastImport.at) + ' ET by ' + esc(d.lastImport.by || '—') + ' (' + esc(d.lastImport.source || '') + ', ' + d.lastImport['new'] + ' new)' : 'none yet') +
+        ' · Fleet list: ' + (d.lastFleetImport ? fmtWhen(d.lastFleetImport.at) + ' ET' : 'not imported') + ' · ' + (d.sessions || []).length + ' sessions on file</div>' +
+        '<div class="pd-status js-parse"' + (state.parseNote ? '' : ' hidden') + '>' + esc(state.parseNote) + '</div></div>';
+      if (s.groundingsPaused) h += '<div class="pd-note blue"><b>Q4 2026: Wear &amp; Tear groundings are paused.</b> The 70% target still shows in the ISR (Performance → Supplementary Reports); use this quarter to get ahead of Phase 2.</div>';
+      if (!(d.fleet || []).length) h += '<div class="pd-note">No fleet list yet. Import the Cortex Vehicles export so the page knows which vans are Amazon-owned.</div>';
+      // compliance meter
+      var fillCls = comp.pct >= comp.t90 ? 'ok90' : comp.pct >= comp.t70 ? 'ok70' : '';
+      h += '<div class="pd-card"><div class="pd-h2">Fleet at Fair or better</div>' +
+        '<div class="pd-meter"><div class="fill ' + fillCls + '" style="width:' + Math.min(100, comp.pct).toFixed(1) + '%"></div>' +
+        '<div class="tick" style="left:70%"><span>70%</span></div><div class="tick" style="left:90%"><span>90%</span></div>' +
+        '<div class="now" style="left:' + Math.max(4, Math.min(96, comp.pct)).toFixed(1) + '%">' + pct(comp.pct) + ' now</div></div>' +
+        '<div class="pd-kpis">' +
+        '<div class="pd-kpi ' + (comp.pct >= 70 ? 'good' : 'bad') + '"><div class="v">' + comp.fair + ' / ' + comp.counted + '</div><div class="k">vans Fair or better (latest PAVE)</div></div>' +
+        '<div class="pd-kpi ' + (comp.need70 ? 'bad' : 'good') + '"><div class="v">' + (comp.need70 ? comp.need70 + ' more' : 'Met') + '</div><div class="k">to reach 70% (' + comp.n70 + ' vans)' + (comp.need70 ? ' · cheapest ' + money(comp.to70.cost) + (comp.to70.short ? ' + ' + comp.to70.short + ' without a plan' : '') : '') + '</div></div>' +
+        '<div class="pd-kpi ' + (comp.need90 ? '' : 'good') + '"><div class="v">' + (comp.need90 ? comp.need90 + ' more' : 'Met') + '</div><div class="k">to reach 90% (' + comp.n90 + ' vans)' + (comp.need90 ? ' · cheapest ' + money(comp.to90.cost) + (comp.to90.short ? ' + ' + comp.to90.short + ' without a plan' : '') : '') + '</div></div>' +
+        '<div class="pd-kpi"><div class="v">' + ev.filter(function (e) { return e.priority; }).length + '</div><div class="k">vans with priority damage (auto-Poor)</div></div>' +
+        '<div class="pd-kpi"><div class="v">' + ev.filter(function (e) { return e.isNew; }).length + '</div><div class="k">new PAVEs since the last import</div></div></div>' +
+        '<p class="pd-small" style="margin-top:10px">Counted: Amazon-owned vans with a PAVE' + (comp.noPaveRule === 'notFair' ? ' (vans with no PAVE count as not Fair)' : '') + ' including ' + comp.newDeployCounted + ' deployed in the last ' + s.newDeployDays + ' days.' +
+        (comp.noPaveRule === 'exclude' ? ' Left out: ' + comp.noPave + ' with no PAVE on file.' : ' Vans with no PAVE count as not Fair.') + ' "Repair never" vans stay in the count. ' +
+        'Cheapest-path totals use typical costs (or your quote/overrides) and skip "Repair never" vans.' + perStation(ev, s) + '</p></div>';
+      // cheapest path to targets
+      var path = comp.need90 ? comp.to90 : comp.need70 ? comp.to70 : null;
+      if (path && path.vans.length) {
+        h += '<div class="pd-card"><div class="pd-h2">Cheapest vans to lift to Fair</div><div class="pd-scroll"><table class="pd-t"><tr><th>#</th><th>Van</th><th>Now</th><th>Fix</th><th>After</th><th class="n">Cost</th><th class="n">Running total</th><th>Target</th></tr>';
+        var run = 0;
+        path.vans.forEach(function (e, i) {
+          run += e.planCost;
+          h += '<tr><td>' + (i + 1) + '</td><td><a href="#/fleet/pave-damage" data-jump="' + esc(e.vin) + '">' + esc(e.van.name || e.vin) + '</a></td><td>' + gradePill(e.grade) + ' FCS ' + esc(e.fcs) + '</td><td>' +
+            esc(e.plan.fixKeys.length) + ' component' + (e.plan.fixKeys.length === 1 ? '' : 's') + (e.plan.priorityBefore ? ' (incl. priority)' : '') + '</td><td>' + gradePill(e.plan.gradeAfter) + ' FCS ' + e.plan.fcsAfter + '</td>' +
+            '<td class="n">' + money(e.planCost) + (e.plan.quote !== undefined ? ' <span class="pd-small">quote</span>' : '') + '</td><td class="n">' + money(run) + '</td><td>' + (i < comp.need70 ? '70%' : '90%') + '</td></tr>';
+        });
+        h += '</table></div></div>';
+      }
+      // quarter comparison + type × grade + damage types
+      var qs = C.quarterStats(ev.map(function (e) { return e.vin; }), d.sessions || [], d.reports || {});
+      h += '<div class="pd-cols">';
+      h += '<div class="pd-card"><div class="pd-h2">Quarter comparison</div>';
+      if (!qs.length) h += '<p class="pd-small">No completed PAVEs on file for these vans yet.</p>';
+      else {
+        h += '<table class="pd-t"><tr><th>Quarter</th><th class="n">Inspected</th><th class="n">Fair+</th><th class="n">Below 3</th><th class="n">Priority</th><th class="n">Avg FCS</th></tr>';
+        qs.slice(0, 5).forEach(function (r, i) {
+          var p = qs[i + 1], delta = p ? r.pctFair - p.pctFair : null;
+          h += '<tr><td>' + esc(r.label) + '</td><td class="n">' + r.inspected + '</td><td class="n">' + pct(r.pctFair) + (delta === null ? '' : ' <span class="pd-delta ' + (delta >= 0 ? 'up' : 'down') + '">' + (delta >= 0 ? '+' : '') + delta.toFixed(1) + '</span>') + '</td>' +
+            '<td class="n">' + r.below3 + '</td><td class="n">' + r.priority + '</td><td class="n">' + (r.avgFcs === null ? '—' : r.avgFcs.toFixed(1)) + '</td></tr>';
+        });
+        h += '</table><p class="pd-small" style="margin-top:6px">Latest completed PAVE per van inside each quarter. The PAVE export covers the last 90 days by default, so older quarters fill in as exports are imported over time.</p>';
+      }
+      h += '</div>';
+      var types = {}, gcols = [5, 4, 3, 2, 1, 0];
+      ev.forEach(function (e) { var t = types[e.type] = types[e.type] || { n: 0, g: {}, none: 0 }; t.n++; if (e.grade === null) t.none++; else t.g[e.grade] = (t.g[e.grade] || 0) + 1; });
+      h += '<div class="pd-card"><div class="pd-h2">By vehicle type and grade</div><div class="pd-scroll"><table class="pd-t"><tr><th>Type</th>' + gcols.map(function (g) { return '<th class="n">' + g + '</th>'; }).join('') + '<th class="n">None</th><th class="n">Vans</th></tr>';
+      Object.keys(types).sort().forEach(function (k) { var t = types[k]; h += '<tr><td>' + esc(k) + '</td>' + gcols.map(function (g) { return '<td class="n">' + (t.g[g] || '') + '</td>'; }).join('') + '<td class="n">' + (t.none || '') + '</td><td class="n">' + t.n + '</td></tr>'; });
+      h += '</table></div>';
+      var cats = {};
+      ev.forEach(function (e) { if (!e.report) return; (e.report.damages || []).forEach(function (dm) { var c = C.damageCategory(dm), o = cats[c] = cats[c] || { n: 0, pts: 0, pri: 0, vans: {} }; o.n++; if (!dm.included) o.pts += dm.score || 0; if (dm.priority) o.pri++; o.vans[e.vin] = 1; }); });
+      if (Object.keys(cats).length) {
+        h += '<div class="pd-h2" style="margin-top:14px">By damage type (reports read)</div><table class="pd-t"><tr><th>Damage</th><th class="n">Damages</th><th class="n">Points</th><th class="n">Priority</th><th class="n">Vans</th></tr>';
+        Object.keys(cats).sort(function (a, b) { return cats[b].pts - cats[a].pts; }).forEach(function (k) { var o = cats[k]; h += '<tr><td>' + esc(k) + '</td><td class="n">' + o.n + '</td><td class="n">' + o.pts + '</td><td class="n">' + o.pri + '</td><td class="n">' + Object.keys(o.vans).length + '</td></tr>'; });
+        h += '</table>';
+      }
+      h += '</div></div>';
+      // filters
+      var typeList = Object.keys(types).sort();
+      h += '<div class="pd-filters">' + FILTERS.map(function (f) { var n = ev.filter(function (e) { return matches(e, f[0]); }).length;
+        return '<button type="button" data-filter="' + esc(f[0]) + '" aria-pressed="' + (state.filter === f[0]) + '">' + esc(f[1]) + '<span class="c">' + n + '</span></button>'; }).join('') + '</div>';
+      h += '<div class="pd-filters2"><label>Type <select class="js-type"><option value="">All types</option>' + typeList.map(function (t) { return '<option' + (state.type === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Stations <select class="js-scope"><option value="station"' + (state.scope === 'station' ? ' selected' : '') + '>' + esc(station) + ' only</option><option value="all"' + (state.scope === 'all' ? ' selected' : '') + '>DII4 + DII5</option></select></label>' +
+        '<label><input type="search" class="js-q" placeholder="Search van, plate, VIN, component" value="' + esc(state.q) + '"></label></div>';
+      var qq = state.q.toLowerCase();
+      var list = ev.filter(function (e) {
+        if (!matches(e, state.filter)) return false;
+        if (state.type && e.type !== state.type) return false;
+        if (qq) { var hay = [e.vin, e.van.name, e.van.plate, e.latest && e.latest.sessionKey].concat(e.units.map(function (u) { return u.component; })).join(' ').toLowerCase(); if (hay.indexOf(qq) < 0) return false; }
+        return true;
+      });
+      if (!list.length) h += '<div class="pd-empty">' + (!ev.length ? 'No Amazon-owned vans in this view. ' + ((d.fleet || []).length ? 'Try "DII4 + DII5" under Stations.' : 'Import the Cortex Vehicles export first.') :
+        (state.filter === 'attention' ? 'No vans below grade 3 in this view: every Amazon-owned van with a PAVE is Fair or better.' : 'No vans match these filters.') + ' <button class="pd-btn sm js-showall" type="button">Show all ' + ev.length + ' vans</button>') + '</div>';
+      list.forEach(function (e) { h += vanCard(e); });
+      h += costCard();
+      h += rulesCard();
+      el.main.innerHTML = h;
+      Array.prototype.forEach.call(root.querySelectorAll('details.pd-sec'), function (dd) { var k = dd.getAttribute('data-sec'); if (secOpen[k] !== undefined) dd.open = secOpen[k]; });
+      bind();
+    }
+
+    function perStation(ev, s) {
+      if (state.scope !== 'all') return '';
+      var parts = ['DII4', 'DII5'].map(function (st) { var c = C.compliance(ev.filter(function (e) { return e.van.station === st; }), { noPave: s.noPaveRule }); return st + ' ' + c.fair + ' / ' + c.counted + (c.counted ? ' (' + pct(c.pct) + ')' : ''); });
+      return '<br><b>By station:</b> ' + parts.join(' · ');
+    }
+    function vanCard(e) {
+      var v = e.van, s = e.latest, t = e.triage || {}, open = state.openVins[e.vin] !== undefined ? state.openVins[e.vin] : (e.below3 && e.isNew);
+      var h = '<details class="pd-van g' + (e.grade === null ? 'x' : e.grade) + (e.isNew ? ' isnew' : '') + '" data-vin="' + esc(e.vin) + '"' + (open ? ' open' : '') + '><summary><div>' +
+        '<div class="what">' + esc(v.name || e.vin) + '</div><div class="meta">' + esc(e.type) + (v.year ? ' · MY' + esc(v.year) : '') + ' · ' + esc(v.plate || s && s.plate || '') + ' · VIN ' + esc(e.vin) + ' · ' + esc(v.station) +
+        (s ? ' · PAVE ' + fmtWhen(s.createdAt) : '') + '</div></div><div class="pd-pills">' +
+        (e.isNew ? '<span class="pd-pill blue">New PAVE</span>' : '') + (e.priority ? '<span class="pd-pill solid">Priority damage</span>' : '') +
+        (e.newDeployment ? '<span class="pd-pill">New deployment' + (e.hasPave ? '' : ' · no PAVE') + '</span>' : '') + (e.bucket ? '<span class="pd-pill amber">' + esc(e.bucket) + '</span>' : '') +
+        gradePill(e.grade) + (e.fcs !== null ? '<span class="pd-pill">FCS ' + esc(e.fcs) + '</span>' : '') +
+        (e.prevGrade !== null && e.prevGrade !== undefined ? '<span class="pd-pill">was ' + esc(e.prevGrade) + ' / ' + esc(e.prevFcs) + '</span>' : '') +
+        (e.below3 && e.planCost !== null ? '<span class="pd-pill">' + money(e.planCost) + ' to Fair</span>' : '') + '</div></summary><div class="inner">';
+      if (!s) return h + '<p class="pd-small">No completed PAVE on file for this van. Import a newer PAVE export, or have the van inspected.</p></div></details>';
+      h += '<div class="pd-links"><a href="' + esc(C.pdfUrl(s.sessionKey)) + '" target="_blank" rel="noopener">Condition report PDF</a><a href="' + esc(C.parkUrl(s.sessionKey)) + '" target="_blank" rel="noopener">PAVE results page</a>' +
+        (e.previous ? '<a href="' + esc(C.pdfUrl(e.previous.sessionKey)) + '" target="_blank" rel="noopener">Previous PDF (' + fmtWhen(e.previous.createdAt).split(' ')[0] + ')</a>' :
+          (e.report && keyOk(e.report.prevSessionKey) ? '<a href="' + esc(C.pdfUrl(e.report.prevSessionKey)) + '" target="_blank" rel="noopener">Previous PDF' + (e.report.prevInspectionDate ? ' (' + esc(e.report.prevInspectionDate.split(' @')[0]) + ')' : '') + '</a>' : '')) +
+        (e.below3 ? '<a href="' + esc(C.disputeUrl(s.sessionKey)) + '" target="_blank" rel="noopener">Dispute in PAVE</a>' : '') + '<span class="pd-small">Session ' + esc(s.sessionKey) + '</span></div>';
+      if (v.year && v.year < 2020 && e.below3) h += '<div class="pd-warn">MY' + esc(v.year) + ': can\'t be one of the 2 vans/month picked for repair under Phase 2, but it still counts toward the 70%.</div>';
+      e.warnings.forEach(function (w) { h += '<div class="pd-warn">' + esc(w) + '</div>'; });
+      if (!e.report) {
+        var f = state.failed[s.sessionKey];
+        h += '<p class="pd-small">' + (f ? 'Could not read the condition report (' + esc(f) + '). ' : state.parsing ? 'Reading the condition report… ' : 'Condition report not read yet. ') +
+          'Grade and FCS come from the PAVE export.' + (e.priority ? ' The export grades it Poor with a Fair-range score, so it has priority damage.' : '') + '</p>' +
+          '<button class="pd-btn sm" type="button" data-parse="' + esc(s.sessionKey) + '">Read report now</button>';
+      } else if (e.units.length) {
+        var fix = {}; (e.plan ? e.plan.fixKeys : []).forEach(function (k) { fix[k] = true; });
+        h += '<div class="pd-scroll"><table class="pd-t"><tr><th>Component</th><th>Damage (PAVE ids)</th><th>Method</th><th class="n">Points</th><th>Cost group</th><th class="n">Typical</th><th class="n">Your $</th></tr>';
+        e.units.forEach(function (u) {
+          var dmg = u.damages.map(function (dm) { return '#' + esc(dm.id) + ' ' + esc(dm.damageType) + (dm.severity ? ' (' + esc(dm.severity) + ')' : '') + (dm.included ? ' · included' : '') + (dm.isNew ? ' · <b>new</b>' : ''); }).join('<br>');
+          h += '<tr class="' + (fix[u.key] ? 'fix ' : '') + (u.priority ? 'pri' : '') + '"><td><b>' + esc(u.component) + '</b>' + (u.priority ? '<br><span class="pd-pill red">Priority: ' + esc(u.priorityTypes.join(', ')) + '</span>' : '') +
+            (fix[u.key] ? '<br><span class="pd-small">in the plan</span>' : '') + '</td><td>' + dmg + '</td><td>' + esc(u.method) + '</td><td class="n">' + u.points + '</td><td>' + esc(u.group) + '</td>' +
+            '<td class="n">' + money(u.typicalCost) + '</td><td class="n"><input class="pd-ov" inputmode="decimal" data-ov="' + esc(u.key) + '" value="' + (u.override === null ? '' : esc(u.override)) + '" placeholder="—"></td></tr>';
+        });
+        h += '</table></div>';
+      } else h += '<p class="pd-small">The condition report lists no damage.</p>';
+      if (e.plan && e.plan.needed) {
+        h += '<div class="pd-plan">' + (e.plan.reachesFair ? '<b>Cheapest path to Fair:</b> fix ' + e.plan.fixKeys.length + ' component' + (e.plan.fixKeys.length === 1 ? '' : 's') +
+          (e.plan.priorityBefore ? ' (every priority damage first, as the SOP requires)' : '') + ' → FCS ' + e.plan.fcsBefore + ' → <b>' + e.plan.fcsAfter + '</b>, grade ' + e.plan.gradeBefore + ' → <b>' + e.plan.gradeAfter + ' ' + esc(C.gradeName(e.plan.gradeAfter)) + '</b>, about <b>' + money(e.plan.cost) + '</b>' +
+          (e.plan.quote !== undefined ? ' (your quote: <b>' + money(e.plan.quote) + '</b>)' : '') : '<b>No path to Fair</b> from the listed damages.') + '</div>';
+      }
+      if (e.below3 || t.bucket || t.notes) {
+        h += '<div class="pd-tri" data-tri="' + esc(e.vin) + '">' +
+          '<div><label>Bucket<select name="bucket"><option value="">Not decided</option>' + C.BUCKETS.map(function (b) { return '<option' + (t.bucket === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</select></label></div>' +
+          '<div><label>Owner<input name="owner" maxlength="80" value="' + esc(t.owner) + '"></label></div>' +
+          '<div><label>Shop / vendor<input name="shop" maxlength="120" value="' + esc(t.shop) + '"></label></div>' +
+          '<div><label>Target date<input name="targetDate" type="date" value="' + esc(t.targetDate) + '"></label></div>' +
+          '<div><label>Quote ($, replaces the estimate)<input name="quote" inputmode="decimal" value="' + (t.quote === null || t.quote === undefined ? '' : esc(t.quote)) + '"></label></div>' +
+          '<div><label class="chk"><input name="lscInvoice" type="checkbox"' + (t.lscInvoice ? ' checked' : '') + '> Invoice sent to LSC</label></div>' +
+          '<div class="wide"><label>Plan notes<textarea name="notes" maxlength="4000">' + esc(t.notes) + '</textarea></label></div>' +
+          '<div class="wide pd-row"><button class="pd-btn red sm" type="button" data-save="' + esc(e.vin) + '">Save plan</button><span class="pd-small">' +
+          (t.updatedBy ? 'Last saved by ' + esc(t.updatedBy) + ' · ' + fmtWhen(t.updatedAt) + ' ET' : 'Not saved yet') + '. After the repair: new PAVE showing Fair or better, invoice through LSC (Fleet → Wear &amp; Tear Grounding Disputes).</span></div></div>';
+      }
+      return h + '</div></details>';
+    }
+    function costCard() {
+      var d = state.data, h = '<details class="pd-card pd-sec" data-sec="costs"><summary>Typical repair costs (edit)</summary>' +
+        '<p class="pd-small" style="margin-bottom:8px">PAVE gives points, not dollars. These are starting estimates by component group and repair method' + (d.costsEdited ? ' (edited by ' + esc(d.costsMeta.by || '—') + ')' : ' (defaults, not yet edited)') +
+        '. A per-component "Your $" on a van, or a quote on its plan, wins over this table.</p><div class="pd-scroll"><table class="pd-t pd-costs"><tr><th>Group</th>' + C.METHODS.map(function (m) { return '<th class="n">' + esc(m) + '</th>'; }).join('') + '</tr>';
+      C.GROUPS.forEach(function (g) { h += '<tr><td>' + esc(g) + '</td>' + C.METHODS.map(function (m) { var k = g + '|' + m; return '<td class="n"><input inputmode="decimal" data-cost="' + esc(k) + '" value="' + esc(d.costs[k]) + '"></td>'; }).join('') + '</tr>'; });
+      h += '</table></div><div class="pd-row" style="margin-top:8px"><button class="pd-btn sm red js-savecosts" type="button">Save costs</button><span class="pd-small">Groups: lights, trim, molding, mirrors, handles and similar = Part/trim; glass; wheels/tires; everything else (panels, doors, bumpers, roof) = Body.</span></div></details>';
+      return h;
+    }
+    function rulesCard() {
+      return '<details class="pd-card pd-sec" data-sec="rules"><summary>Rules this page uses</summary><ul class="pd-rules">' +
+        '<li><b>Fleet Condition Score</b> = sum of the individual damage scores; lower is better. Damages marked "Included" are on the same part and are not counted twice.</li>' +
+        '<li><b>Grades:</b> 5 Great 1–3 · 4 Good 4–9 · 3 Fair 10–17 · 2 Poor 18–27 · 1 Very Poor 28–50 · 0 Very Poor 51+. <b>Compliant = Fair or better (FCS ≤ 17).</b></li>' +
+        '<li><b>Damage points:</b> body replace 2–4, body repair &amp; refinish 2–3, part/trim replace 1–2, part/trim repair &amp; refinish 0–1.</li>' +
+        '<li><b>Priority damages make the van Poor whatever the score:</b> missing trim, side molding or cladding; major dents over 20 in; any hole through the body; a missing, cracked or dented (over 20 in) bumper cover.</li>' +
+        '<li><b>Repair order:</b> fix every priority damage, then the rest until FCS ≤ 17. The cheapest path here does the same, choosing the lowest cost per point.</li>' +
+        '<li><b>Fleet target:</b> 70% of the deployed branded fleet Fair or better on each van\'s latest PAVE (interim target 90%). A van deployed in the last 30 days still counts once it has a PAVE; vans with no PAVE are left out. Compliance shows in the ISR (Performance → Supplementary Reports).</li>' +
+        '<li><b>Phase 2 (Jul–Sep 2026):</b> under 70%, the DSP picks 2 Poor vans a month to repair (model year 2020 or newer; 2018–2019 vans can\'t be picked but still count); otherwise Amazon grounds up to 2 a month, 6 a quarter. <b>Q4 2026: groundings paused.</b></li>' +
+        '<li><b>After a repair:</b> a new FCA/PAVE showing Fair or better, and the invoice through LSC (Fleet → Wear &amp; Tear Grounding Disputes). <b>Disputes</b> go through the PAVE portal (60-minute SLA).</li>' +
+        '<li><b>Cosmetic thresholds (Roadworthy guide):</b> paint chips 10+ of 0.5 in+ on a panel or any over 3 in; scratches over 12 in long or 3 in wide to primer, any to bare metal; dents over 3 in or 4+ over 1 in on a panel (roof only if a safety issue or to primer); holes and missing trim always.</li>' +
+        '</ul><p class="pd-small">Sources: Amazon Roadworthy and Wear &amp; Tear Guidelines (02/20/26); Wear and Tear Guidelines Enforcement (10/1/2026).</p></details>';
+    }
+
+    /* ---------- events ---------- */
+    function bind() {
+      var r = function (sel) { return root.querySelector(sel); };
+      var whoIn = r('.js-who');
+      if (whoIn) whoIn.addEventListener('change', function () { try { localStorage.setItem(WHO_KEY, whoIn.value.trim()); } catch (e) {} whoIn.classList.remove('bad'); });
+      var drop = r('.js-drop');
+      if (drop) {
+        drop.onclick = function () { el.file.value = ''; el.file.click(); };
+        drop.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); drop.onclick(); } };
+        drop.ondragover = function (ev) { ev.preventDefault(); drop.classList.add('over'); };
+        drop.ondragleave = function () { drop.classList.remove('over'); };
+        drop.ondrop = function (ev) { ev.preventDefault(); drop.classList.remove('over'); importFiles(ev.dataTransfer.files); };
+      }
+      Array.prototype.forEach.call(root.querySelectorAll('[data-filter]'), function (b) { b.onclick = function () { state.filter = b.getAttribute('data-filter'); state.openVins = {}; render(); }; });
+      var ty = r('.js-type'); if (ty) ty.onchange = function () { state.type = ty.value; render(); };
+      var sa = r('.js-showall'); if (sa) sa.onclick = function () { state.filter = 'all'; state.type = ''; state.q = ''; render(); };
+      Array.prototype.forEach.call(root.querySelectorAll('.js-refresh'), function (b) { b.onclick = function () { setMsg(''); load(true); }; });
+      var sc = r('.js-scope'); if (sc) sc.onchange = function () { state.scope = sc.value; render(); };
+      var qi = r('.js-q'); if (qi) qi.oninput = function () { state.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(function () { render(); var n = r('.js-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+      Array.prototype.forEach.call(root.querySelectorAll('[data-jump]'), function (a) { a.onclick = function (ev) {
+        ev.preventDefault(); var vin = a.getAttribute('data-jump'); state.filter = 'all'; state.q = ''; state.type = ''; state.openVins = {}; state.openVins[vin] = true; render();
+        var c = root.querySelector('details.pd-van[data-vin="' + vin + '"]'); if (c) c.scrollIntoView({ block: 'start' }); }; });
+      Array.prototype.forEach.call(root.querySelectorAll('[data-parse]'), function (b) { b.onclick = function () {
+        var key = b.getAttribute('data-parse'); b.disabled = true; b.textContent = 'Reading…'; delete state.failed[key];
+        fetch(C.pdfUrl(key), { credentials: 'omit' }).then(function (x) { if (!x.ok) throw new Error('HTTP ' + x.status); return x.arrayBuffer(); }).then(parsePdfBytes).then(function (rep) {
+          if (rep.sessionKey !== key) throw new Error('report session does not match');
+          return api('paveSaveParsed', { reports: [rep] }).then(function (j) { if (!j.ok) throw new Error(j.error); state.data.reports[key] = rep; toast('Report read'); });
+        }).catch(function (e) { state.failed[key] = e.message; }).then(render); }; });
+      Array.prototype.forEach.call(root.querySelectorAll('[data-save]'), function (b) { b.onclick = function () { saveTriage(b.getAttribute('data-save'), b); }; });
+      var scb = r('.js-savecosts'); if (scb) scb.onclick = saveCosts;
+    }
+    function needWho() { var n = who(); if (!n) { var w = root.querySelector('.js-who'); if (w) { w.classList.add('bad'); w.focus(); w.scrollIntoView({ block: 'center' }); } toast('Enter your name (Updated by) first'); } return n; }
+    function saveTriage(vin, btn) {
+      var by = needWho(); if (!by) return;
+      var box = root.querySelector('[data-tri="' + vin + '"]'), card = root.querySelector('details.pd-van[data-vin="' + vin + '"]');
+      var body = { vin: vin, by: by };
+      if (box) ['bucket', 'owner', 'shop', 'targetDate', 'quote', 'notes'].forEach(function (n) { var i = box.querySelector('[name="' + n + '"]'); if (i) body[n] = i.value; });
+      if (box) body.lscInvoice = box.querySelector('[name="lscInvoice"]').checked;
+      if (card) { var ov = {}; Array.prototype.forEach.call(card.querySelectorAll('[data-ov]'), function (i) { if (i.value.trim() !== '') ov[i.getAttribute('data-ov')] = i.value.trim(); }); body.overrides = ov; }
+      if (body.quote !== undefined && body.quote !== '' && !isFinite(Number(String(body.quote).replace(/[$,]/g, '')))) { toast('Quote must be a number'); return; }
+      if (body.quote) body.quote = String(body.quote).replace(/[$,]/g, '');
+      btn.disabled = true; btn.textContent = 'Saving…';
+      api('paveSaveTriage', body).then(function (j) {
+        if (!j.ok) throw new Error(j.error);
+        state.data.triage[vin] = j.triage; toast('Plan saved'); render();
+      }).catch(function (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Save plan'; });
+    }
+    function saveCosts() {
+      var by = needWho(); if (!by) return;
+      var costs = {}, bad = false;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-cost]'), function (i) { var v = Number(i.value); if (i.value === '' || !isFinite(v) || v < 0) bad = true; else costs[i.getAttribute('data-cost')] = v; });
+      if (bad) { toast('Every cost must be a number (0 or more)'); return; }
+      api('paveSaveCosts', { costs: costs, by: by }).then(function (j) {
+        if (!j.ok) throw new Error(j.error);
+        Object.keys(costs).forEach(function (k) { state.data.costs[k] = costs[k]; }); state.data.costsEdited = true; state.data.costsMeta = { by: by }; toast('Costs saved'); render();
+      }).catch(function (e) { toast(e.message); });
+    }
+    el.file.addEventListener('change', function () { importFiles(el.file.files); });
+
+    /* ---------- boot ---------- */
+    function boot() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) {
+        new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] });
+        new MutationObserver(function () { if (view === 'launch') placeTile(); }).observe(dash, { childList: true, subtree: true });
+      }
+      station = readStation(); paintOwn();
+      window.addEventListener('hashchange', route);
+      route();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  })();
+  </script>
+</div>

@@ -1,0 +1,20 @@
+'use strict';
+const fs = require('fs'), path = require('path');
+const C = require('/workspace/ops-center-build/late-rts/pipeline/pace-check-core.js');
+const rec = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/DII5-dec8-history.json'))), su = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/DII5-dec8-standups.json')));
+const LR = require('/workspace/ops-center-build/late-rts/pipeline/late-rts-core.js');
+const T = LR.wallToMs('2026-12-08', '3:00 PM', 'America/New_York');
+const out = C.compute({ station: 'DII5', rec, standups: su, T });
+fs.writeFileSync(path.join(__dirname, 'fixtures/replay-3pm-new.json'), JSON.stringify(out));
+const old = JSON.parse(fs.readFileSync('/workspace/pace-check-design/replay.json')).res['15:00'];
+const oldBy = {}; old.forEach(r => { oldBy[r.code] = r; });
+const rows = out.rows.filter(r => r.status === 'flag' || r.status === 'watch');
+console.log('counts', JSON.stringify(out.count));
+const changes = [];
+rows.forEach(r => {
+  const o = oldBy[r.code], oc = o && (o.status === 'flag' || o.status === 'watch') ? o.status + ':' + o.reason : (o ? o.status : 'none');
+  console.log(r.code.padEnd(6), r.status.padEnd(5), String(r.reason).padEnd(8), 'pace', r.pace, 'behind', r.behind, 'late', r.lateMin, r.expBasis, 'over', r.over, '|', r.name, '|', r.primaryBasis, '| old', oc, o && o.startDelay);
+  if (oc !== r.status + ':' + r.reason) changes.push([r.code, oc, r.status + ':' + r.reason]);
+});
+old.filter(o => (o.status === 'flag' || o.status === 'watch') && !rows.find(r => r.code === o.code)).forEach(o => changes.push([o.code, o.status + ':' + o.reason, 'now ' + (out.rows.find(r => r.code === o.code) || {}).status]));
+console.log('CHANGED', JSON.stringify(changes));

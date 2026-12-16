@@ -1,0 +1,426 @@
+<!-- ============================================================
+     Big Red Logistics (BRDZ): DRIVER REMINDERS  (Dispatch tool: pickups, first-leg/hub, high-risk CDF)  ·  no PIN
+     Paste this whole file into its OWN Squarespace Code Block (HTML mode) on the password-protected Operations Center page,
+     below the other Dispatch blocks. It does not edit any other block. It only:
+       - reads the existing block's station (data-station on #brdz-dash / localStorage.brdzStation), read-only,
+       - adds a "Driver Reminders" tile on the Dispatch page (#/dispatch), next to the other Dispatch tiles,
+       - shows the tool at #/dispatch/reminders.
+     Data (read-only, gviz CSV): "BRDZ Late RTS Data" tabs Reminders (compiled 11:00 AM station time by Lucy) and ReminderSends (text statuses).
+     Writes: ONLY through the existing Late RTS Google Form (type=remind / remind-refresh rows). The page never sends a text itself:
+     Lucy's routine rebuilds every message on her box, looks up the personal phone privately, and sends from Quo Operations.
+     The page holds NO phone numbers (last 4 digits only), no transporter ids, no keys.
+     Generated file: edit /workspace/pickup-cdf-reminder/src/ and run node build.js.
+     ============================================================ -->
+<div id="pr-root" class="pr-root" data-pr-view="off">
+  <style>
+    body:has(#pr-root[data-pr-view="report"]) #brdz-dash [data-view] { display: none !important; }
+    body:has(#pr-root[data-pr-view="report"]) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+    body:has(#pr-root[data-pr-view="report"]) .page-section:has(#brdz-dash) { min-height: 0 !important; }
+    body:has(#pr-root[data-pr-view="report"]) #mc-root, body:has(#pr-root[data-pr-view="report"]) #dv-root,
+    body:has(#pr-root[data-pr-view="report"]) #lr-root, body:has(#pr-root[data-pr-view="report"]) #edv-root,
+    body:has(#pr-root[data-pr-view="report"]) #va-root, body:has(#pr-root[data-pr-view="report"]) #ll-root { display: none !important; }
+
+    .pr-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8; --bad:#B91C1C; --bad-bg:#FEE2E2; --warn:#92400E; --warn-bg:#FEF3C7; --good:#15803D; --good-bg:#DCFCE7; --info-bg:#EAF1FB; --info:#1F3A5F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg);
+      width: 100%; margin: 0; padding: 0; line-height: 1.4; text-align: left; font-size: 15px; }
+    .pr-root[data-pr-view="off"] { display: none !important; }
+    .pr-root[data-pr-view="launch"] { background: transparent; }
+    .pr-root[data-pr-view="report"] { min-height: 70vh; padding-bottom: 48px; }
+    .pr-root *, .pr-root *::before, .pr-root *::after { box-sizing: border-box; }
+    .pr-root h2, .pr-root h3, .pr-root p { margin: 0; }
+    .pr-root [hidden] { display: none !important; }
+
+    a.pr-tile { aspect-ratio: 1 / 1; background: #fff; border: 1px solid #E5E7EB; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none !important; color: #1A1A1A !important; transition: transform .15s, box-shadow .15s, border-color .15s; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; text-align: left; }
+    a.pr-tile:hover, a.pr-tile:focus-visible { transform: translateY(-3px); border-color: #C8102E; box-shadow: 0 8px 24px rgba(200,16,46,.15); outline: none; }
+    a.pr-tile .pr-icon { width: 64px; height: 64px; border-radius: 14px; background: #C8102E; color: #fff; display: flex; align-items: center; justify-content: center; }
+    a.pr-tile .pr-icon svg { width: 34px; height: 34px; }
+    a.pr-tile .pr-name { font-size: 20px; font-weight: 700; margin: 0; }
+    a.pr-tile .pr-desc { font-size: 14px; color: #6B7280; margin: 4px 0 0; }
+    .pr-root .pr-launch { padding: 0 32px 28px; }
+    .pr-root .pr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+
+    .pr-root .pr-body { padding: 28px 32px; }
+    .pr-root .pr-crumbs { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .pr-root .pr-crumbs a { color: var(--red) !important; text-decoration: none !important; font-weight: 600; }
+    .pr-root .pr-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+    .pr-root h2.pr-h { font-size: 22px; font-weight: 800; }
+    .pr-root .pr-lede { color: var(--muted); margin: 4px 0 14px; max-width: 900px; }
+    .pr-root .pr-btn { font: inherit; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    .pr-root .pr-btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+    .pr-root .pr-btn.sm { padding: 4px 10px; font-size: 13px; }
+    .pr-root .pr-btn[disabled] { opacity: .55; cursor: not-allowed; }
+    .pr-root .pr-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pr-root .pr-seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px; margin: 0 8px 12px 0; }
+    .pr-root .pr-seg button { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+    .pr-root .pr-seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+    .pr-root .pr-status { font-size: 13px; color: var(--muted); margin: 2px 0 12px; min-height: 18px; }
+    .pr-root .pr-status.bad { color: var(--bad); font-weight: 700; }
+    .pr-root .pr-note { border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 10px; background: var(--info-bg); color: var(--info); }
+    .pr-root .pr-note.warn { background: var(--warn-bg); color: var(--warn); }
+    .pr-root .pr-note.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .pr-root .pr-note.good { background: var(--good-bg); color: var(--good); font-weight: 600; }
+    .pr-root .pr-note .pr-btn { margin-left: 8px; }
+    .pr-root .pr-practice { border: 2px dashed var(--warn); background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 14px; font-weight: 700; margin-bottom: 12px; }
+    .pr-root .pr-msg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px; font-size: 18px; font-weight: 700; margin-bottom: 18px; }
+    .pr-root .pr-msg small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .pr-root .pr-msg.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+    .pr-root .pr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .pr-root .pr-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .pr-root .pr-card .k { font-size: 13px; color: var(--muted); }
+    .pr-root .pr-card .v { font-size: 28px; font-weight: 800; margin-top: 2px; line-height: 1.1; }
+    .pr-root .pr-tablewrap { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; overflow-x: auto; }
+    .pr-root table.pr-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .pr-root .pr-t th, .pr-root .pr-t td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .pr-root .pr-t th { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; background: #FAFAFA; white-space: nowrap; }
+    .pr-root .pr-t td.nw { white-space: nowrap; }
+    .pr-root .pr-t td.ck, .pr-root .pr-t th.ck { width: 36px; }
+    .pr-root .pr-t input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--red); cursor: pointer; margin: 0; }
+    .pr-root .pr-t input[type=checkbox]:disabled { cursor: not-allowed; opacity: .4; }
+    .pr-root .pr-t tr.sel td { background: #FFF7F7; }
+    .pr-root .pr-t tr.off td { color: var(--muted); }
+    .pr-root .pr-t tr.prev td { background: #FAFAFA; }
+    .pr-root .pr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pr-root .pr-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 12.5px; white-space: nowrap; background: #F3F4F6; color: #374151; }
+    .pr-root .pr-chip.pickup { background: #EAF1FB; color: #1F3A5F; }
+    .pr-root .pr-chip.hub { background: var(--warn-bg); color: var(--warn); }
+    .pr-root .pr-chip.store { background: #F3F4F6; color: #374151; }
+    .pr-root .pr-chip.cdf { background: var(--bad-bg); color: var(--bad); }
+    .pr-root .pr-chip.done { background: #F3F4F6; color: #9CA3AF; text-decoration: line-through; }
+    .pr-root .pr-chip .tag { text-decoration: none; display: inline-block; margin-left: 4px; font-weight: 600; }
+    .pr-root .pr-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 12px; background: #F3F4F6; color: #374151; white-space: nowrap; }
+    .pr-root .pr-badge.good { background: var(--good-bg); color: var(--good); }
+    .pr-root .pr-badge.bad { background: var(--bad-bg); color: var(--bad); }
+    .pr-root .pr-badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .pr-root .pr-badge.info { background: var(--info-bg); color: var(--info); }
+    .pr-root .pr-badge.muted { color: var(--muted); }
+    .pr-root .pr-sms { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-width: 640px; overflow-wrap: anywhere; }
+    .pr-root .pr-smsmeta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .pr-root .pr-link { border: 0; background: none; color: var(--red); font-weight: 700; cursor: pointer; font: inherit; font-size: 13px; padding: 0; }
+    .pr-root .pr-bar { position: sticky; bottom: 0; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; box-shadow: 0 -4px 16px rgba(0,0,0,.05); margin-bottom: 16px; z-index: 2; }
+    .pr-root .pr-bar .sum { font-weight: 700; }
+    .pr-root .pr-confirm { background: #fff; border: 2px solid var(--red); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    .pr-root .pr-confirm h3 { font-size: 17px; font-weight: 800; margin-bottom: 6px; }
+    .pr-root .pr-confirm ul { margin: 8px 0 12px; padding-left: 20px; font-size: 14px; }
+    .pr-root .pr-confirm li { margin: 2px 0; }
+    .pr-root .pr-foot { font-size: 12.5px; color: var(--muted); }
+    @media (max-width: 720px) {
+      .pr-root .pr-body { padding: 18px 14px; } .pr-root .pr-launch { padding: 0 16px 20px; } .pr-root .pr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+      a.pr-tile { padding: 16px; } a.pr-tile .pr-name { font-size: 16px; }
+      .pr-root .pr-tablewrap { overflow-x: visible; }
+      .pr-root table.pr-t, .pr-root .pr-t thead, .pr-root .pr-t tbody { display: block; width: 100%; }
+      .pr-root .pr-chip { white-space: normal; } .pr-root .pr-t td.nw { white-space: normal; }
+      .pr-root .pr-t thead tr { display: flex; align-items: center; } .pr-root .pr-t thead th { display: none; } .pr-root .pr-t thead th.ck { display: block; width: auto; border: 0; }
+      .pr-root .pr-t thead th.ck::after { content: " Select all"; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+      .pr-root .pr-t tbody tr { display: grid; grid-template-columns: 30px 1fr; border-bottom: 1px solid var(--line); padding: 8px 6px; }
+      .pr-root .pr-t tbody td { display: block; border: 0; padding: 2px 6px; grid-column: 2; }
+      .pr-root .pr-t tbody td.ck { grid-column: 1; grid-row: 1 / span 6; }
+      .pr-root .pr-t tbody td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; font-weight: 700; }
+      .pr-root .pr-t tbody tr.prev { display: block; } .pr-root .pr-t tbody tr.prev td { padding: 6px; }
+      .pr-root .pr-cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .pr-root .pr-bar .pr-btn { width: 100%; }
+    }
+  </style>
+
+  <div class="pr-launch" data-pr="launch" hidden>
+    <div class="pr-grid">
+      <a class="bd-tile pr-tile" data-pr="tile" href="#/dispatch/reminders">
+        <div class="pr-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg></div>
+        <div><div class="pr-name">Driver Reminders</div><div class="pr-desc">Text drivers about pickups, first-leg/hub and high-risk CDF stops</div></div>
+      </a>
+    </div>
+  </div>
+
+  <div class="pr-body" data-pr="report" hidden>
+    <div class="pr-crumbs"><a href="#/">Home</a> › <a href="#/dispatch">Dispatch</a> › Driver Reminders</div>
+    <div class="pr-titlerow">
+      <h2 class="pr-h">Driver Reminders · <span data-pr="st">DII5</span></h2>
+      <div class="pr-actions">
+        <button type="button" class="pr-btn" data-pr="reload" title="Read the list and the text statuses again">&#8635; Refresh</button>
+      </div>
+    </div>
+    <p class="pr-lede">Today's pickups, first-leg/hub deliveries and high-risk CDF stops, one row per driver. Tick the drivers to remind and press <b>Text selected drivers</b>: each gets one text from Quo Operations with all of their reasons. Lucy compiles the list at 11:00 AM station time and sends each text within about 10 minutes of the press.</p>
+    <div class="pr-seg" data-pr="own" role="group" aria-label="Station" hidden>
+      <button type="button" data-st="DII5" aria-pressed="true">DII5</button>
+      <button type="button" data-st="DII4" aria-pressed="false">DII4</button>
+    </div>
+    <div class="pr-status" data-pr="status" role="status"></div>
+    <div data-pr="notes"></div>
+    <div class="pr-msg" data-pr="msg" hidden></div>
+    <div data-pr="data" hidden>
+      <div class="pr-practice" data-pr="practice" hidden>PRACTICE MODE: pressing Text does not send anything to drivers. Lucy records what would have been sent. Texting goes live only when Clifford switches it on.</div>
+      <div class="pr-cards" data-pr="cards"></div>
+      <div class="pr-confirm" data-pr="confirm" hidden role="dialog" aria-label="Confirm texts"></div>
+      <div class="pr-tablewrap"><table class="pr-t"><thead><tr>
+        <th class="ck"><input type="checkbox" data-pr="all" aria-label="Select all drivers that can be texted"></th><th>Route</th><th>Driver</th><th>Personal cell</th><th>Reasons</th><th>Status</th><th></th>
+      </tr></thead><tbody data-pr="tb"></tbody></table></div>
+      <div class="pr-bar"><span class="sum" data-pr="sum">0 selected</span>
+        <button type="button" class="pr-btn primary" data-pr="send" disabled>Text selected drivers (0)</button></div>
+      <p class="pr-foot" data-pr="foot"></p>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('pr-root');
+    if (!root || root.getAttribute('data-pr-ready')) return;
+    root.setAttribute('data-pr-ready', '1');
+
+    /* ---------- settings (no secrets: link-shared sheet ids and the public Late RTS Form) ---------- */
+    var LRTS_SHEET_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // "BRDZ Late RTS Data": Reminders, ReminderSends
+    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';   // existing Late RTS Form
+    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
+    var FETCH_TIMEOUT_MS = 25000, POLL_MS = 30000, POLL_FOR_MS = 20 * 60000, PENDING_MS = 15 * 60000;
+    var FROM_TXT = 'Quo Operations (555) 555-0100';
+
+    /*__CORE__*/
+
+    var C = PRCore, STATIONS = C.STATIONS;
+    function q(k) { return root.querySelector('[data-pr="' + k + '"]'); }
+    var el = {};
+    ['launch', 'tile', 'report', 'st', 'own', 'reload', 'status', 'notes', 'msg', 'data', 'practice', 'cards', 'confirm', 'all', 'tb', 'sum', 'send', 'foot'].forEach(function (k) { el[k] = q(k); });
+
+    /* ---------- helpers ---------- */
+    function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+    function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
+    function setStatus(m, bad) { el.status.textContent = m; el.status.className = 'pr-status' + (bad ? ' bad' : ''); }
+    function showMsg(title, sub, bad) { clear(el.msg); el.msg.appendChild(document.createTextNode(title)); if (sub) el.msg.appendChild(mk('small', '', sub)); el.msg.className = 'pr-msg' + (bad ? ' bad' : ''); el.msg.hidden = false; el.data.hidden = true; }
+    function note(content, kind) { var n = mk('div', 'pr-note' + (kind ? ' ' + kind : '')); if (typeof content === 'string') n.textContent = content; else n.appendChild(content); el.notes.appendChild(n); return n; }
+    function parseCsv(text) {
+      var rows = [], row = [], f = '', inQ = false, i = 0, c;
+      text = String(text || '').replace(/^\uFEFF/, '');
+      for (; i < text.length; i++) {
+        c = text[i];
+        if (inQ) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; } else f += c; }
+        else if (c === '"') inQ = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (c !== '\r') f += c;
+      }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      return rows;
+    }
+    function objects(rows) {
+      if (!rows.length) return [];
+      var head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); }), out = [];
+      for (var r = 1; r < rows.length; r++) { var o = {}; for (var c = 0; c < head.length; c++) o[head[c]] = rows[r][c] === undefined ? '' : rows[r][c]; out.push(o); }
+      return out;
+    }
+    function fetchTab(id, name, must) {
+      var url = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(name) + '&_=' + Date.now();
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+      return fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { clearTimeout(timer); if (!res.ok) throw new Error('HTTP ' + res.status); return res.text(); })
+        .then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('not shared');
+          var o = objects(parseCsv(text));
+          if (must && o.length && !(must in o[0])) throw new Error('tab ' + name + ' missing');
+          if (must && !o.length && String(text).toLowerCase().indexOf(must.toLowerCase()) < 0) throw new Error('tab ' + name + ' missing');
+          return o;
+        }, function (e) { clearTimeout(timer); throw e; });
+    }
+    function unpack(row) { var parts = +row.parts || 1, ch = []; for (var i = 1; i <= parts; i++) ch.push(row['json' + i] || ''); try { return JSON.parse(ch.join('')); } catch (e) { return null; } }
+    function submitRequest(fields) {
+      var body = new URLSearchParams();
+      Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], fields[k] === undefined ? '' : String(fields[k])); });
+      return fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    }
+    function who() { try { return localStorage.getItem('lrBy') || ''; } catch (e) { return ''; } }
+    function rid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+    /* ---------- this browser's own recent presses (double-press guard), per station + day ---------- */
+    function pKey(st, d) { return 'brdzRemindPending:' + st + ':' + d; }
+    function loadPending(st, d) { try { var o = JSON.parse(localStorage.getItem(pKey(st, d)) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+    function savePending(st, d, o) { try { localStorage.setItem(pKey(st, d), JSON.stringify(o)); } catch (e) {} }
+    function pruneOld() { try { var keep = {}; ['DII5', 'DII4'].forEach(function (s) { keep[pKey(s, C.dayIn(Date.now(), STATIONS[s].tz))] = 1; }); for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('brdzRemindPending:') === 0 && !keep[k]) localStorage.removeItem(k); } } catch (e) {} }
+
+    /* ---------- station (read-only follow of the existing block) ---------- */
+    var station = 'DII5', dash = null;
+    function valid(s) { return s === 'DII4' || s === 'DII5'; }
+    function readStation() { var s = dash && dash.getAttribute('data-station'); if (!valid(s)) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} } return valid(s) ? s : station; }
+    function syncStation() { var s = readStation(); if (s !== station) { station = s; onStationChanged(); } }
+    var ownB = el.own.querySelectorAll('button');
+    function paintOwn() { for (var i = 0; i < ownB.length; i++) ownB[i].setAttribute('aria-pressed', ownB[i].getAttribute('data-st') === station ? 'true' : 'false'); }
+    for (var i = 0; i < ownB.length; i++) ownB[i].addEventListener('click', function (e) { station = e.currentTarget.getAttribute('data-st'); paintOwn(); onStationChanged(); });
+    var tries = 0;
+    function findDash() {
+      dash = document.getElementById('brdz-dash');
+      if (dash) { new MutationObserver(syncStation).observe(dash, { attributes: true, attributeFilter: ['data-station'] }); syncStation(); }
+      else if (++tries < 20) setTimeout(findDash, 250); else { el.own.hidden = false; paintOwn(); }
+    }
+    window.addEventListener('storage', function (e) { if (e.key === 'brdzStation') syncStation(); });
+    function onStationChanged() { el.st.textContent = station; paintOwn(); sel = {}; prevOpen = {}; closeConfirm(); if (view === 'report') load(); }
+
+    /* ---------- tile placement: same shared hook as the Late RTS / DVIC / Van Affinity blocks ---------- */
+    var tileInMc = false, placeTries = 0;
+    function placeTile() {
+      var g = document.querySelector('#mc-root [data-mc="launch"] .mc-grid');
+      if (g) { if (!el.tile.closest('#mc-root, [data-mc-tools="1"], #brdz-dash')) g.appendChild(el.tile); tileInMc = true; applyView(); return; }
+      if (++placeTries < 20) setTimeout(placeTile, 250);
+    }
+
+    /* ---------- state ---------- */
+    var flash = null, cur = null, sel = {}, prevOpen = {}, busy = false, sending = false, pollTimer = null, pollUntil = 0, confirmOpen = false;
+
+    function load(quiet) {
+      if (busy) return Promise.resolve();
+      busy = true; el.reload.disabled = true;
+      var st = station, tz = STATIONS[st].tz, today = C.dayIn(Date.now(), tz);
+      if (!quiet) { clear(el.notes); el.msg.hidden = true; setStatus('Reading today\'s reminder list…'); }
+      return Promise.all([fetchTab(LRTS_SHEET_ID, 'Reminders', 'station'), fetchTab(LRTS_SHEET_ID, 'ReminderSends', 'request_id')]).then(function (r) {
+        if (st !== station) return;
+        var rows = r[0].filter(function (x) { return String(x.station).toUpperCase() === st && x.date === today && String(x.status).toLowerCase() === 'ok'; })
+          .sort(function (a, b) { return (+b.compiledat || 0) - (+a.compiledat || 0); });
+        var snap = null; for (var i = 0; i < rows.length && !snap; i++) snap = unpack(rows[i]);
+        if (!snap) { cur = null; setStatus(''); showMsg('Today\'s reminder list isn\'t compiled yet.', 'Lucy builds it at 11:00 AM ' + STATIONS[st].zone + '. Press Refresh after that.'); return; }
+        cur = { st: st, date: today, tz: tz, snap: snap, sends: C.sendState(r[1], st, today), sendRows: r[1].filter(function (x) { return String(x.station).toUpperCase() === st && x.date === today; }), at: Date.now() };
+        render();
+      }).catch(function (e) {
+        var m = String(e && e.message || e); setStatus('');
+        if (!quiet) showMsg('Could not read the reminder list.', /not shared|missing/.test(m) ? 'A sheet is not link-shared or a tab is missing (' + m + ').' : 'Check the connection and press Refresh (' + m + ').', true);
+      }).then(function () { busy = false; el.reload.disabled = false; });
+    }
+
+    function chip(r) {
+      var st = cur.st, txt;
+      var when = r.pe ? ' · ~' + C.clock(r.pe, cur.tz) : '';
+      if (r.kind === 'pickup') txt = 'Pickup · stop ' + r.stop + ' · ' + (r.count === 1 ? '1 pickup' : r.count + ' pickups') + (r.sub ? ' (' + r.sub + ')' : '') + when;
+      else if (r.kind === 'hub') txt = 'First-leg/hub · stop ' + r.stop + ' · ' + (r.pkgs === 1 ? '1 pkg' : r.pkgs + ' pkgs') + when;
+      else if (r.kind === 'store') txt = 'Store delivery · stop ' + r.stop + when;
+      else txt = 'High-risk CDF · stop ' + r.stop + ' · ' + (r.tbas || []).map(function (t) { return C.tbaDisplay(st, t); }).join(', ') + (r.more ? ' +' + r.more + ' more' : '');
+      var c = mk('span', 'pr-chip ' + r.kind + (r.done ? ' done' : ''), txt);
+      if (r.done) { var tg = mk('span', 'tag', '· Already done in Cortex'); c.appendChild(tg); }
+      if (r.kind === 'cdf' && st === 'DII5' && (r.tbas || []).length) c.title = 'Last 6 digits of the package number';
+      return c;
+    }
+    function pending() { return cur ? loadPending(cur.st, cur.date) : {}; }
+
+    function render() {
+      var s = cur.snap, st = cur.st, now = Date.now(), pend = pending();
+      el.msg.hidden = true; el.data.hidden = false; clear(el.notes);
+      el.practice.hidden = s.mode === 'live';
+      if (flash && Date.now() < flash.until) note(flash.text, 'good');
+      var cdf = s.sources && s.sources.cdf || {};
+      var cdfTxt = cdf.status === 'ok' ? 'CDF post ' + C.clock(cdf.latestPostAt, cur.tz) + ' ' + STATIONS[st].zone : cdf.status === 'no-post-yet' ? 'no CDF post yet' : 'no CDF source for ' + st;
+      setStatus('Compiled ' + C.clock(+s.compiledAt, cur.tz) + ' ' + STATIONS[st].zone + ' · ' + ((s.sources && s.sources.cortex && s.sources.cortex.routes) || 0) + ' CX routes read · ' + cdfTxt + ' · texting ' + (s.mode === 'live' ? 'LIVE' : 'practice') + ' · statuses read ' + C.clock(cur.at, cur.tz));
+      if (cdf.status === 'no-post-yet') {
+        var rq = (function () { try { return +localStorage.getItem('brdzRemindRecheck:' + st + ':' + cur.date) || 0; } catch (e) { return 0; } })();
+        var box = mk('span'); box.appendChild(document.createTextNode('No high-risk CDF post has arrived in #dii5-brdz-co-leaders-est yet today' + (cdf.checkedAt ? ' (checked ' + C.clock(cdf.checkedAt, cur.tz) + ')' : '') + '. Lucy re-checks every 30 min until 3:00 PM. '));
+        var b = mk('button', 'pr-btn sm', now - rq < 10 * 60000 ? 'Re-check requested' : 'Re-check CDF'); b.type = 'button'; b.setAttribute('data-pr', 'recheck'); b.disabled = now - rq < 10 * 60000;
+        b.addEventListener('click', function () { recheck(b); }); box.appendChild(b); note(box, 'warn');
+      } else if (cdf.status === 'no-source' && st === 'DII4') note('DII4 has no high-risk CDF source yet, so this list has pickups and first-leg/hub deliveries only.');
+      (s.unmatchedCdf || []).forEach(function (u) { note('High-risk CDF for ' + u.route + ' stop ' + u.stop + ' could not be matched: ' + u.why + '.', 'warn'); });
+      (s.notes || []).forEach(function (t) { note(t, 'warn'); });
+
+      var ents = s.entries || [], open = function (k) { return ents.reduce(function (n, e) { return n + e.reasons.filter(function (r) { return r.kind === k && !r.done; }).length; }, 0); };
+      var texted = ents.filter(function (e) { var x = cur.sends[e.route]; return x && x.sentAt; }).length;
+      clear(el.cards);
+      [['Drivers listed', ents.length], ['Open pickups', open('pickup')], ['Open first-leg/hub', open('hub')], ['Open high-risk CDF', open('cdf')], ['Texted today', texted]].forEach(function (c) { var d = mk('div', 'pr-card'); d.appendChild(mk('div', 'k', c[0])); d.appendChild(mk('div', 'v', c[1])); el.cards.appendChild(d); });
+
+      clear(el.tb);
+      if (!ents.length) { var tr0 = mk('tr'); var td0 = mk('td', '', 'Nobody needs a reminder today: no pickups, first-leg/hub deliveries or high-risk CDF stops in the 11:00 compile.'); td0.colSpan = 7; tr0.appendChild(td0); el.tb.appendChild(tr0); }
+      ents.forEach(function (e) {
+        var rs = C.rowState(e, cur.sends[e.route], pend, now);
+        if (!rs.selectable) delete sel[e.route];
+        var tr = mk('tr', (sel[e.route] ? 'sel' : '') + (rs.selectable ? '' : ' off')); tr.setAttribute('data-route', e.route);
+        var tdc = mk('td', 'ck'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!sel[e.route]; cb.disabled = !rs.selectable || sending; cb.setAttribute('aria-label', 'Select ' + e.route);
+        cb.addEventListener('change', function () { if (cb.checked) sel[e.route] = true; else delete sel[e.route]; closeConfirm(); paintSel(); tr.className = (cb.checked ? 'sel' : ''); });
+        tdc.appendChild(cb); tr.appendChild(tdc);
+        var t1 = mk('td', 'nw', e.route); t1.setAttribute('data-l', 'Route'); t1.style.fontWeight = '700'; tr.appendChild(t1);
+        var t2 = mk('td', '', e.driver || '(no driver in Cortex)'); t2.setAttribute('data-l', 'Driver'); tr.appendChild(t2);
+        var t3 = mk('td', 'nw', e.last4 ? C.maskPhone(e.last4) : 'No phone on file'); t3.setAttribute('data-l', 'Personal cell'); tr.appendChild(t3);
+        var t4 = mk('td'), chs = mk('div', 'pr-chips'); e.reasons.forEach(function (r) { chs.appendChild(chip(r)); }); t4.appendChild(chs); tr.appendChild(t4);
+        var t5 = mk('td'); t5.setAttribute('data-l', 'Status'); var bd = mk('span', 'pr-badge' + (rs.tone ? ' ' + rs.tone : ''), rs.label); t5.appendChild(bd);
+        var x = cur.sends[e.route]; if (x && x.sentAt) t5.appendChild(mk('div', 'pr-smsmeta', 'texted ' + C.clock(x.sentAt, cur.tz)));
+        tr.appendChild(t5);
+        var t6 = mk('td', 'nw'), pb = mk('button', 'pr-link', prevOpen[e.route] ? 'Hide text' : 'Preview text'); pb.type = 'button'; pb.setAttribute('data-pr', 'prev');
+        pb.addEventListener('click', function () { prevOpen[e.route] = !prevOpen[e.route]; render(); }); t6.appendChild(pb); tr.appendChild(t6);
+        el.tb.appendChild(tr);
+        if (prevOpen[e.route]) {
+          var pr = mk('tr', 'prev'), pd = mk('td'); pd.colSpan = 7;
+          var msg = C.buildMessage(st, e.route, e.reasons, { skipKeys: (cur.sends[e.route] || {}).keys || {} });
+          if (msg) { pd.appendChild(mk('div', 'pr-sms', msg)); pd.appendChild(mk('div', 'pr-smsmeta', msg.length + ' characters · ' + C.segments(msg) + ' text segment' + (C.segments(msg) === 1 ? '' : 's') + ' · from ' + FROM_TXT + (e.last4 ? ' to ' + C.maskPhone(e.last4) : ''))); }
+          else pd.appendChild(mk('div', 'pr-smsmeta', e.open ? 'Every reason was already texted today.' : 'Everything on this route is already done in Cortex, so there is nothing to text.'));
+          pr.appendChild(pd); el.tb.appendChild(pr);
+        }
+      });
+      paintSel();
+      el.foot.textContent = 'Personal cells show the last 4 digits only; Lucy looks up the full number privately when she sends. Package numbers: ' + (st === 'DII4' ? 'full TBA.' : 'last 6 digits.') + ' Texts come from ' + FROM_TXT + '. Each reason is texted once per day; a new reason added later can be texted again.';
+      schedulePoll();
+    }
+    function selectable() { var now = Date.now(), pend = pending(); return cur ? C.selectAll(cur.snap.entries || [], cur.sends, pend, now) : {}; }
+    function paintSel() {
+      var can = selectable(), canN = Object.keys(can).length, n = Object.keys(sel).filter(function (k) { return can[k]; }).length;
+      el.all.checked = canN > 0 && n === canN; el.all.indeterminate = n > 0 && n < canN; el.all.disabled = canN === 0 || sending;
+      el.sum.textContent = n + ' of ' + canN + ' driver' + (canN === 1 ? '' : 's') + ' selected';
+      el.send.textContent = (cur && cur.snap.mode !== 'live' ? 'Text selected drivers (practice, ' : 'Text selected drivers (') + n + ')';
+      el.send.disabled = n === 0 || sending;
+    }
+    el.all.addEventListener('change', function () { var can = selectable(); sel = el.all.checked ? can : {}; closeConfirm(); render(); });
+
+    /* ---------- confirm + send ---------- */
+    function closeConfirm() { confirmOpen = false; el.confirm.hidden = true; clear(el.confirm); }
+    function openConfirm() {
+      if (sending || !cur) return;
+      var can = selectable(), routes = Object.keys(sel).filter(function (k) { return can[k]; }).sort(); if (!routes.length) return;
+      var practice = cur.snap.mode !== 'live';
+      clear(el.confirm); confirmOpen = true; el.confirm.hidden = false;
+      el.confirm.appendChild(mk('h3', '', practice ? 'Record ' + routes.length + ' practice text' + (routes.length > 1 ? 's' : '') + '?' : 'Send ' + routes.length + ' text' + (routes.length > 1 ? 's' : '') + ' now?'));
+      el.confirm.appendChild(mk('p', '', practice ? 'Practice mode: nothing goes to drivers. Lucy records what each driver would get.' : 'Each driver gets one text from ' + FROM_TXT + ' with all of their reasons. This cannot be undone.'));
+      var ul = mk('ul'); routes.forEach(function (code) { var e = cur.snap.entries.filter(function (x) { return x.route === code; })[0]; ul.appendChild(mk('li', '', code + ' · ' + (e.driver || 'no driver') + ' · ' + C.maskPhone(e.last4))); }); el.confirm.appendChild(ul);
+      var acts = mk('div', 'pr-actions');
+      var go = mk('button', 'pr-btn primary', practice ? 'Record ' + routes.length + ' practice text' + (routes.length > 1 ? 's' : '') : 'Send ' + routes.length + ' text' + (routes.length > 1 ? 's' : '')); go.type = 'button'; go.setAttribute('data-pr', 'go');
+      var no = mk('button', 'pr-btn', 'Cancel'); no.type = 'button'; no.setAttribute('data-pr', 'cancel');
+      go.addEventListener('click', function () { doSend(routes, go); }); no.addEventListener('click', closeConfirm);
+      acts.appendChild(go); acts.appendChild(no); el.confirm.appendChild(acts);
+      el.confirm.scrollIntoView && el.confirm.scrollIntoView({ block: 'nearest' });
+    }
+    el.send.addEventListener('click', openConfirm);
+    function doSend(routes, btn) {
+      if (sending) return;                       // double-press guard (also: the button disables itself)
+      sending = true; btn.disabled = true; btn.textContent = 'Sending request…'; paintSel();
+      var st = cur.st, day = cur.date, id = rid('M');
+      submitRequest({ request_id: id, type: 'remind', station: st, route_code: routes.join(','), status: 'send', rescuer: '', mode: String(cur.snap.compiledAt || ''), requested_by: who(), client_epoch: Date.now() })
+        .then(function () {
+          var p = loadPending(st, day), now = Date.now(); routes.forEach(function (r) { p[r] = now; }); savePending(st, day, p);
+          sel = {}; closeConfirm(); sending = false;
+          flash = { text: 'Request sent for ' + routes.join(', ') + '. Lucy sends ' + (cur.snap.mode === 'live' ? 'the texts' : 'nothing (practice) and records them') + ' within about 10 minutes; statuses update here on their own.', until: Date.now() + 10 * 60000 };
+          pollUntil = Date.now() + POLL_FOR_MS; render();
+        }, function () { sending = false; btn.disabled = false; btn.textContent = 'Try again'; paintSel(); setStatus('Could not send the request. Check the connection and try again; nobody was texted.', true); });
+    }
+    function recheck(b) {
+      if (!cur) return; b.disabled = true; b.textContent = 'Requesting…';
+      var st = cur.st, day = cur.date;
+      submitRequest({ request_id: rid('C'), type: 'remind-refresh', station: st, route_code: '', status: 'recheck', rescuer: '', mode: '', requested_by: who(), client_epoch: Date.now() })
+        .then(function () { try { localStorage.setItem('brdzRemindRecheck:' + st + ':' + day, String(Date.now())); } catch (e) {} b.textContent = 'Re-check requested'; pollUntil = Date.now() + POLL_FOR_MS; schedulePoll(); },
+              function () { b.disabled = false; b.textContent = 'Re-check CDF (failed, try again)'; });
+    }
+
+    /* ---------- status polling after a press ---------- */
+    function schedulePoll() {
+      if (pollTimer) return;
+      var p = pending(), anyPending = Object.keys(p).some(function (k) { return Date.now() - p[k] < PENDING_MS; });
+      if (view !== 'report' || !(anyPending || Date.now() < pollUntil)) return;
+      pollTimer = setTimeout(function () { pollTimer = null; if (view === 'report' && !confirmOpen && !sending) load(true); else schedulePoll(); }, POLL_MS);
+    }
+
+    /* ---------- routing ---------- */
+    var view = 'off';
+    function applyView() {
+      el.launch.hidden = !(view === 'launch' && !tileInMc);
+      el.report.hidden = view !== 'report';
+      root.setAttribute('data-pr-view', (view === 'launch' && tileInMc) ? 'off' : view);
+    }
+    function route() {
+      var h = (location.hash || '#/').replace(/^#\/?/, '').split('/'), v = 'off';
+      if (h[0] === 'dispatch' && h[1] === 'reminders') v = 'report';
+      else if (h[0] === 'dispatch' && !h[1]) v = 'launch';
+      if (v === view) return;
+      view = v; applyView();
+      if (v === 'report') { station = readStation(); el.st.textContent = station; paintOwn(); load(); }
+    }
+    el.reload.addEventListener('click', function () { load(); });
+    window.addEventListener('hashchange', route);
+    pruneOld(); findDash(); placeTile(); route();
+  })();
+  </script>
+</div>

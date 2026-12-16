@@ -1,0 +1,53 @@
+--- /workspace/brdz-van-tool/pre-lookback-backup-2026-12-14/offer-next/box/push-routes.NEXT.js	2026-12-14 14:39:06.390257740 -0500
++++ /workspace/brdz-offer-cortex/next/box/push-routes.NEXT.js	2026-12-14 14:46:35.130336072 -0500
+@@ -104,7 +104,25 @@
+   (file.notes || []).forEach((n) => notes.push('Fleet dashboard: ' + n));
+   return { fleet: { capturedAt: file.capturedAt, source: file.source || 'Fleet dashboard', dash: file.dash || {}, rows: rows.filter((r) => STATIONS.indexOf(r.stationCode) >= 0) }, notes };
+ }
+-module.exports = { build, buildFleet };
++/* ROUND 5 (12/14): the two finished weeks for Van Planning's "Last 2 weeks". Pure, exported. Takes the parsed out/past-weeks.json (or null); returns {past, notes}.
++ * past = [{station, weekOf, okami[7], flexUp[], scheduled[7], completed[7], efr, efrBase, allowance, supplemental, efrType, maxExecuted}] or null. Never throws. */
++function buildPast(file, now) {
++  const notes = []; now = now || new Date();
++  if (!file || !Array.isArray(file.weeks)) return { past: null, notes: ['Past weeks: no read this run'] };
++  const age = (now.getTime() - new Date(file.capturedAt).getTime()) / 60000;
++  if (!(age > -2 && age < 45)) return { past: null, notes: ['Past weeks: the saved read is ' + Math.round(age) + ' min old, not used'] };
++  const num7 = (a) => Array.isArray(a) && a.length === 7 && a.every((x) => typeof x === 'number' && x >= 0 && x < 2000);
++  const past = [];
++  file.weeks.forEach((w) => {
++    if (!w || STATIONS.indexOf(w.station) < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(w.weekOf))) return;
++    if (!num7(w.okami) || !num7(w.completed) || !num7(w.scheduled)) { notes.push('Past weeks: ' + w.station + ' ' + w.weekOf + ' has no clean 7-day read, not used'); return; }
++    if (w.efr != null && !(w.efr >= 0 && w.efr < 2000)) { notes.push('Past weeks: ' + w.station + ' ' + w.weekOf + ' EFR ' + w.efr + ' looks wrong, EFR left blank'); w = Object.assign({}, w, { efr: null }); }
++    past.push({ station: w.station, weekOf: w.weekOf, okami: w.okami, flexUp: Array.isArray(w.flexUp) ? w.flexUp : [], scheduled: w.scheduled, completed: w.completed, efr: w.efr == null ? null : w.efr, efrBase: w.efrBase == null ? null : w.efrBase, allowance: w.allowance == null ? null : w.allowance, supplemental: w.supplemental == null ? null : w.supplemental, efrType: String(w.efrType || '').slice(0, 12), maxExecuted: w.maxExecuted == null ? null : w.maxExecuted });
++  });
++  (file.notes || []).forEach((n) => notes.push('Past weeks: ' + n));
++  return { past: past.length ? past : null, notes: past.length ? notes : notes.concat(['Past weeks: nothing usable']) };
++}
++module.exports = { build, buildFleet, buildPast };
+ 
+ async function main() {
+   if (opt('fail')) { await report('failed', { error: String(opt('fail')) }); console.log('reported failure'); return; }
+@@ -133,6 +151,14 @@
+     else if (fs.existsSync(efile)) { const e = JSON.parse(fs.readFileSync(efile, 'utf8')); notes.push('Fleet dashboard read failed: ' + String(e.error || 'unknown').slice(0, 160) + ' (van counts not updated)'); }
+     else notes.push('Fleet dashboard: no read this run (van counts not updated)');
+   } catch (e) { notes.push('Fleet dashboard read could not be used: ' + String(e.message || e).slice(0, 120)); }
++  // ROUND 5: the two finished weeks (Last 2 weeks table). A missing or failed read only adds a note.
++  let past = null;
++  try {
++    const pfile = path.join(DIR, 'past-weeks.json'), pefile = path.join(DIR, 'past-error.json');
++    if (fs.existsSync(pfile)) { const b = buildPast(JSON.parse(fs.readFileSync(pfile, 'utf8'))); past = b.past; b.notes.forEach((x) => notes.push(x)); }
++    else if (fs.existsSync(pefile)) { const e = JSON.parse(fs.readFileSync(pefile, 'utf8')); notes.push('Past weeks read failed: ' + String(e.error || 'unknown').slice(0, 160) + ' (Last 2 weeks not updated)'); }
++    else notes.push('Past weeks: no read this run (Last 2 weeks not updated)');
++  } catch (e) { notes.push('Past weeks read could not be used: ' + String(e.message || e).slice(0, 120)); }
+   const sts = Object.keys(written);
+   if (!sts.length) { await report('failed', { error: (notes.concat(fileNotes).join('; ') || 'no data').slice(0, 400) }); console.error('nothing written:', notes); process.exit(1); }
+   for (const st of sts) {
+@@ -150,7 +176,7 @@
+   const summary = sts.map((st) => `${st} ${written[st].length} weeks to ${lastWk(st).slice(5).replace('-', '/')}`).join(', ') + (notes.length ? ` · ${notes.length} note${notes.length > 1 ? 's' : ''}` : '');
+   // lastWeek per station lets the page show exactly the weeks Cortex has published (rolling window).
+   const lastWeek = {}; sts.forEach((st) => { lastWeek[st] = lastWk(st); });
+-  await report(sts.length === STATIONS.length && !bad ? 'done' : 'partial', { asOf: new Date().toISOString(), summary, lastWeek, problems: notes.concat(fileNotes).slice(0, 12), weeks: snapshot, fleet });
++  await report(sts.length === STATIONS.length && !bad ? 'done' : 'partial', { asOf: new Date().toISOString(), summary, lastWeek, problems: notes.concat(fileNotes).slice(0, 12), weeks: snapshot, fleet, past });
+   console.log('done:', summary); notes.concat(fileNotes).forEach((n) => console.log('  ' + n));
+ }
+ if (require.main === module) main().catch(async (e) => { console.error('push failed:', e.message); try { await report('failed', { error: e.message }); } catch (x) {} process.exit(1); });

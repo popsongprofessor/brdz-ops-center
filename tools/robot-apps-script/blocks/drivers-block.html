@@ -1,0 +1,345 @@
+<!-- =====================================================================
+  BRDZ Operations Center · Planning → Driver Performance  (#/planning/drivers)
+  Install as a NEW Squarespace Code Block directly BELOW the existing Operations Center block
+  (same pattern as the Dispatch tools). It does not edit the existing block:
+   - adds a "Driver Performance" tile to the Planning grid (before "More tools")
+   - shows its view on #/planning/drivers and hides the existing block's page body there
+   - follows the DII4/DII5 toggle on #brdz-dash (read-only)
+  Before pasting: replace https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec below with the BRDZ Robot web app exec URL. The key is already filled in (it belongs to the BRDZ Robot script, NOT the Offer Forecast script).
+  The Asana token lives only in Apps Script Script Properties, never here.
+===================================================================== -->
+<div id="dp-root" hidden>
+<style>
+  body:has(#dp-root.dp-active) #brdz-dash > .bd-body { display: none !important; }
+  body:has(#dp-root.dp-active) #brdz-dash { min-height: 0 !important; padding-bottom: 0 !important; }
+  #dp-root { --red:#C8102E; --ink:#1A1A1A; --muted:#6B7280; --line:#E5E7EB; --bg:#F7F7F8;
+    --blue:#1D4ED8; --blue-bg:#DBEAFE; --green:#15803D; --green-bg:#DCFCE7; --yel:#92400E; --yel-bg:#FEF3C7; --redt:#B91C1C; --red-bg:#FEE2E2;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg);
+    min-height:100vh; padding:28px 32px 48px; font-size:15px; line-height:1.4; text-align:left; }
+  #dp-root * { box-sizing:border-box; margin:0; }
+  #dp-root [hidden] { display:none !important; }
+  #dp-root a { color:var(--red); }
+  #dp-root .dp-crumbs { font-size:14px; color:var(--muted); margin-bottom:18px; }
+  #dp-root h2 { font-size:22px; font-weight:800; margin-bottom:4px; }
+  #dp-root .dp-lede { color:var(--muted); margin-bottom:16px; max-width:820px; }
+  #dp-root .dp-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
+  #dp-root .dp-card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  #dp-root .dp-card .k { font-size:12px; color:var(--muted); }
+  #dp-root .dp-card .v { font-size:26px; font-weight:800; margin-top:2px; }
+  #dp-root .dp-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+  #dp-root .dp-btn { font:inherit; font-weight:700; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:8px 14px; cursor:pointer; }
+  #dp-root .dp-btn.primary { background:var(--red); border-color:var(--red); color:#fff; }
+  #dp-root .dp-btn[disabled] { opacity:.55; cursor:not-allowed; }
+  #dp-root select, #dp-root input[type=date] { font:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  #dp-root .dp-status { font-size:13px; color:var(--muted); }
+  #dp-root .dp-wrap { overflow-x:auto; background:#fff; border:1px solid var(--line); border-radius:14px; margin-bottom:18px; }
+  #dp-root table { border-collapse:collapse; width:100%; font-size:13px; }
+  #dp-root th, #dp-root td { padding:8px 9px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  #dp-root th { font-size:11px; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:.4px; background:#FAFAFA; white-space:nowrap; }
+  #dp-root td.n { text-align:right; white-space:nowrap; }
+  #dp-root .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-weight:700; white-space:nowrap; }
+  #dp-root .t-blue { background:var(--blue-bg); color:var(--blue); } #dp-root .t-green { background:var(--green-bg); color:var(--green); }
+  #dp-root .t-yellow { background:var(--yel-bg); color:var(--yel); } #dp-root .t-red { background:var(--red-bg); color:var(--redt); }
+  #dp-root .t-none { background:#F3F4F6; color:var(--muted); }
+  #dp-root .flag { color:var(--redt); font-weight:700; }
+  #dp-root .sub { display:block; font-size:12px; color:var(--muted); white-space:normal; max-width:260px; }
+  #dp-root .why { font-size:12px; color:var(--muted); max-width:280px; white-space:normal; }
+  #dp-root tr.sent td { background:#F0FDF4; }
+  #dp-root .empty { padding:28px; text-align:center; color:var(--muted); }
+  #dp-root .dp-legend { font-size:12px; color:var(--muted); margin-top:-6px; margin-bottom:14px; }
+  #dp-root .dp-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; z-index:9999; display:flex; gap:12px; align-items:center; }
+  #dp-root .dp-toast button { background:none; border:0; color:#FCA5A5; font:inherit; font-weight:700; cursor:pointer; }
+  #dp-root details.dp-rules { background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 16px; font-size:13px; }
+  #dp-root .acts { display:flex; flex-wrap:wrap; gap:4px 10px; min-width:190px; }
+  #dp-root .acts label { display:inline-flex; align-items:center; gap:4px; font-size:12px; white-space:nowrap; cursor:pointer; }
+  #dp-root .acts input { margin:0; }
+  #dp-root .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-weight:700; font-size:12px; margin:0 4px 3px 0; white-space:nowrap; background:#F3F4F6; }
+  #dp-root .tag.a-tr { background:#FEE2E2; color:#991B1B; } #dp-root .tag.a-rip { background:#FFEDD5; color:#9A3412; }
+  #dp-root .tag.a-coach { background:#FEF3C7; color:#92400E; } #dp-root .tag.a-dg { background:#E0E7FF; color:#3730A3; }
+  #dp-root .tag.a-mon { background:#DBEAFE; color:#1D4ED8; }
+  #dp-root .note { display:block; font-size:12px; color:#92400E; font-weight:600; }
+  #dp-root details.dp-rules li { margin:4px 0 0 18px; }
+  @media (max-width:700px) { #dp-root { padding:16px; } }
+</style>
+
+<div class="dp-crumbs"><a href="#/">Home</a> › <a href="#/planning">Planning</a> › Driver Performance</div>
+<h2>Driver Performance · <span class="js-st">DII5</span></h2>
+<p class="dp-lede">The high-urgency list: a short list of the drivers who are bad enough to coach, downgrade, put on a required improvement plan or review for termination. A driver can carry more than one action. Press <b>Populate</b>, tick <b>Not a problem</b> for anyone who shouldn't be here, adjust the actions and owner, then <b>Send to Asana</b>. Only drivers who are <b>Active</b> in Associates are included.</p>
+
+<div class="dp-cards js-cards"></div>
+
+<div class="dp-bar">
+  <button type="button" class="dp-btn primary js-populate">Populate</button>
+  <label class="dp-status"><input type="checkbox" class="js-both"> Both stations</label>
+  <select class="js-add"><option value="">+ Add a driver…</option></select>
+  <span style="flex:1"></span>
+  <button type="button" class="dp-btn js-refresh">↻ Refresh data</button>
+  <button type="button" class="dp-btn primary js-send" disabled>Send to Asana</button>
+</div>
+<div class="dp-status js-status" style="margin:-4px 0 12px"></div>
+<div class="dp-legend">Pace = 6-week average minutes over plan+60: <span class="pill t-blue">≤30</span> <span class="pill t-green">30–60</span> <span class="pill t-yellow">60–100</span> <span class="pill t-red">&gt;100</span></div>
+
+<div class="dp-wrap"><table>
+  <thead><tr>
+    <th title="Not a problem: removes the driver from this list">Not a<br>problem</th><th>Driver</th><th>Stn</th><th>Pace<br>(6-wk avg)</th><th>Last<br>2 wks</th><th>Latest<br>wk</th>
+    <th>Rescued<br>% days</th><th>9mo</th><th>Reliab.<br>pts/wk</th><th>Aware.<br>6 wk</th>
+    <th>Suggested</th><th>Actions</th><th>Owner</th><th>Due</th><th>Asana</th>
+  </tr></thead>
+  <tbody class="js-rows"></tbody>
+</table></div>
+
+<details class="dp-rules"><summary><b>How drivers are tiered</b></summary><ul class="js-rules"></ul></details>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  /* ---- config: paste the existing block's web-app URL and key ---- */
+  var DP_URL = 'https://script.google.com/macros/s/AKfycbwvtykONXQb6rhHOQiEoTokniKDVl1o2RYVh_r53eMC-XjnaORtNp9NlieV-CGF1j9G/exec';   /* replace with the BRDZ Robot web app /exec URL (see DEPLOY.md) */
+  var DP_KEY = 'REPLACE_ME_ROBOT_KEY';
+  var OWNERS = ['Cliff', 'Gerardo', 'Orlando', 'Sam', 'Drew'];
+  var ORDER = ['Termination Review', 'Required Improvement Plan', 'Coach', 'Downgrade', 'Monitor'];   // severity order, for titles
+  var TAGS = ['Monitor', 'Coach', 'Downgrade', 'Required Improvement Plan', 'Termination Review'];      // checkbox order
+  var TAG_CLASS = { 'Termination Review': 'a-tr', 'Required Improvement Plan': 'a-rip', 'Coach': 'a-coach', 'Downgrade': 'a-dg', 'Monitor': 'a-mon' };
+
+  var root = document.getElementById('dp-root');
+  if (!root) return;
+  var $ = function (s) { return root.querySelector(s); };
+  var data = null;              // computed list from Apps Script
+  var state = { rows: {}, dismissed: {} };
+  var saveTimer = null;
+
+  /* ---- API (mockable for the local preview) ---- */
+  var api = window.BRDZ_DP_MOCK || {
+    get: function (action) {
+      return fetch(DP_URL + '?key=' + encodeURIComponent(DP_KEY) + '&action=' + action + '&t=' + Date.now())
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error); return j.data; });
+    },
+    post: function (body) {
+      body.key = DP_KEY;
+      return fetch(DP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error); return j; });
+    }
+  };
+
+  /* ---- station (follows the existing header toggle) ---- */
+  function dash() { return document.getElementById('brdz-dash'); }
+  function station() {
+    var d = dash(); var s = d && d.getAttribute('data-station');
+    if (!s) { try { s = localStorage.getItem('brdzStation'); } catch (e) {} }
+    return s || 'DII5';
+  }
+  function both() { return $('.js-both').checked; }
+  function inScope(stn) { return both() || stn === station(); }
+
+  /* ---- helpers ---- */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function pct(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
+  function sortActions(list) { return ORDER.filter(function (a) { return (list || []).indexOf(a) > -1; }); }
+  function label(list) { return (list && list.length) ? sortActions(list).join(' + ') : 'OK'; }
+  function rowActions(s) {   // saved rows from the old single-action version had s.action
+    if (!s.actions) s.actions = (s.action && TAGS.indexOf(s.action) > -1) ? [s.action] : [];
+    return s.actions;
+  }
+  function tagsHtml(list) { return (list && list.length) ? sortActions(list).map(function (a) { return '<span class="tag ' + TAG_CLASS[a] + '">' + esc(a) + '</span>'; }).join('') : '<span class="tag">OK</span>'; }
+  function minOver(v) { return v == null ? '—' : (v > 0 ? '+' : '') + Math.round(v); }
+  function byId(id) { return data && data.drivers.filter(function (d) { return d.driverId === id; })[0]; }
+  function status(msg) { $('.js-status').textContent = msg || ''; }
+  function toast(msg, undo) {
+    var old = root.querySelector('.dp-toast'); if (old) old.remove();
+    var t = document.createElement('div'); t.className = 'dp-toast'; t.innerHTML = '<span>' + esc(msg) + '</span>';
+    if (undo) { var b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = function () { undo(); t.remove(); }; t.appendChild(b); }
+    root.appendChild(t); setTimeout(function () { t.remove(); }, 6000);
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      api.post({ type: 'driversState', data: state }).then(function () { status('Saved · ' + new Date().toLocaleTimeString()); })
+        .catch(function () { status('Could not save the list. Your changes are still on screen; try again shortly.'); });
+    }, 700);
+  }
+  function winKey() { return data && data.window ? data.window.start : ''; }
+
+  /* ---- populate / dismiss ---- */
+  function populate() {
+    if (!data) return;
+    var added = 0;
+    data.drivers.forEach(function (d) {
+      if (!d.suggested.length || !inScope(d.station)) return;
+      if (state.dismissed[d.driverId] === winKey()) return;          // "Not a problem" applies to THIS window only
+      if (state.rows[d.driverId]) return;
+      state.rows[d.driverId] = { actions: d.suggested.slice(), owner: d.defaultOwner || '', due_on: '', added: new Date().toISOString() };
+      added++;
+    });
+    state.populatedAt = new Date().toISOString(); state.window = data.window;
+    save(); render();
+    toast(added ? added + ' driver' + (added === 1 ? '' : 's') + ' added' : 'Nothing new to add');
+  }
+  function dismiss(id) {
+    var prev = state.rows[id];
+    delete state.rows[id]; state.dismissed[id] = winKey();
+    save(); render();
+    var d = byId(id);
+    toast((d ? d.driver : 'Driver') + ' marked not a problem', function () { state.rows[id] = prev; delete state.dismissed[id]; save(); render(); });
+  }
+
+  /* ---- render ---- */
+  function renderCards() {
+    if (!data) return;
+    var c = {}, listed = 0; TAGS.forEach(function (a) { c[a] = 0; });
+    data.drivers.forEach(function (d) { if (!inScope(d.station)) return; d.suggested.forEach(function (a) { c[a]++; }); if (d.suggested.length) listed++; });
+    $('.js-cards').innerHTML = '<div class="dp-card"><div class="k">Drivers on list</div><div class="v">' + listed + '</div></div>' + TAGS.map(function (a) {
+      return '<div class="dp-card"><div class="k">' + a + '</div><div class="v">' + c[a] + '</div></div>';
+    }).join('');
+  }
+  function renderRules() {
+    if (!data) return; var R = data.rules;
+    $('.js-rules').innerHTML = [
+      'Pace is the 6-week AVERAGE minutes over plan+60 (scorecard): ≤' + R.pace.blue + ' blue, ≤' + R.pace.green + ' green, ≤' + R.pace.yellow + ' yellow, above red.',
+      'Pace is the 6-week AVERAGE minutes over plan+60 (scorecard): ≤' + R.pace.blue + ' blue, ≤' + R.pace.green + ' green, ≤' + R.pace.yellow + ' yellow, above red. "Last 2 weeks" and "Latest week" use the same measure over those weeks.',
+      'Only drivers marked Active in Associates are considered; drivers missing from Associates or Inactive are left out.',
+      'A driver can have several actions at once. Downgrade can sit alongside Required Improvement Plan or Termination Review.',
+      '<b>Termination Review</b>: 6-week pace over +' + R.trPace + ' (on its own); or red 6-week pace (> +' + R.pace.yellow + ') that is still red in the last ' + R.recentWeeks + ' weeks, for a driver past ' + R.newWeeks + ' weeks, with another bad metric (rescued ≥' + R.rescued * 100 + '% of days, 9mo Low, reliability over ' + R.reliability.bad + ' or awareness over ' + R.awareness.bad + ').',
+      '<b>Data check</b>: fewer than ' + R.lowRoutes + ' route days in 6 weeks, or none in the last ' + R.recentWeeks + ' weeks → never Termination Review or Required Improvement Plan. The driver can still be listed at a lower action (Coach at most) with the note "low route count, check data".',
+      '<b>Required Improvement Plan</b>: red 6-week pace that is still red in the last ' + R.recentWeeks + ' weeks (paper trail / last warning). New drivers (first ' + R.newWeeks + ' weeks) only with another bad metric.',
+      '<b>Coach</b>: red 6-week pace but not sustained recently; or last ' + R.recentWeeks + ' weeks over +' + R.coachRecent + ' with a 6-week average over +' + R.coachP6 + '; or 9mo Low with a yellow-or-worse pace or another bad metric. Owner defaults to Drew.',
+      '<b>Downgrade</b> (only on drivers already listed): last ' + R.recentWeeks + ' weeks red with a 6-week average over +' + R.pace.green + ', or rescued on ≥' + R.rescuedDG * 100 + '% of days, or 9mo Low.',
+      '<b>Monitor</b>: was bad earlier in the window or on the list before, and the latest week is at +' + R.improvedLatest + ' or better.',
+      '"Not a problem" removes a driver for this week only; they can be recommended again next week.',
+      'Window: ' + data.window.start + ' to ' + data.window.end + '. Data from the Driver Ranking Scorecard (weekly run).'
+    ].map(function (s) { return '<li>' + s + '</li>'; }).join('');
+  }
+  function renderAdd() {
+    if (!data) return;
+    var opts = data.drivers.filter(function (d) { return inScope(d.station) && !state.rows[d.driverId]; })
+      .slice().sort(function (a, b) { return String(a.driver).localeCompare(String(b.driver)); });
+    $('.js-add').innerHTML = '<option value="">+ Add a driver…</option>' + opts.map(function (d) {
+      return '<option value="' + esc(d.driverId) + '">' + esc(d.driver) + ' (' + esc(d.station) + ') · ' + esc(label(d.suggested)) + '</option>';
+    }).join('');
+  }
+  function render() {
+    root.querySelectorAll('.js-st').forEach(function (e) { e.textContent = both() ? 'DII5 + DII4' : station(); });
+    renderCards(); renderRules(); renderAdd();
+    var ids = Object.keys(state.rows).filter(function (id) { var d = byId(id); return d && inScope(d.station); });
+    ids.sort(function (a, b) { return byId(b).severity - byId(a).severity; });
+    var tb = $('.js-rows');
+    if (!data) { tb.innerHTML = '<tr><td colspan="15" class="empty">Loading…</td></tr>'; return; }
+    if (!ids.length) { tb.innerHTML = '<tr><td colspan="15" class="empty">No drivers on the list. Press <b>Populate</b> to fill it with the biggest problems.</td></tr>'; }
+    else tb.innerHTML = ids.map(function (id) {
+      var d = byId(id), s = state.rows[id], sent = !!s.sentUrl;
+      var nine = d.nineRating ? '<span class="pill ' + (d.nineRating === 'Low' ? 't-red' : d.nineRating === 'Normal 2' ? 't-yellow' : 't-green') + '">' + esc(d.nineRating) + '</span>' : '<span class="pill t-none">none</span>';
+      return '<tr data-id="' + esc(id) + '"' + (sent ? ' class="sent"' : '') + '>' +
+        '<td><input type="checkbox" class="js-ok" title="Not a problem"' + (sent ? ' disabled' : '') + '></td>' +
+        '<td><b>' + esc(d.driver) + '</b><span class="sub">' + d.routeDays + ' route days</span></td>' +
+        '<td>' + esc(d.station) + '</td>' +
+        '<td class="n"><span class="pill t-' + d.paceTier + '">' + (d.pace == null ? '—' : (d.pace > 0 ? '+' : '') + Math.round(d.pace)) + '</span></td>' +
+        '<td class="n">' + minOver(d.recentPace) + '</td>' +
+        '<td class="n">' + minOver(d.latestPace) + '</td>' +
+        '<td class="n' + (d.rescuedPct >= data.rules.rescued ? ' flag' : '') + '">' + pct(d.rescuedPct) + '</td>' +
+        '<td>' + nine + (d.nineDriver ? '<span class="sub">' + esc(d.nineDriver) + '</span>' : '') + '</td>' +
+        '<td class="n' + (d.reliability > data.rules.reliability.bad ? ' flag' : '') + '">' + d.reliability.toFixed(2) + '</td>' +
+        '<td class="n' + (d.awareness > data.rules.awareness.bad ? ' flag' : '') + '">' + d.awareness + '</td>' +
+        '<td>' + tagsHtml(d.suggested) + '<div class="why">' + esc(d.reasons.join('; ')) + '</div>' +
+          (d.notes || []).concat(d.flags || []).map(function (n) { return '<span class="note">' + esc(n) + '</span>'; }).join('') + '</td>' +
+        '<td><div class="acts">' + TAGS.map(function (a) { return '<label><input type="checkbox" class="js-act" value="' + a + '"' + (rowActions(s).indexOf(a) > -1 ? ' checked' : '') + (sent ? ' disabled' : '') + '>' + esc(a) + '</label>'; }).join('') + '</div></td>' +
+        '<td><select class="js-owner"' + (sent ? ' disabled' : '') + '><option value="">—</option>' + OWNERS.map(function (o) { return '<option' + (o === s.owner ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></td>' +
+        '<td><input type="date" class="js-due" value="' + esc(s.due_on || '') + '"' + (sent ? ' disabled' : '') + '></td>' +
+        '<td>' + (sent ? '<a href="' + esc(s.sentUrl) + '" target="_blank" rel="noopener">Sent ✓</a>' : (s.error ? '<span class="flag">' + esc(s.error) + '</span>' : '')) + '</td>' +
+        '</tr>';
+    }).join('');
+    var ready = ids.filter(function (id) { var s = state.rows[id]; return !s.sentUrl && s.owner && rowActions(s).length; }).length;
+    var pending = ids.filter(function (id) { return !state.rows[id].sentUrl; }).length;
+    var b = $('.js-send'); b.disabled = !ready;
+    b.textContent = ready ? 'Send to Asana (' + ready + ')' : 'Send to Asana';
+    b.title = pending > ready ? (pending - ready) + ' row(s) still need an owner or an action' : '';
+  }
+
+  /* ---- events ---- */
+  root.addEventListener('change', function (e) {
+    var tr = e.target.closest('tr[data-id]'); var id = tr && tr.getAttribute('data-id');
+    if (e.target.classList.contains('js-ok') && id) return dismiss(id);
+    if (e.target.classList.contains('js-act') && id) {
+      var acts = rowActions(state.rows[id]).filter(function (a) { return a !== e.target.value; });
+      if (e.target.checked) acts.push(e.target.value);
+      state.rows[id].actions = sortActions(acts); delete state.rows[id].error; save(); return render();
+    }
+    if (e.target.classList.contains('js-owner') && id) { state.rows[id].owner = e.target.value; delete state.rows[id].error; save(); return render(); }
+    if (e.target.classList.contains('js-due') && id) { state.rows[id].due_on = e.target.value; save(); return; }
+    if (e.target.classList.contains('js-add') && e.target.value) {
+      var d = byId(e.target.value);
+      state.rows[d.driverId] = { actions: d.suggested.length ? d.suggested.slice() : ['Monitor'], owner: d.defaultOwner || '', due_on: '', added: new Date().toISOString(), manual: true };
+      delete state.dismissed[d.driverId]; save(); return render();
+    }
+    if (e.target.classList.contains('js-both')) return render();
+  });
+  $('.js-populate').addEventListener('click', populate);
+  $('.js-refresh').addEventListener('click', function () { load(true); });
+  $('.js-send').addEventListener('click', function () {
+    var ids = Object.keys(state.rows).filter(function (id) { var d = byId(id), s = state.rows[id]; return d && inScope(d.station) && !s.sentUrl && s.owner && rowActions(s).length; });
+    if (!ids.length) return;
+    if (!window.confirm('Create ' + ids.length + ' to-do' + (ids.length === 1 ? '' : 's') + ' on the "Cliff\'s Tasks for People" board in Asana, each in its owner\'s column and assigned to that owner?')) return;
+    var btn = $('.js-send'); btn.disabled = true; status('Sending to Asana…');
+    var rows = ids.map(function (id) {
+      var d = byId(id), s = state.rows[id];
+      var chosen = label(rowActions(s));
+      var summary = d.summary.replace(/^Suggested: ([^\n]*)/m, 'Suggested: $1' + (chosen !== label(d.suggested) ? ' · Chosen: ' + chosen : ''));
+      return { driverId: id, driver: d.driver, station: d.station, actions: sortActions(rowActions(s)), owner: s.owner, due_on: s.due_on || '', summary: summary, windowStart: winKey() };
+    });
+    api.post({ type: 'driversAsana', by: 'Operations Center', rows: rows }).then(function (j) {
+      var ok = 0, bad = 0;
+      (j.results || []).forEach(function (r) {
+        var s = state.rows[r.driverId]; if (!s) return;
+        if (r.ok) { s.sentUrl = r.url || 'https://app.asana.com/'; delete s.error; ok++; } else { s.error = r.error; bad++; }
+      });
+      save(); render();
+      status(ok + ' sent to Asana' + (bad ? ', ' + bad + ' need attention (see the Asana column)' : '') + '.' +
+        (function () { var miss = (j.results || []).filter(function (x) { return x.ok && !x.skipped && !x.section; }).length;
+          return miss ? ' ' + miss + ' went to the board\'s first column because the owner has no column there yet.' : ''; })());
+    }).catch(function (err) { status('Could not reach Asana: ' + err.message); render(); });
+  });
+
+  /* ---- load ---- */
+  function load(fresh) {
+    status(fresh ? 'Refreshing…' : 'Loading…');
+    Promise.all([api.get('drivers'), api.get('driversState').catch(function () { return {}; })]).then(function (res) {
+      data = res[0];
+      var st = res[1] || {};
+      state = { rows: st.rows || state.rows || {}, dismissed: st.dismissed || state.dismissed || {}, populatedAt: st.populatedAt, window: st.window };
+      Object.keys(state.rows).forEach(function (id) { if (!byId(id)) delete state.rows[id]; });   // left / no longer active
+      // New data window: start a fresh list, so drivers dismissed last week ("Not a problem") can be recommended again.
+      // Sent rows are already in the Driver Tool Log, so nothing is lost.
+      if (state.window && state.window.start && data.window && state.window.start !== data.window.start) {
+        state.rows = {}; state.dismissed = {}; state.window = data.window;
+        save();
+      }
+      status('Data window ' + data.window.start + ' – ' + data.window.end + (data.nineDetailLoaded ? '' : ' · 9mo detail tab not loaded yet') + '.');
+      render();
+    }).catch(function (err) { status('Could not load driver data: ' + err.message); render(); });
+  }
+
+  /* ---- routing + tile on the Planning page ---- */
+  var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4"/><path d="M16 11l2 2 4-4"/></svg>';
+  function addTile() {
+    if (!/^#\/planning\/?$/.test(location.hash)) return;
+    var d = dash(); var grid = d && d.querySelector('[data-view="dept"] .bd-grid');
+    if (!grid || grid.querySelector('[data-dp-tile]')) return;
+    var a = document.createElement('a'); a.className = 'bd-tile'; a.href = '#/planning/drivers'; a.setAttribute('data-dp-tile', '1');
+    a.innerHTML = '<div class="bd-icon">' + ICON + '</div><div><div class="bd-name">Driver Performance</div><div class="bd-desc">Who to coach, downgrade, put on a plan or review</div></div>';
+    var soon = grid.querySelector('.bd-soon'); grid.insertBefore(a, soon || null);
+  }
+  var loaded = false;
+  function route() {
+    var on = /^#\/planning\/drivers\/?$/.test(location.hash);
+    root.hidden = !on; root.classList.toggle('dp-active', on);
+    if (on) { if (!loaded) { loaded = true; load(); } else render(); window.scrollTo(0, 0); }
+    addTile();
+  }
+  window.addEventListener('hashchange', function () { setTimeout(route, 0); });
+  var d0 = dash();
+  if (d0) {
+    new MutationObserver(function () { addTile(); }).observe(d0, { childList: true, subtree: true });
+    new MutationObserver(function () { if (!root.hidden) render(); }).observe(d0, { attributes: true, attributeFilter: ['data-station'] });
+  }
+  route();
+})();
+</script>
