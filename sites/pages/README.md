@@ -66,3 +66,30 @@ Old hash links (`#/planning/...`, `#/hr/...`, `#/onboarding/...`, `#/fleet/...`,
 - DVIC texts and Late RTS Refresh post to Google Forms with `mode: 'no-cors'`. The form response is opaque, so the app confirms the row by reading the Requests sheet, the same way the Squarespace blocks do. Those posts must run in the user’s browser; a Worker cannot see the opaque form response the page is waiting on unless Step 2 changes the write path.
 - Maps use Leaflet and OpenStreetMap tiles. Keep the attribution. Heavy tile use should follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 - No new secrets were invented. Apps Script page keys and URLs in `src/config/endpoints.ts` are the same client values already shipped in the Squarespace blocks. The scripts remain the authority. HR and Onboarding use a PIN session (`brdzHrToken`, `brdzOnboardingToken`) and do not send a page key.
+
+## PIN gate
+
+`functions/_middleware.js` is a Pages Function that runs before every file is served. Without the PIN, visitors see a PIN form, and they can't load the app bundle, the tool pages or the keys inside them. After the right PIN, a cookie keeps the browser signed in for 30 days. `/__gate/out` signs out.
+
+The PIN is never stored in the repo. Set it on the Pages project as an encrypted variable:
+
+```bash
+npx wrangler pages secret put GATE_PIN --project-name big-red-operations-center
+# optional, any long random string; changing it signs everyone out
+npx wrangler pages secret put GATE_SECRET --project-name big-red-operations-center
+```
+
+If `GATE_PIN` is missing, the site shows "Site locked" instead of opening.
+
+## Deploying (direct upload)
+
+The Cloudflare project is `big-red-operations-center`. It uses direct upload, not Git builds. Dashboard drag-and-drop doesn't support Functions, so deploy with Wrangler from this folder:
+
+```bash
+cp .env.example .env      # fill in the four keys
+npm ci
+npm run build
+npx wrangler pages deploy dist --project-name big-red-operations-center --branch main
+```
+
+Wrangler picks up `./functions` automatically when it's run from this folder.
