@@ -222,12 +222,24 @@ const verbatim = [
   // over dist/tools/vans.html. Do not publish that rollback file as its own route.
   ['planning/vans.html', 'vans.html'],
 ]
+// Prebuilt pages are copied as they are, except that their key placeholders are filled in.
+const placeholderLeft = /__ROBOT_API_KEY_REDACTED__|REPLACE_ME_[A-Z_]*KEY|PASTE_[A-Z_]*_HERE/
 for (const [src, out] of verbatim) {
-  copyFileSync(resolve(root, 'canonical', src), resolve(outDir, out))
+  let html = readFileSync(resolve(root, 'canonical', src), 'utf8')
+  html = html.split('__ROBOT_API_KEY_REDACTED__').join(robotKey)
+  html = html.split('REPLACE_ME_ROBOT_KEY').join(robotKey)
+  html = html.split('REPLACE_ME_OFFER_SHARED_KEY').join(offerSharedKey)
+  html = html.split('REPLACE_ME_VEHICLE_FLAGS_DASH_KEY').join(vehicleFlagsKey)
+  html = html.split('REPLACE_ME_PAVE_DASH_KEY').join(paveKey)
+  html = html.split('PASTE_VEHICLE_FLAGS_DASH_KEY_HERE').join(vehicleFlagsKey)
+  html = html.split('PASTE_PAVE_DAMAGE_DASH_KEY_HERE').join(paveKey)
+  html = html.split('PASTE_OPS_CENTER_WEB_APP_URL_HERE').join(robotUrl)
+  if (placeholderLeft.test(html)) throw new Error(`Placeholder left in ${out}`)
+  writeFileSync(resolve(outDir, out), html)
 }
 const vansPage = readFileSync(resolve(outDir, 'vans.html'), 'utf8')
 if (/__ROBOT_API_KEY_REDACTED__|PASTE_OPS_CENTER_WEB_APP_URL_HERE|PASTE_VEHICLE_FLAGS_DASH_KEY_HERE|PASTE_PAVE_DAMAGE_DASH_KEY_HERE/.test(vansPage)) {
   throw new Error('Placeholder left in vans.html')
 }
 console.log(`Wrote ${tools.length} tool pages (robot ${injected.robot}, flags ${injected.flags}, pave ${injected.pave}, url ${injected.url})`)
-console.log(`Copied ${verbatim.length} prebuilt pages unchanged`)
+console.log(`Copied ${verbatim.length} prebuilt pages (keys filled in)`)
