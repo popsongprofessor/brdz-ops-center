@@ -14,8 +14,12 @@ Design: [Ops Center data collector plan](https://claude.ai/artifact/6X76FexksCLS
 | Job | When | Pull | Writes |
 |---|---|---|---|
 | `dvic` | 11:30, 12:00, 12:30, 1:00, 1:30, 2:00 station-local | Cortex routes page + Fleet inspections | "BRDZ DVIC Data": `Rows_<station>`, `Status` |
+| `late-rts` | every 30 min at :15/:45 station-local; DII5 12:15 PM to 10:15 PM ET, DII4 12:15 PM to 10:45 PM CT | Cortex routes page, each CX route opened in the app | "BRDZ Late RTS Data": `Snapshots` (one packed row per station per day) |
 
-Coming next: Late RTS (route plan + progress), Pace Check, morning pulls, EDV miles (Slack), PAVE, 9mo.
+Late RTS still to port from Grok: carrying slow routes over from the previous update, the pace texts, and the page's Update button (it should call the collector instead of a Google Form that a watcher polls).
+Coming next: Pace Check, morning pulls, EDV miles (Slack), PAVE, 9mo.
+
+Nothing runs on no-route days (Jul 4, Thanksgiving, Dec 25, Dec 26, Jan 1).
 
 ## Run
 
@@ -36,4 +40,6 @@ Raw captures (driver names) are kept under `DATA_DIR/captures/` for 14 days, pri
 npm test
 ```
 
-The DVIC test drives a real Chromium against a fake Cortex (same URLs and JSON shapes, made-up people) and checks the rows equal what Grok's checker gives on the same data.
+Late RTS reads the scorecard and today's sign-out sheet through the same Apps Script (it runs as brdzstummec, so the sign-out sheets need no link sharing).
+
+The DVIC and Late RTS tests drive a real Chromium against a fake Cortex (same URLs and JSON shapes, made-up people) and checks the rows equal what Grok's checker gives on the same data.

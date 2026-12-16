@@ -7,4 +7,11 @@ function parts(ms, tz) {
 }
 const hm = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + m; };
 const localDate = (ms, tz) => parts(ms, tz).date;
-module.exports = { parts, hm, localDate };
+// No-route days (Grok's list, Clifford Dec 6 2026): Jul 4, Thanksgiving, Dec 25, Dec 26, Jan 1.
+function noRouteDay(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  if ((m === 7 && d === 4) || (m === 12 && (d === 25 || d === 26)) || (m === 1 && d === 1)) return true;
+  if (m === 11) { const first = new Date(Date.UTC(y, 10, 1)).getUTCDay(); return d === 1 + ((4 - first + 7) % 7) + 21; }
+  return false;
+}
+module.exports = { parts, hm, localDate, noRouteDay };

@@ -4,6 +4,7 @@
  * Script properties (Project settings > Script properties):
  *   SINK_KEY        long random key, also in the collector's .env (never in code)
  *   ALLOWED_SHEETS  comma-separated spreadsheet ids this sink may write (e.g. the BRDZ DVIC Data id)
+ *   READ_SHEETS     comma-separated spreadsheet ids it may only read (e.g. the sign-out sheets, the scorecard)
  */
 function doPost(e) {
   var out;
@@ -13,12 +14,14 @@ function doPost(e) {
     var key = props.getProperty('SINK_KEY');
     if (!key || body.key !== key) return json({ ok: false, error: 'bad key' });
     var allowed = String(props.getProperty('ALLOWED_SHEETS') || '').split(',').map(function (s) { return s.trim(); });
-    if (allowed.indexOf(body.sheetId) < 0) return json({ ok: false, error: 'sheet not allowed' });
+    var readOnly = String(props.getProperty('READ_SHEETS') || '').split(',').map(function (s) { return s.trim(); });
+    var onlyReads = (body.ops || []).every(function (op) { return op.op === 'read'; });
+    if (allowed.indexOf(body.sheetId) < 0 && !(onlyReads && readOnly.indexOf(body.sheetId) >= 0)) return json({ ok: false, error: 'sheet not allowed' });
     var lock = LockService.getScriptLock(); lock.waitLock(30000);
     try {
-      var ss = SpreadsheetApp.openById(body.sheetId), done = 0;
-      (body.ops || []).forEach(function (op) { apply(ss, op); done++; });
-      out = { ok: true, ops: done };
+      var ss = SpreadsheetApp.openById(body.sheetId), results = [];
+      (body.ops || []).forEach(function (op) { results.push(apply(ss, op) || null); });
+      out = { ok: true, ops: results.length, results: results };
     } finally { lock.releaseLock(); }
   } catch (err) { out = { ok: false, error: String(err && err.message || err) }; }
   return json(out);
@@ -32,9 +35,15 @@ function apply(ss, op) {
     if (vals.length) raw(sh.getRange(start, 1, vals.length, width), vals.map(function (r) { return pad(r, width); }));
     var lastRow = sh.getLastRow(), clearFrom = start + vals.length;
     if (lastRow >= clearFrom) sh.getRange(clearFrom, 1, lastRow - clearFrom + 1, width).clearContent();
+  } else if (op.op === 'read') {
+    return { values: sh.getDataRange().getDisplayValues() };
   } else if (op.op === 'upsertRow') {
-    var data = sh.getDataRange().getValues(), col = op.keyCol || 0, at = -1;
-    for (var i = 1; i < data.length; i++) if (String(data[i][col]).toUpperCase() === String(op.key).toUpperCase()) { at = i + 1; break; }
+    // key: one column (keyCol + key) or several (keyCols + keys), compared as text, case-insensitive
+    var data = sh.getDataRange().getDisplayValues(), cols = op.keyCols || [op.keyCol || 0], keys = op.keys || [op.key], at = -1;
+    for (var i = 1; i < data.length && at < 0; i++) {
+      var hit = cols.every(function (c, k) { return String(data[i][c]).toUpperCase() === String(keys[k]).toUpperCase(); });
+      if (hit) at = i + 1;
+    }
     if (at < 0) at = Math.max(sh.getLastRow(), 1) + 1;
     raw(sh.getRange(at, 1, 1, op.row.length), [op.row]);
   } else if (op.op === 'appendRows') {

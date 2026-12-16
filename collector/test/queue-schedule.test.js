@@ -26,7 +26,8 @@ test('a stuck job times out and the next one still runs', async () => {
   assert.ok(ran); assert.ok(logs.some(l => /stuck failed: timed out/.test(l)));
 });
 
-const firedAt = iso => dueSlots(TIMETABLE, STATIONS, Date.parse(iso), new Set()).map(s => `${s.station} ${s.slot}`);
+const DVIC = TIMETABLE.filter(e => e.job === 'dvic');
+const firedAt = iso => dueSlots(DVIC, STATIONS, Date.parse(iso), new Set()).map(s => `${s.station} ${s.slot}`);
 test('DVIC slots are station-local: 11:30 ET for DII5, 11:30 CT for DII4 (December, standard time)', () => {
   assert.deepStrictEqual(firedAt('2026-12-16T16:30:00Z'), ['DII5 11:30']);
   assert.deepStrictEqual(firedAt('2026-12-16T17:30:00Z'), ['DII5 12:30', 'DII4 11:30']);
@@ -38,10 +39,22 @@ test('summer time is handled (July: 11:30 ET = 15:30Z)', () => {
 test('six checks per station per day, at the times Clifford set', () => {
   const fired = new Set(), slots = [];
   for (let t = Date.parse('2026-12-16T05:00:00Z'); t < Date.parse('2026-12-17T05:00:00Z'); t += 30000)
-    for (const s of dueSlots(TIMETABLE, STATIONS, t, fired)) { fired.add(s.key); slots.push(`${s.station} ${s.slot}`); }
+    for (const s of dueSlots(DVIC, STATIONS, t, fired)) { fired.add(s.key); slots.push(`${s.station} ${s.slot}`); }
   for (const st of ['DII5', 'DII4']) assert.deepStrictEqual(slots.filter(s => s.startsWith(st)).map(s => s.split(' ')[1]), ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00']);
 });
 test('a slot up to 10 min late still fires; later than that it is skipped', () => {
   assert.deepStrictEqual(firedAt('2026-12-16T16:40:00Z'), ['DII5 11:30']);
   assert.deepStrictEqual(firedAt('2026-12-16T16:41:00Z'), []);
+});
+
+test('Late RTS runs every 30 min at :15/:45 local, DII5 to 10:15 PM ET, DII4 to 10:45 PM CT', () => {
+  const LR = TIMETABLE.filter(e => e.job === 'late-rts'), fired = new Set(), slots = [];
+  for (let t = Date.parse('2026-12-16T05:00:00Z'); t < Date.parse('2026-12-17T07:00:00Z'); t += 30000)
+    for (const s of dueSlots(LR, STATIONS, t, fired)) { fired.add(s.key); slots.push(`${s.station} ${s.slot}`); }
+  const d5 = slots.filter(s => s.startsWith('DII5')), d4 = slots.filter(s => s.startsWith('DII4'));
+  assert.strictEqual(d5[0], 'DII5 12:15'); assert.strictEqual(d5[d5.length - 1], 'DII5 22:15'); assert.strictEqual(d5.length, 21);
+  assert.strictEqual(d4[0], 'DII4 12:15'); assert.strictEqual(d4[d4.length - 1], 'DII4 22:45'); assert.strictEqual(d4.length, 22);
+});
+test('nothing runs on a no-route day (Christmas)', () => {
+  assert.deepStrictEqual(dueSlots(TIMETABLE, STATIONS, Date.parse('2026-12-25T17:30:00Z'), new Set()), []);
 });
