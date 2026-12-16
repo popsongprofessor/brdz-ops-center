@@ -1,0 +1,47 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const { Queue } = require('../src/queue');
+const { dueSlots } = require('../src/schedule');
+const { STATIONS, TIMETABLE } = require('../src/config');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test('queue runs one job at a time, in order', async () => {
+  const q = new Queue(), seen = []; let active = 0, maxActive = 0;
+  const job = n => async () => { active++; maxActive = Math.max(maxActive, active); await sleep(20); seen.push(n); active--; };
+  q.add('a', job('a')); q.add('b', job('b')); q.add('c', job('c'));
+  await q.drain();
+  assert.deepStrictEqual(seen, ['a', 'b', 'c']); assert.strictEqual(maxActive, 1);
+});
+test('queue skips a duplicate that is already waiting or running', async () => {
+  const q = new Queue(); let n = 0;
+  q.add('dvic:DII4', async () => { n++; await sleep(20); });
+  assert.strictEqual(q.add('dvic:DII4', async () => { n++; }), false);
+  await q.drain(); assert.strictEqual(n, 1);
+});
+test('a stuck job times out and the next one still runs', async () => {
+  const logs = [], q = new Queue({ log: m => logs.push(m) }); let ran = false;
+  q.add('stuck', () => new Promise(() => {}), { timeoutMs: 50 });
+  q.add('next', async () => { ran = true; });
+  await q.drain();
+  assert.ok(ran); assert.ok(logs.some(l => /stuck failed: timed out/.test(l)));
+});
+
+const firedAt = iso => dueSlots(TIMETABLE, STATIONS, Date.parse(iso), new Set()).map(s => `${s.station} ${s.slot}`);
+test('DVIC slots are station-local: 11:30 ET for DII5, 11:30 CT for DII4 (December, standard time)', () => {
+  assert.deepStrictEqual(firedAt('2026-12-16T16:30:00Z'), ['DII5 11:30']);
+  assert.deepStrictEqual(firedAt('2026-12-16T17:30:00Z'), ['DII5 12:30', 'DII4 11:30']);
+  assert.deepStrictEqual(firedAt('2026-12-16T20:00:00Z'), ['DII4 14:00']);
+});
+test('summer time is handled (July: 11:30 ET = 15:30Z)', () => {
+  assert.deepStrictEqual(firedAt('2026-07-15T15:30:00Z'), ['DII5 11:30']);
+});
+test('six checks per station per day, at the times Clifford set', () => {
+  const fired = new Set(), slots = [];
+  for (let t = Date.parse('2026-12-16T05:00:00Z'); t < Date.parse('2026-12-17T05:00:00Z'); t += 30000)
+    for (const s of dueSlots(TIMETABLE, STATIONS, t, fired)) { fired.add(s.key); slots.push(`${s.station} ${s.slot}`); }
+  for (const st of ['DII5', 'DII4']) assert.deepStrictEqual(slots.filter(s => s.startsWith(st)).map(s => s.split(' ')[1]), ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00']);
+});
+test('a slot up to 10 min late still fires; later than that it is skipped', () => {
+  assert.deepStrictEqual(firedAt('2026-12-16T16:40:00Z'), ['DII5 11:30']);
+  assert.deepStrictEqual(firedAt('2026-12-16T16:41:00Z'), []);
+});

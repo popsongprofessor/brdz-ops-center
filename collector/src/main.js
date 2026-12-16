@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+'use strict';
+// BRDZ collector: one browser, one queue, a fixed timetable.
+//   node src/main.js                 run forever (the Mac mini keeps this running)
+//   node src/main.js --once dvic DII4    run one job now and exit (testing, or a manual re-check)
+const fs = require('fs'), path = require('path');
+const envFile = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+const { STATIONS, TIMETABLE, home, env } = require('./config');
+const { Queue } = require('./queue');
+const { dueSlots } = require('./schedule');
+const { Browser } = require('./browser');
+const { Sink } = require('./sink');
+const JOBS = { dvic: require('./jobs/dvic') };
+
+const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+const logFile = path.join(DATA_DIR, 'collector.log');
+function log(...m) { const line = new Date().toISOString() + ' ' + m.join(' '); console.log(line); try { fs.appendFileSync(logFile, line + '\n'); } catch (e) {} }
+
+// Raw captures hold driver names: keep them private and only for 14 days.
+function archive(name, obj) {
+  const day = new Date().toISOString().slice(0, 10), dir = path.join(DATA_DIR, 'captures', day);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, new Date().toISOString().slice(11, 19).replace(/:/g, '') + '-' + name), JSON.stringify(obj), { mode: 0o600 });
+}
+function pruneCaptures() {
+  const root = path.join(DATA_DIR, 'captures'); if (!fs.existsSync(root)) return;
+  const cutoff = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  for (const d of fs.readdirSync(root)) if (d < cutoff) fs.rmSync(path.join(root, d), { recursive: true, force: true });
+}
+
+const firedFile = path.join(DATA_DIR, 'fired.json');
+function loadFired() { try { return new Set(JSON.parse(fs.readFileSync(firedFile, 'utf8'))); } catch (e) { return new Set(); } }
+function saveFired(set) {
+  const keep = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const arr = [...set].filter(k => k.split(':')[2] >= keep); fs.writeFileSync(firedFile, JSON.stringify(arr));
+}
+
+const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz-collector/chrome-profile')), executablePath: env('CHROME_PATH'), headless: env('HEADLESS') === '1', log });
+const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
+const queue = new Queue({ log });
+
+function enqueue(job, station, trigger) {
+  return queue.add(`${job}:${station}`, async () => {
+    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive });
+    if (r && r.signIn) log('*** CORTEX SIGN-IN NEEDED: open the collector Chrome window on the Mac mini and sign in. ***');
+  });
+}
+
+async function main() {
+  const a = process.argv.slice(2);
+  if (a[0] === '--once') {
+    const job = a[1], st = a[2];
+    if (!JOBS[job] || !STATIONS[st]) { console.error('usage: --once <' + Object.keys(JOBS).join('|') + '> <DII4|DII5>'); process.exit(2); }
+    enqueue(job, st, 'manual'); await queue.drain(); await browser.close(); return;
+  }
+  log(`collector started (${sink.dryRun ? 'DRY RUN, nothing written to sheets' : 'writing to sheets'})`);
+  const fired = loadFired();
+  const tick = () => {
+    for (const s of dueSlots(TIMETABLE, STATIONS, Date.now(), fired)) { fired.add(s.key); enqueue(s.job, s.station, 'auto'); log(`due: ${s.key}`); }
+    saveFired(fired);
+  };
+  tick(); setInterval(tick, 30000); pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
+  const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+}
+main().catch(e => { log('collector crashed: ' + e.stack); process.exit(1); });

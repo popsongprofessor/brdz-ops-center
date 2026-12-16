@@ -1,0 +1,16 @@
+{
+  "name": "brdz-collector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One collector for every Ops Center tool: one browser, one queue, plain code after each pull.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "once": "node src/main.js --once",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}
