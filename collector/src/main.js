@@ -71,7 +71,9 @@ async function main() {
   if (a[0] === '--check-sink') {   // reads one row from each sheet the collector uses; writes nothing
     const { SHEETS } = require('./config');
     const S = require(require('path').join(require('./config').LEGACY, 'late-rts', 'pipeline', 'sheet-store.js'));
-    const checks = [['DVIC Data', SHEETS.dvic, 'Status'], ['Late RTS Data', SHEETS.lateRts, 'Snapshots'], ['Driver scorecard', S.SCORECARD_ID, 'Drivers'], ['DII5 sign-out', S.SIGNOUT.DII5, 'TODAY'], ['DII4 sign-out', S.SIGNOUT.DII4, 'TODAY']];
+    const checks = [['DVIC Data', SHEETS.dvic, 'Status'], ['Late RTS Data', SHEETS.lateRts, 'Snapshots'], ['Driver scorecard', S.SCORECARD_ID, 'Drivers'], ['DII5 sign-out', S.SIGNOUT.DII5, 'TODAY'], ['DII4 sign-out', S.SIGNOUT.DII4, 'TODAY'],
+      ['Morning Count', SHEETS.morningCount, 'DII5'], ['Van Affinity', SHEETS.vanAffinity, 'Fleet'], ['Van Affinity', SHEETS.vanAffinity, 'VanHistory'], ['EDV Data', SHEETS.edv, 'DII5'],
+      ['Late RTS Data', SHEETS.lateRts, 'RosterInputs'], ['Late RTS Data', SHEETS.lateRts, 'PaceHistory'], ['Late RTS Data', SHEETS.lateRts, 'LifetimeRoutes']];
     for (const [name, id, tab] of checks) {
       try { const v = await sink.read(id, tab); console.log(`OK   ${name} / ${tab}: ${v.length} rows, header: ${(v[0] || []).slice(0, 4).join(', ')}`); }
       catch (e) { console.log(`FAIL ${name} / ${tab}: ${e.message}`); }
