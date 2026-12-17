@@ -52,17 +52,20 @@ function enqueue(job, station, trigger, slot) {
 async function main() {
   const a = process.argv.slice(2);
   if (a[0] === '--signin') {   // opens Cortex in the collector's own Chrome and waits (up to 15 min) for a person to sign in
-    const tab = await browser.openTab();
-    await tab.goto('https://logistics.amazon.com/operations/execution/dv');
-    console.log('Chrome is open on Cortex. Sign in there; this waits up to 15 minutes.');
+    const tab = await browser.openTab(), fleetos = a[1] === 'fleetos';
+    const SITE = fleetos ? { name: 'Rivian FleetOS', url: 'https://business.rivian.com/vehicles/tracker', host: 'business.rivian.com', ok: p => /^\/vehicles/.test(p) }
+      : { name: 'Cortex', url: 'https://logistics.amazon.com/operations/execution/dv', host: 'logistics.amazon.com', ok: p => !/signin|\/ap\/|login/i.test(p) };
+    await tab.goto(SITE.url);
+    console.log(`Chrome is open on ${SITE.name}. Sign in there; this waits up to 15 minutes.`);
     const t0 = Date.now(); let ok = false;
     while (Date.now() - t0 < 15 * 60000) {
       await new Promise(r => setTimeout(r, 3000));
       let u; try { u = new URL(tab.url()); } catch (e) { continue; }
-      if (u.host === 'logistics.amazon.com' && !/signin|\/ap\/|login/i.test(u.pathname)) { ok = true; break; }
+      if (u.host === SITE.host && SITE.ok(u.pathname)) { ok = true; break; }
     }
     await new Promise(r => setTimeout(r, 5000));
-    console.log(ok ? 'SIGNED IN: Cortex is open in the collector profile.' : 'NOT SIGNED IN after 15 minutes.');
+    if (ok && fleetos) await new Promise(r => setTimeout(r, 25000));   // let FleetOS finish its sign-in redirects and save the session
+    console.log(ok ? `SIGNED IN: ${SITE.name} is open in the collector profile.` : 'NOT SIGNED IN after 15 minutes.');
     await browser.close(); return;
   }
   if (a[0] === '--check-sink') {   // reads one row from each sheet the collector uses; writes nothing
