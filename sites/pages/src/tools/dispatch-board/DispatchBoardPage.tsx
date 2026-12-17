@@ -178,7 +178,7 @@ export function DispatchBoardPage() {
       const wave = stamp.waveOf[r.code.toUpperCase()] || ''
       const w = wave ? normTime(wave) : ''
       const van = result.byVin[r.vin4]
-      return { code: r.code, wave: w, pad: (w && (pads[w] || stamp.pads[w]?.pad)) || '', driver: drivers[r.code] ?? r.driver, van: van ? BoardStamp.vanWithNo(van.name, van.vanNo) as string : '' }
+      return { code: r.code, wave: w, pad: (w && (pads[w] || stamp.pads[w]?.pad)) || '', driver: drivers[r.code] ?? r.driver, van: van ? (van.vanNo ? `#${van.vanNo}` : van.name) : '' }   // stand-up list: van number only (Clifford Dec 17); name only when the number is unknown
     })
     return buildStandup(routes, table)
   }, [result, stamp, pads, drivers, table])
@@ -287,7 +287,7 @@ export function DispatchBoardPage() {
 
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <h3 className="mb-1 text-lg font-extrabold">Step 4c · Stand-up summary for Discord</h3>
-        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Every driver A to Z with their stand-up time (worked out from their wave) and van. No routes, wave times or pads. This preview, the image and the copied text all match. Post it by 9:30 AM.</p>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Every driver A to Z with their stand-up time (worked out from their wave) and van number. No routes, wave times or pads. This preview, the image and the copied text all match. Post it by 9:30 AM.</p>
         <details className="mb-3">
           <summary className="cursor-pointer text-sm font-bold">Stand-up times by wave ({station})</summary>
           <div className="mt-2 flex flex-wrap gap-3">

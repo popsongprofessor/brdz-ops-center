@@ -27,9 +27,9 @@ describe('stand-up times', () => {
   })
   it('lists drivers A to Z with stand-up time and van only', () => {
     const s = buildStandup([
-      { code: 'CX9', wave: '12:05 PM', pad: 'X', driver: 'zoe Lane', van: '#4 KING' },
-      { code: 'CX8', wave: '11:15 AM', pad: 'Y', driver: 'Adam Cole', van: '#12 BISHOP' },
+      { code: 'CX9', wave: '12:05 PM', pad: 'X', driver: 'zoe Lane', van: '#4' },
+      { code: 'CX8', wave: '11:15 AM', pad: 'Y', driver: 'Adam Cole', van: '#12' },
     ], STANDUP_DEFAULTS.DII5)
-    expect(standupLines(s)).toEqual([{ driver: 'Adam Cole', standup: '10:50 AM', van: '#12 BISHOP' }, { driver: 'zoe Lane', standup: '11:40 AM', van: '#4 KING' }])
+    expect(standupLines(s)).toEqual([{ driver: 'Adam Cole', standup: '10:50 AM', van: '#12' }, { driver: 'zoe Lane', standup: '11:40 AM', van: '#4' }])
   })
 })

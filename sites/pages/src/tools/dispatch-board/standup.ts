@@ -70,7 +70,7 @@ function title(station: string, dateLabel: string) { return `${station} stand-up
 
 export interface StandupLine { driver: string; standup: string; van: string }
 
-/* What gets posted (Clifford, Dec 17 2026): every driver A to Z with only their stand-up time and van number + name.
+/* What gets posted (Clifford, Dec 17 2026): every driver A to Z with only their stand-up time and van number.
    No route, no wave time, no launch pad. */
 export function standupLines(summary: StandupSummary): StandupLine[] {
   return summary.groups.flatMap((g) => g.routes.map((r) => ({ driver: r.driver || 'No driver', standup: g.standup, van: r.van || 'No van' })))
