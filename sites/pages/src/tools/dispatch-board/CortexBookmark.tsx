@@ -8,7 +8,7 @@ export function CortexBookmark() {
   const ref = useRef<HTMLAnchorElement>(null)
   useEffect(() => { ref.current?.setAttribute('href', BOOKMARKLET) }, [])
   return (
-    <details className="mt-2 text-[12.5px]">
+    <details className="mb-2 rounded-[10px] border border-[var(--br-line)] p-2 text-[12.5px]">
       <summary className="cursor-pointer font-bold">Set up the BRDZ Roster bookmark (once per computer)</summary>
       <ol className="ml-5 mt-1 list-decimal space-y-1 text-[var(--br-muted)]">
         <li>Show the bookmarks bar in Chrome (Cmd+Shift+B on a Mac, Ctrl+Shift+B on Windows).</li>

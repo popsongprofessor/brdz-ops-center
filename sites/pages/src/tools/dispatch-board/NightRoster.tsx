@@ -90,6 +90,7 @@ export function NightRoster({ station }: { station: StationId }) {
         </div>
       </div>
       <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing goes to Cortex until you approve: then the BRDZ Roster bookmark fills Edit Route Assignments for you to check and save by 7:00 PM.</p>
+      <CortexBookmark />
       {msg ? <EmptyState title={msg.title} detail={msg.detail} bad={msg.bad} /> : null}
       {data && roster ? (
         <>
@@ -155,7 +156,6 @@ export function NightRoster({ station }: { station: StationId }) {
           <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(cortexList(roster, vanLabel)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy the list'}</button>
           <button type="button" className={`${btnPrimary} ml-2`} disabled={Object.keys(roster.overByType).length > 0} title={Object.keys(roster.overByType).length ? 'Fix the van types that have more drivers than work blocks first' : ''} onClick={() => { const p = cortexPayload(roster, station, data.inp.tomorrowDate, (v) => byVin[v]); void navigator.clipboard.writeText(JSON.stringify(p)).then(() => { setApproved(p.rows.length); setTimeout(() => setApproved(0), 4000) }) }}>{approved ? `Approved: ${approved} drivers copied` : 'Approve & copy for Cortex'}</button>
           <p className="mt-1 text-[12px] text-[var(--br-muted)]">Then open Edit Route Assignments in Cortex for tomorrow, click Edit assignments, and press the <b>BRDZ Roster</b> bookmark. It fills each row and colors it green or red. Nothing is saved until you click Save changes in Cortex.</p>
-          <CortexBookmark />
         </>
       ) : null}
     </section>
