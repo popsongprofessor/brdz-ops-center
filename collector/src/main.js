@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv') };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,10 +41,10 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 5 };
 function enqueue(job, station, trigger, slot) {
   return queue.add(`${job}:${station}`, async () => {
-    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot });
+    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot, dataDir: DATA_DIR });
     if (r && r.signIn) log('*** CORTEX SIGN-IN NEEDED: open the collector Chrome window on the Mac mini and sign in. ***');
   }, { timeoutMs: (TIME_LIMIT_MIN[job] || 8) * 60000 });
 }
@@ -72,6 +72,23 @@ async function main() {
     for (const [name, id, tab] of checks) {
       try { const v = await sink.read(id, tab); console.log(`OK   ${name} / ${tab}: ${v.length} rows, header: ${(v[0] || []).slice(0, 4).join(', ')}`); }
       catch (e) { console.log(`FAIL ${name} / ${tab}: ${e.message}`); }
+    }
+    return;
+  }
+  if (a[0] === '--check-slack') {   // read-only: newest xlsx of the last 2 days per EDV channel -> download, read miles, delete. Prints counts only.
+    const fs = require('fs'), path = require('path'), { Slack } = require('./slack'), EDV = require('./jobs/edv'), { parts } = require('./time');
+    const slack = new Slack({ token: env('SLACK_BOT_TOKEN') });
+    for (const st of ['DII5', 'DII4']) {
+      try {
+        const files = (await slack.filesSince(EDV.CHANNEL[st], Date.now() - 2 * 86400000)).filter(f => f.filetype === 'xlsx' || /\.xlsx$/i.test(f.name));
+        if (!files.length) { console.log(`${st}: no xlsx in the last 2 days`); continue; }
+        const f = files[0], day = parts(f.postedMs, STATIONS[st].tz).date;
+        fs.mkdirSync(path.join(DATA_DIR, 'edv'), { recursive: true, mode: 0o700 });
+        const dir = fs.mkdtempSync(path.join(DATA_DIR, 'edv', 'chk-'));
+        try { const p = await slack.download(f, dir); const m = EDV.readMiles(st, [p], day);
+          console.log(`${st}: ${files.length} xlsx; newest posted ${f.postedAt}: ` + (m.ok ? `OK, ${m.rows.length} rows, ${m.rows.filter(r => /electric/i.test(r.svc)).length} EDV, sheet "${m.sheet}"` : (m.notYet ? 'not yet: ' : 'REFUSED: ') + m.reason)); }
+        finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      } catch (e) { console.log(`${st}: FAIL ${e.message}`); }
     }
     return;
   }

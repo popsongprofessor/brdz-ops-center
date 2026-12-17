@@ -20,6 +20,7 @@ const SHEETS = {
   lateRts: '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg', // "BRDZ Late RTS Data": tab Snapshots
   morningCount: '1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs', // "BRDZ Morning Count Data": tabs DII5, DII4
   vanAffinity: '1coKGK4AaPw1bfrBSIVO-Hx00vprQgTkf2UUxtnS3Xl0', // "BRDZ Van Affinity Data": tabs Fleet, VanHistory, Status (owned by Clifford's personal Gmail)
+  edv: '1OWj66o14FNO5c2Gy5Gjiq-GyNlM1ZMpIK7kfK5qrDSw', // "BRDZ EDV Data": tabs DII5, DII4 (date, builtAt, revision, json)
   signout: { DII5: '1B8bi6RBEtOCqBQnwVyCAgzTM-LGXOjLv4qcusN2mzP0', DII4: '1J_zCY2OTr2Y2Dqy_CPedJlMoBzO8V5HlM9lleL43uCk' }
 };
 // every 30 min at :15 and :45, station-local, from..to inclusive ("H:MM")
@@ -34,6 +35,8 @@ const TIMETABLE = [
   // Van Affinity morning Fleet rebuild: one run for both stations (Grok: 7:45 AM ET), keyed on DII5's clock.
   { job: 'van-affinity', stations: ['DII5'], at: ['7:45'] },
   { job: 'morning-count', stations: ['DII5', 'DII4'], at: ['8:30', '8:35', '8:40', '8:45'] },
+  // EDV map (Grok: start 8:40, re-check Slack every 3 min to 9:15, revision watch every 15 min to 10:30). Slack-only unless a new file is there.
+  { job: 'edv', stations: ['DII5', 'DII4'], at: ['8:40', '8:45', '8:50', '8:55', '9:00', '9:05', '9:10', '9:15', '9:30', '9:45', '10:00', '10:15', '10:30'] },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },

@@ -15,6 +15,9 @@ Design: [Ops Center data collector plan](https://claude.ai/artifact/6X76FexksCLS
 |---|---|---|---|
 | `dvic` | 11:30, 12:00, 12:30, 1:00, 1:30, 2:00 station-local | Cortex routes page + Fleet inspections | "BRDZ DVIC Data": `Rows_<station>`, `Status` |
 | `late-rts` | every 30 min at :15/:45 station-local; DII5 12:15 PM to 10:15 PM ET, DII4 12:15 PM to 10:45 PM CT | Cortex routes page, each CX route opened in the app | "BRDZ Late RTS Data": `Snapshots` (one packed row per station per day) |
+| `morning-count` | 8:30, 8:35, 8:40, 8:45 station-local | Cortex routes page + scheduling roster (same-origin GET) | "BRDZ Morning Count Data": station tab, counts only |
+| `van-affinity` | 7:45 AM ET, both stations in one run | Cortex Fleet vehicle list (one GET) + sign-out TODAY (vans only) | "BRDZ Van Affinity Data": `Fleet`, `Status` |
+| `edv` | 8:40 to 9:15 every 5 min, then 9:30 to 10:30 every 15 min, station-local | Slack (read-only) xlsx posted today, matched by content not name; Cortex route centers only when there is a new file | "BRDZ EDV Data": station tab, one row per day (revision +1 on a newer file) |
 
 Late RTS still to port from Grok: carrying slow routes over from the previous update, the pace texts, and the page's Update button (it should call the collector instead of a Google Form that a watcher polls).
 Coming next: Pace Check, morning pulls, EDV miles (Slack), PAVE, 9mo.
@@ -45,3 +48,8 @@ npm test
 Late RTS reads the scorecard and today's sign-out sheet through the same Apps Script (it runs as brdzstummec, so the sign-out sheets need no link sharing).
 
 The DVIC and Late RTS tests drive a real Chromium against a fake Cortex (same URLs and JSON shapes, made-up people) and checks the rows equal what Grok's checker gives on the same data.
+
+## Morning group notes
+- `edv` needs `SLACK_BOT_TOKEN` in `.env` (scopes groups:history, groups:read, files:read) and Python 3 with openpyxl (`pip3 install --user openpyxl`). `node src/main.js --check-slack` downloads the newest miles file of the last 2 days, reads it, deletes it, prints counts only.
+- Not ported yet: EDV FleetOS charge check (map publishes with "charge unavailable"), Morning Count reductions (Slack), Late RTS pre-loadout snapshot, VTO requests.
+- Before going live the sink's ALLOWED_SHEETS needs the Morning Count, Van Affinity and EDV sheet ids, and brdzstummec needs edit access to Van Affinity Data (owned by Clifford's personal Gmail).

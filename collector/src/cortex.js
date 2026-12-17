@@ -11,9 +11,11 @@ const ROUTES_HOOK = `(() => {
   const CO = ${JSON.stringify(COMPANY_ID)};
   const walk = (o, f, d) => { if (!o || typeof o !== 'object' || d > 8) return; f(o); for (const k in o) walk(o[k], f, (d || 0) + 1); };
   const take = (u, j) => { if (!/route-summaries/.test(String(u))) return; R.hits++;
-    walk(j, o => { if (o.routeId && o.routeCode && o.routeDuration != null && (!o.companyId || o.companyId === CO))
+    walk(j, o => { if (o.routeId && o.routeCode && (o.routeDuration != null || o.centroid) && (!o.companyId || o.companyId === CO)) {
+      const c = o.centroid || {}, lat = Number(c.latitude), lng = Number(c.longitude);
       R.routes[o.routeCode] = { routeCode: String(o.routeCode), serviceTypeName: o.serviceTypeName || '', progressStatus: o.progressStatus || null,
-        plannedDepartureTime: o.plannedDepartureTime || null, drivers: (o.transporters || []).filter(t => t && t.transporterId).length }; }); };
+        plannedDepartureTime: o.plannedDepartureTime || null, drivers: (o.transporters || []).filter(t => t && t.transporterId).length,
+        lat: isFinite(lat) && c.latitude != null ? lat : null, lng: isFinite(lng) && c.longitude != null ? lng : null }; } }); };
   const of = window.fetch; window.fetch = function () { return of.apply(this, arguments).then(r => { try { const u = r.url; r.clone().json().then(j => take(u, j)).catch(() => {}); } catch (e) {} return r; }); };
   const oo = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { this.addEventListener('load', () => { try { take(u, JSON.parse(this.responseText)); } catch (e) {} }); return oo.apply(this, arguments); };
 })();`;
