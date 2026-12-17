@@ -30,10 +30,10 @@ export interface RosterInputs {
   countsSource?: string
 }
 
-export type PickType = 'EDV' | 'XL' | 'L' | 'CDV' | 'BUD' | 'Not needed'
+export type PickType = 'EDV' | 'XL' | 'L' | 'CDV' | 'BUD' | 'Not needed' | 'Sweeper'
 export interface RosterPicks { type: Record<string, PickType>; van: Record<string, string> }
 
-export type RouteKind = 'EDV' | 'XL' | 'L' | 'CDV' | 'Gas' | 'Nursery' | 'ORE Driver' | 'ORE Trainer' | 'LD' | 'C0' | 'BUD' | 'Not needed' | 'Unrostered'
+export type RouteKind = 'EDV' | 'XL' | 'L' | 'CDV' | 'Gas' | 'Nursery' | 'ORE Driver' | 'ORE Trainer' | 'LD' | 'C0' | 'BUD' | 'Not needed' | 'Unrostered' | 'Sweeper'
 export interface RosterRow {
   name: string
   kind: RouteKind
@@ -88,7 +88,8 @@ export function typeDays(history: VaHistory[], fleet: VaFleetVan[], day: string)
 }
 
 /** Gas drivers -> XL / L / CDV within tomorrow's counts. Dispatch picks first, then whoever knows a type best gets it. */
-export function splitGas(names: string[], caps: Record<string, number>, days: Record<string, Record<string, number>>, fixed: Record<string, string>) {
+/* Nursery drivers (nursery list) get Extra large or Large only, never CDV or EDV (Clifford Dec 17 2026); they are placed first. */
+export function splitGas(names: string[], caps: Record<string, number>, days: Record<string, Record<string, number>>, fixed: Record<string, string>, nursery: string[] = []) {
   const left: Record<string, number> = { XL: caps.XL || 0, L: caps.L || 0, CDV: caps.CDV || 0 }
   const out: Record<string, { type: VanType; over: boolean; why: string }> = {}
   const free: string[] = []
@@ -97,12 +98,12 @@ export function splitGas(names: string[], caps: Record<string, number>, days: Re
     if (f && (GAS as string[]).includes(f)) { out[n] = { type: f as VanType, over: left[f] <= 0, why: 'Set by dispatch' }; left[f]-- } else free.push(n)
   }
   const score = (n: string, t: string) => (days[nameKey(n)] || {})[t] || 0
-  free.sort((a, b) => Math.max(...GAS.map((t) => score(b, t))) - Math.max(...GAS.map((t) => score(a, t))) || a.localeCompare(b))
+  free.sort((a, b) => Number(nursery.includes(b)) - Number(nursery.includes(a)) || Math.max(...GAS.map((t) => score(b, t))) - Math.max(...GAS.map((t) => score(a, t))) || a.localeCompare(b))
   for (const n of free) {
-    const order = GAS.slice().sort((a, b) => score(n, b) - score(n, a) || left[b] - left[a])
+    const order = (nursery.includes(n) ? GAS.filter((x) => x !== 'CDV') : GAS.slice()).sort((a, b) => score(n, b) - score(n, a) || left[b] - left[a])
     const t = order.find((x) => left[x] > 0)
     if (t) { left[t]--; out[n] = { type: t, over: false, why: score(n, t) ? `${score(n, t)} ${t} van day${score(n, t) === 1 ? '' : 's'} in 30` : `${t} routes had room` } }
-    else { out[n] = { type: order[0], over: true, why: 'More gas drivers than gas routes' } }
+    else { out[n] = { type: order[0], over: true, why: nursery.includes(n) ? 'Nursery driver: no Extra large or Large route left' : 'More gas drivers than gas routes' } }
   }
   return out
 }
@@ -111,17 +112,20 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const { fleet, history, lifetime, picks } = ctx
   const day = inp.tomorrowDate
   const lt = (n: string) => (lifetime ? lifetime[nameKey(n)] ?? null : null)
-  const benched = inp.drivers.filter((d) => picks.type[d.name] === 'BUD' || picks.type[d.name] === 'Not needed')
+  /* Sweeper (Clifford Dec 17 2026): picked by dispatch, never given a route or work block, but still gets a van. */
+  const benched = inp.drivers.filter((d) => picks.type[d.name] === 'BUD' || picks.type[d.name] === 'Not needed' || picks.type[d.name] === 'Sweeper')
   const drivers = inp.drivers.filter((d) => !benched.includes(d)).map((d) => ({ ...d, newDriver: lifetime ? (lt(d.name) ?? 0) < 30 : false }))
   const forced: Record<string, string> = {}
   for (const d of drivers) { const p = picks.type[d.name]; if (p === 'EDV') forced[d.name] = 'EDV'; else if (p && (GAS as string[]).includes(p)) forced[d.name] = 'Gas' }
-  const counts = { ...inp.counts, sweep: 0 }   // sweepers are picked the morning of (Clifford), never at night
+  /* No Nursery blocks at night (Clifford Dec 17 2026): nursery drivers get a regular gas block and Cortex turns it into a Nursery route at 7:00 PM,
+     so nursery drivers take EDV/gas route counts like everyone else. Sweepers are picked the morning of (Clifford), never at night. */
+  const counts = { ...inp.counts, nursery: 0, sweep: 0 }
   const built = NREngine.build({ drivers }, counts, { forced }, {}) as { rows: { name: string; role: string; why: string; d: RDriver & { newDriver: boolean } }[]; warn: string[] }
   const warn = built.warn.filter((w) => !/sweeper/i.test(w))
   const caps = { XL: inp.countsByType?.XL ?? 0, L: inp.countsByType?.L ?? 0, CDV: inp.countsByType?.CDV ?? 0 }
   const days = typeDays(history, fleet, day)
   const gasNames = built.rows.filter((r) => r.role === 'Gas').map((r) => r.name)
-  const gas = inp.countsByType ? splitGas(gasNames, caps, days, picks.type) : {}
+  const gas = inp.countsByType ? splitGas(gasNames, caps, days, picks.type, built.rows.filter((r) => r.d.nursery).map((r) => r.name)) : {}
   if (!inp.countsByType && gasNames.length) warn.push('Tomorrow\'s XL / Large / CDV split is not in the Cortex read: pick each gas driver\'s van type by hand.')
   for (const t of GAS) {
     const n = gasNames.filter((x) => gas[x]?.type === t).length
@@ -148,6 +152,23 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
     if (r) { r.vin4 = v.vin4; r.vanWhy = v.why; r.vanFlag = v.flag }
   }
 
+  // sweepers: no route, but a van from what is left after the routes (dispatch pick first, else their most-driven free van, Last Resort last)
+  const taken = new Set(onRoute.map((r) => r.vin4).filter(Boolean))
+  const usable = (v: VaFleetVan) => !!v.type && !v.grounded && !v.unavailable
+  for (const r of rows.filter((x) => x.kind === 'Sweeper').sort((a, b) => a.name.localeCompare(b.name))) {
+    const want = picks.van[r.name]
+    const wantVan = want ? fleet.find((v) => v.vin4 === want) : undefined
+    if (wantVan && usable(wantVan) && !taken.has(want)) { r.vin4 = want; r.vanWhy = 'Picked by dispatch'; taken.add(want); continue }
+    const runs: Record<string, number> = {}
+    for (const h of history) if (nameKey(h.name) === nameKey(r.name)) runs[h.vin4] = (runs[h.vin4] || 0) + 1
+    const free = fleet.filter((v) => usable(v) && !taken.has(v.vin4))
+      .sort((a, b) => Number(a.lastResort) - Number(b.lastResort) || (runs[b.vin4] || 0) - (runs[a.vin4] || 0) || a.vin4.localeCompare(b.vin4))
+    const pick = free[0]
+    if (want && !r.vin4) r.vanFlag = 'Your van pick is grounded, unavailable or already on a route'
+    if (pick) { r.vin4 = pick.vin4; taken.add(pick.vin4); r.vanWhy = (runs[pick.vin4] ? `Sweeper: ${runs[pick.vin4]} run${runs[pick.vin4] === 1 ? '' : 's'} in this van` : 'Sweeper: free van') + (pick.lastResort ? ' · Last Resort' : '') }
+    else { r.vanFlag = 'No free van left for this sweeper'; warn.push(`No free van left for sweeper ${r.name}`) }
+  }
+
   // van shortage: tomorrow's routes of each type against usable vans of that type
   const usableByType: Record<string, { ok: number; lastResort: number }> = {}
   for (const t of ['EDV', 'XL', 'L', 'CDV']) usableByType[t] = { ok: 0, lastResort: 0 }
@@ -158,16 +179,16 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
     const u = usableByType[t]
     if (needByType[t] > u.ok) shortages.push({ type: t, routes: needByType[t], vans: u.ok, lastResort: u.lastResort, short: needByType[t] - u.ok - u.lastResort })
   }
-  const nurseryNeed = (inp.counts.nursery || 0) + (inp.counts.ore || 0)
+  const nurseryNeed = inp.counts.ore || 0
   const xlLeft = usableByType.XL.ok + usableByType.XL.lastResort + usableByType.L.ok + usableByType.L.lastResort - caps.XL - caps.L
-  if (nurseryNeed > 0 && xlLeft < nurseryNeed) shortages.push({ type: 'Nursery / ORE (XL or Large)', routes: nurseryNeed, vans: Math.max(0, xlLeft), lastResort: 0, short: nurseryNeed - Math.max(0, xlLeft) })
+  if (nurseryNeed > 0 && xlLeft < nurseryNeed) shortages.push({ type: 'ORE (XL or Large)', routes: nurseryNeed, vans: Math.max(0, xlLeft), lastResort: 0, short: nurseryNeed - Math.max(0, xlLeft) })
   if (!lifetime) warn.unshift('Lifetime route counts are not loaded yet, so drivers under 30 routes are not checked.')
   return { rows, warn, shortages, needByType, usableByType, lifetimeLoaded: !!lifetime }
 }
 
 export const KIND_LABEL: Record<string, string> = {
   EDV: 'EDV', XL: 'Extra large', L: 'Large', CDV: 'CDV', Gas: 'Gas (type not set)', Nursery: 'Nursery', 'ORE Driver': 'ORE driver', 'ORE Trainer': 'ORE trainer',
-  LD: 'Lead DA', C0: 'Cycle 0', BUD: 'BUD', 'Not needed': 'Not needed (VTO candidate)', Unrostered: 'Unrostered (recent call-out)',
+  LD: 'Lead DA', C0: 'Cycle 0', BUD: 'BUD', 'Not needed': 'Not needed (VTO candidate)', Unrostered: 'Unrostered (recent call-out)', Sweeper: 'Sweeper (van, no work block)',
 }
 
 /** Text for the dispatcher entering the roster in Cortex > Edit Route Assignments, grouped by route type. */
@@ -180,6 +201,8 @@ export function cortexList(r: NightRoster, vanLabel: (vin4: string) => string): 
     lines.push(`${KIND_LABEL[k]} (${list.length})`)
     for (const x of list) lines.push(`  ${x.name} · ${x.vin4 ? vanLabel(x.vin4) : 'NO VAN'}`)
   }
+  const sw = r.rows.filter((x) => x.kind === 'Sweeper').sort((a, b) => a.name.localeCompare(b.name))
+  if (sw.length) { lines.push(`Sweepers (${sw.length}): van only, no work block`); for (const x of sw) lines.push(`  ${x.name} · ${x.vin4 ? vanLabel(x.vin4) : 'NO VAN'}`) }
   const bud = r.rows.filter((x) => x.kind === 'BUD').map((x) => x.name).sort()
   if (bud.length) lines.push(`BUD (${bud.length}): ${bud.join(', ')}`)
   return lines.join('\n')

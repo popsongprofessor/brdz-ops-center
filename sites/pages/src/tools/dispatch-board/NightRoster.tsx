@@ -43,7 +43,7 @@ async function loadNight(station: StationId): Promise<Loaded> {
   return { inp, fleet: fleetFromRows(fleetRows, station), history, lifetime, at: Date.now() }
 }
 
-const TYPE_PICKS: PickType[] = ['EDV', 'XL', 'L', 'CDV', 'BUD', 'Not needed']
+const TYPE_PICKS: PickType[] = ['EDV', 'XL', 'L', 'CDV', 'Sweeper', 'BUD', 'Not needed']
 
 export function NightRoster({ station }: { station: StationId }) {
   const cfg = STATIONS[station]
@@ -87,7 +87,7 @@ export function NightRoster({ station }: { station: StationId }) {
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : data ? '↻ Reload' : '▶ Build tomorrow\'s roster'}</button>
         </div>
       </div>
-      <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first, then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing is sent to Cortex: enter the list at the bottom in Edit Route Assignments by 7:00 PM.</p>
+      <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing is sent to Cortex: enter the list at the bottom in Edit Route Assignments by 7:00 PM.</p>
       {msg ? <EmptyState title={msg.title} detail={msg.detail} bad={msg.bad} /> : null}
       {data && roster ? (
         <>
@@ -101,7 +101,7 @@ export function NightRoster({ station }: { station: StationId }) {
               const n = roster.rows.filter((r) => r.kind === t).length
               return <div key={t} className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">{TYPE_NAME[t as VanType]}</div><div className="text-lg font-extrabold">{n} / {roster.needByType[t]}</div><div className="text-[11px] text-[var(--br-muted)]">drivers / routes · {roster.usableByType[t].ok} vans</div></div>
             })}
-            <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">Nursery</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.kind === 'Nursery').length} / {data.inp.counts.nursery || 0}</div></div>
+            <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">Nursery drivers</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.nursery).length}</div></div>
             <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">BUD / not needed</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.kind === 'BUD').length} / {roster.rows.filter((r) => r.kind === 'Not needed').length}</div></div>
           </div>
           <div className="mb-3 overflow-x-auto">
@@ -110,7 +110,7 @@ export function NightRoster({ station }: { station: StationId }) {
               <tbody>
                 {roster.rows.map((r) => {
                   const canPick = !['C0', 'LD', 'ORE Driver', 'ORE Trainer', 'Nursery'].includes(r.kind)
-                  const allowed: VanType[] = r.kind === 'Nursery' || r.kind === 'ORE Driver' ? ['XL', 'L'] : (['EDV', 'XL', 'L', 'CDV'] as VanType[]).includes(r.kind as VanType) ? [r.kind as VanType] : []
+                  const allowed: VanType[] = r.kind === 'Sweeper' ? ['EDV', 'XL', 'L', 'CDV'] : r.kind === 'Nursery' || r.kind === 'ORE Driver' ? ['XL', 'L'] : (['EDV', 'XL', 'L', 'CDV'] as VanType[]).includes(r.kind as VanType) ? [r.kind as VanType] : []
                   return (
                     <tr key={r.name} className="border-b border-[var(--br-line)] align-top last:border-0">
                       <td className="px-2 py-1.5 font-bold">{r.name}

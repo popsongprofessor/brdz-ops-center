@@ -20,7 +20,7 @@ export const NREngine: any = (function () {
     if (/nursery/i.test(s)) return 'Nursery';
     if (/on-?road experience/i.test(s)) return /rider/i.test(s) ? 'ORE Rider' : 'ORE';
     if (/electric|rivian|\bedv\b/i.test(s)) return 'EDV';
-    if (/extra large|large van|custom delivery|cdv|standard parcel|step van|prime/i.test(s)) return 'Gas';
+    if (/extra large|large van|custom delivery|cdv|standard parcel/i.test(s)) return 'Gas';   // no step vans; Prime is not a van size (Clifford Dec 17 2026)
     if (/dsp initiated|cycle ?0|\btx\b/i.test(s)) return 'C0';
     return 'Other';
   }
@@ -139,7 +139,8 @@ export const NREngine: any = (function () {
     Object.keys(sweepers).forEach(function (n) { if (sweepers[n] && !rows.some(function (r) { return r.name === n && r.role === 'Sweeper'; }) && drivers.some(function (d) { return d.name === n; })) warn.push(n + ' was picked as sweeper but already has a locked block'); });
     // 4) EDV / Gas routes by tier: reliable, then recent call-out, then recent NCNS
     /* Board (Clifford Dec 16 2026): drivers under 30 lifetime routes (d.newDriver) must get a route: tier -1, placed before everyone else. */
-    var tier = function (d) { return d.newDriver ? -1 : d.ncns7 ? 2 : (d.co7 && d.co7.length) ? 1 : 0; };
+    /* Clifford Dec 17 2026: nursery drivers and drivers under 30 lifetime routes are ALWAYS rostered first; recent call-outs / NCNS never push them down. */
+    var tier = function (d) { return (d.newDriver || d.nursery) ? -1 : d.ncns7 ? 2 : (d.co7 && d.co7.length) ? 1 : 0; };
     var capE = c.edv, capG = c.gas, leftovers = [];
     // 3b) Round 2: explicit EDV / Gas choices by dispatch are placed first, in any tier, so a swap (one driver up, one down) moves nobody else
     drivers.forEach(function (d) {
@@ -149,12 +150,18 @@ export const NREngine: any = (function () {
       if (f === 'EDV') capE--; else capG--;
       put(d, f, 'Set by dispatch: ' + f, { forced: true, override: false });
     });
+    /* Clifford Dec 17 2026: nursery drivers left without a Nursery block always get a gas route (gas van) before anyone else does. */
+    drivers.forEach(function (d) {
+      if (taken[d.name] || !d.nursery || forcedPick[d.name]) return;
+      if (capG > 0) { capG--; put(d, 'Gas', 'Nursery driver: regular gas block first (Cortex makes it a Nursery route at 7:00 PM)'); }
+      else d._nurseryNoGas = true;
+    });
     [-1, 0, 1, 2].forEach(function (t) {
       var list = drivers.filter(function (d) { return !taken[d.name] && tier(d) === t; });
       if (!list.length) return;
       var s = splitTier(list, capE, capG, means, set, overrides, forcedPick);
-      var noteFor = function (d) { return (d._nurseryExtra ? ' · last route was Nursery but no Nursery block was left' : '') + (d._fzFail ? ' · your EDV / Gas choice was not possible: ' + d._fzFail : '') + (d._ovFail ? ' · override to ' + d._ovFail + ' not possible: ' + d._ovFail + ' routes already full' : ''); };
-      var note = t === -1 ? ' · under 30 lifetime routes: placed first' : t === 2 ? ' · NCNS in last ' + set.recentDays + ' days: placed after reliable drivers' : t === 1 ? ' · call-out in last ' + set.recentDays + ' days: placed after reliable drivers' : '';
+      var noteFor = function (d) { return (d._nurseryNoGas ? ' · nursery driver but gas routes were full' : '') + (d._fzFail ? ' · your EDV / Gas choice was not possible: ' + d._fzFail : '') + (d._ovFail ? ' · override to ' + d._ovFail + ' not possible: ' + d._ovFail + ' routes already full' : ''); };
+      var note = t === -1 ? ' · nursery or under 30 lifetime routes: placed first' : t === 2 ? ' · NCNS in last ' + set.recentDays + ' days: placed after reliable drivers' : t === 1 ? ' · call-out in last ' + set.recentDays + ' days: placed after reliable drivers' : '';
       s.E.forEach(function (d) { capE--; put(d, 'EDV', (d._fz ? 'Set by dispatch: EDV' : d._ov ? 'Override: building EDV affinity' : d._nat === 'EDV' ? 'Best fit EDV' : 'Gas routes full or better overall split') + note + noteFor(d), { override: !!d._ov, forced: !!d._fz }); });
       s.G.forEach(function (d) { capG--; put(d, 'Gas', (d._fz ? 'Set by dispatch: Gas' : d._ov ? 'Override: building Gas affinity' : d._nat === 'Gas' ? (d._fe === -Infinity ? 'Gas (not EDV-qualified in Cortex)' : 'Best fit Gas') : 'EDV routes full or better overall split') + note + noteFor(d), { override: !!d._ov, forced: !!d._fz }); });
       s.left.forEach(function (d) { leftovers.push(d); });
@@ -170,11 +177,12 @@ export const NREngine: any = (function () {
     });
     // 6) Checks
     var n = function (role) { return rows.filter(function (r) { return r.role === role; }).length; };
-    var newLeft = rows.filter(function (r) { return r.d.newDriver && (r.role === 'BUD' || r.role === 'Not needed' || r.role === 'Unrostered'); });
-    if (newLeft.length) warn.push(newLeft.length + ' driver(s) under 30 lifetime routes without a route: ' + newLeft.map(function (r) { return r.name; }).join(', '));
+    var newLeft = rows.filter(function (r) { return (r.d.newDriver || r.d.nursery) && (r.role === 'BUD' || r.role === 'Not needed' || r.role === 'Unrostered'); });
+    if (newLeft.length) warn.push(newLeft.length + ' nursery / under-30 driver(s) without a route: ' + newLeft.map(function (r) { return r.name; }).join(', '));
+    var nurseryNoGas = drivers.filter(function (d) { return d._nurseryNoGas; });
+    if (nurseryNoGas.length) warn.push(nurseryNoGas.length + ' nursery driver(s) could not get a gas route (gas routes full): ' + nurseryNoGas.map(function (d) { return d.name; }).join(', '));
     if (capE > 0) warn.push(capE + ' EDV route' + (capE > 1 ? 's' : '') + ' still open');
     if (capG > 0) warn.push(capG + ' Gas route' + (capG > 1 ? 's' : '') + ' still open');
-    if (nurseryExtra) warn.push(nurseryExtra + ' nursery driver(s) more than Nursery blocks: they were given regular route blocks (marked in Why)');
     if (n('Nursery') < c.nursery) warn.push((c.nursery - n('Nursery')) + ' Nursery block(s) without a nursery driver: give them to new drivers');
     if (n('ORE Trainer') < Math.max(c.ore, n('ORE Driver'))) warn.push((Math.max(c.ore, n('ORE Driver')) - n('ORE Trainer')) + ' ORE trainer(s) still to pick');
     if (n('Sweeper') < c.sweep) warn.push((c.sweep - n('Sweeper')) + ' sweeper(s) still to pick');

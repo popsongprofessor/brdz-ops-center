@@ -7,8 +7,8 @@ const drv = (name: string, extra: Record<string, unknown> = {}) => ({ name, bloc
 
 const inp: RosterInputs = {
   station: 'DII5', tomorrowDate: '2026-12-18', compiledAt: Date.now(),
-  counts: { edv: 2, gas: 2, nursery: 1, ore: 0, c0: 0, ld: 0, bud: 1 },
-  countsByType: { EDV: 2, XL: 1, L: 1, CDV: 0 },
+  counts: { edv: 2, gas: 3, nursery: 0, ore: 0, c0: 0, ld: 0, bud: 1 },   // no Nursery blocks at night: nursery drivers take a regular gas block
+  countsByType: { EDV: 2, XL: 1, L: 2, CDV: 0 },
   drivers: [
     drv('Nia Nursery', { nursery: { date: '2026-12-16', svc: 'Nursery Route Level 2' } }),
     drv('Fast Edv', { pace: { EDV: { avg: -20, n: 10 }, Gas: { avg: 10, n: 5 } } }),
@@ -26,7 +26,7 @@ describe('night roster', () => {
     const lifetime = { [nameKey('Newbie One')]: 12, [nameKey('Slow Sam')]: 300, [nameKey('Middle Mo')]: 200, [nameKey('Fast Edv')]: 400, [nameKey('Fast Gas')]: 400 }
     const r = buildNightRoster(inp, { fleet, history, lifetime, picks: { type: {}, van: {} } })
     const kind = (n: string) => r.rows.find((x) => x.name === n)?.kind
-    expect(kind('Nia Nursery')).toBe('Nursery')
+    expect(['XL', 'L']).toContain(kind('Nia Nursery'))
     expect(['EDV', 'XL', 'L']).toContain(kind('Newbie One'))
     expect(kind('Fast Edv')).toBe('EDV')
     expect(['XL', 'L']).toContain(kind('Fast Gas'))
@@ -45,6 +45,57 @@ describe('night roster', () => {
     expect(r.rows.find((x) => x.name === 'Slow Sam')).toMatchObject({ kind: 'EDV', vin4: '1001' })
     expect(r.rows.find((x) => x.name === 'Fast Gas')?.kind).toBe('BUD')
     expect(cortexList(r, (v) => `#${v}`)).toContain('Slow Sam · #1001')
+  })
+  it('always rosters nursery and under-30 drivers first, even with recent call-outs or NCNS', () => {
+    const co = [{ date: '2026-12-15', type: 'CALL OUT' }]
+    const tight: RosterInputs = {
+      ...inp,
+      counts: { edv: 1, gas: 1, nursery: 0, ore: 0, c0: 0, ld: 0, bud: 1 },
+      countsByType: { EDV: 1, XL: 1, L: 0, CDV: 0 },
+      drivers: [
+        drv('Nia Nursery', { nursery: { date: '2026-12-16', svc: 'Nursery Route Level 2' }, co7: co }),
+        drv('Newbie One', { ncns7: true, co7: co }),
+        drv('Fast Edv', { pace: { EDV: { avg: -20, n: 10 }, Gas: { avg: 10, n: 5 } } }),
+        drv('Fast Gas', { pace: { EDV: { avg: 15, n: 5 }, Gas: { avg: -25, n: 10 } } }),
+      ],
+    }
+    const lifetime = { [nameKey('Newbie One')]: 5, [nameKey('Nia Nursery')]: 200, [nameKey('Fast Edv')]: 400, [nameKey('Fast Gas')]: 400 }
+    const r = buildNightRoster(tight, { fleet, history, lifetime, picks: { type: {}, van: {} } })
+    const kind = (n: string) => r.rows.find((x) => x.name === n)?.kind
+    expect(['EDV', 'XL', 'L']).toContain(kind('Nia Nursery'))
+    expect(['EDV', 'XL', 'L']).toContain(kind('Newbie One'))
+    expect(['EDV', 'XL', 'L']).not.toContain(kind('Fast Edv'))
+    expect(['EDV', 'XL', 'L']).not.toContain(kind('Fast Gas'))
+  })
+  it('gives a nursery driver without a Nursery block a gas route before faster gas drivers', () => {
+    const one: RosterInputs = {
+      ...inp,
+      counts: { edv: 2, gas: 1, nursery: 0, ore: 0, c0: 0, ld: 0, bud: 0 },
+      countsByType: { EDV: 2, XL: 0, L: 1, CDV: 0 },
+      drivers: [
+        drv('Nia Nursery', { nursery: { date: '2026-12-16', svc: 'Nursery Route Level 2' }, pace: { EDV: { avg: -30, n: 10 }, Gas: { avg: 40, n: 10 } } }),
+        drv('Fast Gas', { pace: { EDV: { avg: 15, n: 5 }, Gas: { avg: -25, n: 10 } } }),
+        drv('Fast Edv', { pace: { EDV: { avg: -20, n: 10 }, Gas: { avg: 10, n: 5 } } }),
+      ],
+    }
+    const r = buildNightRoster(one, { fleet, history, lifetime: null, picks: { type: {}, van: {} } })
+    expect(r.rows.find((x) => x.name === 'Nia Nursery')?.kind).toBe('L')
+    expect(r.rows.find((x) => x.name === 'Fast Gas')?.kind).toBe('EDV')
+  })
+  it('gives a sweeper a van but no route or work block', () => {
+    const r = buildNightRoster(inp, { fleet: [...fleet, van('3003', 'L')], history: [...history, { date: '2026-12-12', tid: '', name: 'Middle Mo', vin4: '3003' }], lifetime: null, picks: { type: { 'Middle Mo': 'Sweeper' }, van: {} } })
+    const mo = r.rows.find((x) => x.name === 'Middle Mo')
+    expect(mo).toMatchObject({ kind: 'Sweeper', code: '', vin4: '3003' })
+    const routeVans = r.rows.filter((x) => x.code).map((x) => x.vin4)
+    expect(routeVans).not.toContain('3003')
+    const list = cortexList(r, (v) => `#${v}`)
+    expect(list).toContain('Sweepers (1): van only, no work block')
+    expect(list).toContain('Middle Mo · #3003')
+  })
+  it('keeps nursery drivers on Extra large or Large, never CDV', () => {
+    const out = splitGas(['Nia', 'B'], { XL: 0, L: 1, CDV: 1 }, { [nameKey('Nia')]: { CDV: 9 }, [nameKey('B')]: { L: 9 } }, {}, ['Nia'])
+    expect(out.Nia.type).toBe('L')
+    expect(out.B.type).toBe('CDV')
   })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})
