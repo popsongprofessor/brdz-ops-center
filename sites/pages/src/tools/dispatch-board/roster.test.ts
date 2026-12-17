@@ -129,6 +129,13 @@ describe('night roster', () => {
     expect(r.rows.some((x) => x.kind === 'BUD')).toBe(false)
     expect(cortexList(r, (v) => v)).toContain('Extra drivers (' + extraDrivers(r).length + ')')
   })
+  it('leaves Cycle 0 blocks (before 9:00 AM) out of the night roster counts', () => {
+    const withSet: RosterInputs = { ...inp, countsByType: { EDV: 2, XL: 1, L: 7, CDV: 0 }, counts: { ...inp.counts, edv: 2, gas: 8 },
+      routes: { set: [['Standard Parcel - Large Van', 'DRIVER', 460, 1, 0, 5], ['Standard Parcel - Large Van', 'DRIVER', 750, 1, 0, 2], ['Standard Parcel - Extra Large Van - US', 'DRIVER', 710, 1, 0, 1], ['Standard Parcel Electric - Rivian MEDIUM', 'DRIVER', 680, 1, 0, 2]] } }
+    const r = buildNightRoster(withSet, { fleet, history, lifetime: null, picks: { type: {}, van: {} } })
+    expect(r.needByType).toMatchObject({ EDV: 2, XL: 1, L: 2, CDV: 0 })
+    expect(r.rows.filter((x) => x.kind === 'L').length).toBeLessThanOrEqual(2)
+  })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})
     expect(out.A.type).toBe('L')

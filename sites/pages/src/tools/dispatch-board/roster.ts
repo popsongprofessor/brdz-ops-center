@@ -29,6 +29,8 @@ export interface RosterInputs {
   drivers: RDriver[]
   notScheduled?: { callOut: string[]; vto: number; other: number }
   countsSource?: string
+  /** Tomorrow's blocks from Cortex: [serviceType, role, startMinute, ?, ?, count]. */
+  routes?: { set?: [string, string, number, number, number, number][] }
 }
 
 export type PickType = 'EDV' | 'XL' | 'L' | 'CDV' | 'BUD' | 'Not needed' | 'Sweeper'
@@ -125,17 +127,22 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   /* No Nursery blocks at night (Clifford Dec 17 2026): nursery drivers get a regular gas block and Cortex turns it into a Nursery route at 7:00 PM,
      so nursery drivers take EDV/gas route counts like everyone else. Sweepers are picked the morning of (Clifford), never at night. */
   /* Clifford Dec 17 2026: BUD / VTO are decided in the morning (Step 2), so at night every driver past the routes is just "Extra". */
-  const counts = { ...inp.counts, nursery: 0, sweep: 0, bud: 0 }
+  const counts: Record<string, number> = { ...inp.counts, nursery: 0, sweep: 0, bud: 0 }
+  /* Clifford Dec 17 2026: Cycle 0 blocks (start before 9:00 AM) belong to the Cycle 0 drivers, never to the night roster.
+     Grok's counts included them, so recount EDV / XL / L / CDV from tomorrow's block list when it is there. */
+  const c1 = cycle1Counts(inp)
+  if (c1) { counts.edv = c1.EDV; counts.gas = c1.XL + c1.L + c1.CDV }
+  const typeCounts = c1 ?? inp.countsByType
   const built = NREngine.build({ drivers }, counts, { forced }, {}) as { rows: { name: string; role: string; why: string; d: RDriver & { newDriver: boolean } }[]; warn: string[] }
   const warn = built.warn.filter((w) => !/sweeper/i.test(w))
-  const caps = { XL: inp.countsByType?.XL ?? 0, L: inp.countsByType?.L ?? 0, CDV: inp.countsByType?.CDV ?? 0 }
+  const caps = { XL: typeCounts?.XL ?? 0, L: typeCounts?.L ?? 0, CDV: typeCounts?.CDV ?? 0 }
   const days = typeDays(history, fleet, day)
   const gasNames = built.rows.filter((r) => r.role === 'Gas').map((r) => r.name)
-  const gas = inp.countsByType ? splitGas(gasNames, caps, days, picks.type, built.rows.filter((r) => r.d.nursery).map((r) => r.name)) : {}
-  if (!inp.countsByType && gasNames.length) warn.push('Tomorrow\'s XL / Large / CDV split is not in the Cortex read: pick each gas driver\'s van type by hand.')
+  const gas = typeCounts ? splitGas(gasNames, caps, days, picks.type, built.rows.filter((r) => r.d.nursery).map((r) => r.name)) : {}
+  if (!typeCounts && gasNames.length) warn.push('Tomorrow\'s XL / Large / CDV split is not in the Cortex read: pick each gas driver\'s van type by hand.')
   for (const t of GAS) {
     const n = gasNames.filter((x) => gas[x]?.type === t).length
-    if (inp.countsByType && n < caps[t]) warn.push(`${caps[t] - n} ${t} route${caps[t] - n === 1 ? '' : 's'} without a driver`)
+    if (typeCounts && n < caps[t]) warn.push(`${caps[t] - n} ${t} route${caps[t] - n === 1 ? '' : 's'} without a driver`)
   }
   const rows: RosterRow[] = built.rows.map((r) => {
     const g = gas[r.name]
@@ -182,7 +189,7 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const usableByType: Record<string, { ok: number; lastResort: number }> = {}
   for (const t of ['EDV', 'XL', 'L', 'CDV']) usableByType[t] = { ok: 0, lastResort: 0 }
   for (const v of fleet) { if (!v.type || v.grounded || v.unavailable) continue; if (v.lastResort) usableByType[v.type].lastResort++; else usableByType[v.type].ok++ }
-  const needByType: Record<string, number> = { EDV: inp.countsByType?.EDV ?? inp.counts.edv ?? 0, XL: caps.XL, L: caps.L, CDV: caps.CDV }
+  const needByType: Record<string, number> = { EDV: typeCounts?.EDV ?? inp.counts.edv ?? 0, XL: caps.XL, L: caps.L, CDV: caps.CDV }
   const shortages: Shortage[] = []
   for (const t of ['EDV', 'XL', 'L', 'CDV']) {
     const u = usableByType[t]
@@ -195,7 +202,7 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const overByType: Record<string, number> = {}
   for (const t of ['EDV', 'XL', 'L', 'CDV']) {
     const n = rows.filter((r) => r.kind === t).length
-    if (inp.countsByType && n > needByType[t]) {
+    if (typeCounts && n > needByType[t]) {
       overByType[t] = n - needByType[t]
       const names = rows.filter((r) => r.kind === t && (r.picked || r.why.includes('More gas drivers') || r.why.includes('no Extra large or Large'))).map((r) => r.name)
       warn.unshift(`Too many ${t} drivers: ${n} rostered for ${needByType[t]} ${t} work block${needByType[t] === 1 ? '' : 's'}. Move ${n - needByType[t]} to another type or to Extra${names.length ? ` (check ${names.join(', ')})` : ''}.`)
@@ -242,3 +249,19 @@ export function cortexPayload(r: NightRoster, station: string, date: string, van
 
 /** Drivers with no route tonight (Extra, recent call-out, or an old BUD pick). BUD / VTO is decided in the morning. */
 export function extraDrivers(r: NightRoster) { return r.rows.filter((x) => x.kind === 'Not needed' || x.kind === 'Unrostered' || x.kind === 'BUD').sort((a, b) => a.name.localeCompare(b.name)) }
+
+export const CYCLE0_BEFORE_MIN = 9 * 60
+/** EDV / XL / L / CDV block counts for Cycle 1 only (blocks starting at 9:00 AM or later). Null when the block list is missing. */
+export function cycle1Counts(inp: RosterInputs): Record<'EDV' | 'XL' | 'L' | 'CDV', number> | null {
+  const set = inp.routes?.set
+  if (!Array.isArray(set) || !set.length) return null
+  const c = { EDV: 0, XL: 0, L: 0, CDV: 0 }
+  for (const [svc, , start, , , n] of set) {
+    if (!(Number(start) >= CYCLE0_BEFORE_MIN)) continue
+    const s = String(svc)
+    if (/nursery|on-?road experience|dsp initiated|cycle ?0/i.test(s)) continue
+    const k = /electric|rivian|\bedv\b/i.test(s) ? 'EDV' : /extra large|\bxl\b/i.test(s) ? 'XL' : /custom delivery|\bcdv\b/i.test(s) ? 'CDV' : /large/i.test(s) ? 'L' : ''
+    if (k) c[k] += Number(n) || 0
+  }
+  return c
+}

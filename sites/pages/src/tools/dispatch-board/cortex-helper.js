@@ -144,13 +144,18 @@
      A non-exact pick is shown amber so dispatch can check it. */
   function lev(a, b) { var m = a.length, n = b.length, d = []; for (var i = 0; i <= m; i++) { d[i] = [i]; } for (var j = 1; j <= n; j++) d[0][j] = j; for (i = 1; i <= m; i++) for (j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; }
   function firstClose(a, b) { if (a === b) return 3; if (NICK[a] === b || NICK[b] === a || (NICK[a] && NICK[a] === NICK[b])) return 2; if (a.length > 2 && b.length > 2 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return 2; return lev(a, b) <= 2 ? 2 : 0; }
+  /* Score how well a Cortex name fits the schedule name. Last name must match (one typo allowed).
+     Then: first name exact 4, close / nickname 3; each other shared name part 2 (e.g. the middle name). */
   function scoreName(want, got) {
-    if (norm(want) === norm(got)) return { s: 10 };
+    if (norm(want) === norm(got)) return { s: 100 };
     var p = nameParts(want), q = nameParts(got); if (!p.length || !q.length) return { s: 0 };
-    var lastOk = p[p.length - 1] === q[q.length - 1] || lev(p[p.length - 1], q[q.length - 1]) <= 1;
-    if (!lastOk) return { s: 0 };
-    var f = firstClose(p[0], q[0]); if (!f && p.length > 1) f = Math.max(firstClose(p[1], q[0]), q.length > 1 ? firstClose(p[0], q[1]) : 0) - 1;
-    return { s: f > 0 ? 4 + f : 1 };
+    var pl = p[p.length - 1], ql = q[q.length - 1];
+    if (!(pl === ql || (pl.length > 4 && lev(pl, ql) <= 1))) return { s: 0 };
+    if (p.slice(0, -1).join(' ') === q.slice(0, -1).join(' ')) return { s: 50 };   // same name apart from Jr / Sr / III
+    var s = 1, f = firstClose(p[0], q[0]); s += f === 3 ? 4 : f ? 3 : 0;
+    var restP = p.slice(1, -1), restQ = q.slice(1, -1);
+    restP.forEach(function (t) { if (restQ.indexOf(t) >= 0) s += 2; });
+    return { s: s };
   }
   function matchDriver(opts, name, info) {
     var scored = opts.map(function (o) { return { o: o, s: scoreName(name, optName(o)).s }; }).filter(function (x) { return x.s > 0; }).sort(function (a, b) { return b.s - a.s; });
@@ -158,7 +163,7 @@
     var top = scored[0], tie = scored.filter(function (x) { return x.s === top.s; }).length > 1;
     if (tie) return null;
     if (top.s === 1 && scored.length > 1) return null;   // last name only, and more than one such driver
-    if (info) info.loose = top.s < 10 ? 'closest match in Cortex: ' + optName(top.o) : '';
+    if (info) info.loose = top.s < 50 ? 'closest match in Cortex: ' + optName(top.o) : '';
     return top.o;
   }
   async function search(input, text, find) {
