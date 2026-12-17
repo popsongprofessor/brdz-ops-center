@@ -26,6 +26,7 @@ Nothing runs on no-route days (Jul 4, Thanksgiving, Dec 25, Dec 26, Jan 1).
 ```
 cp .env.example .env      # fill in SINK_URL, SINK_KEY; keep DRY_RUN=1 while checking against Grok
 npm install
+node src/main.js --signin           # opens Cortex in the collector's Chrome for a person to sign in (about weekly)
 node src/main.js --check-sink       # can the sheet writer reach every sheet? (reads only)
 node src/main.js --once dvic DII4   # one check now
 node src/main.js                    # run on the timetable
