@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VaFleetVan } from '../van-affinity/engine'
-import { buildNightRoster, cortexList, nameKey, splitGas, type RosterInputs } from './roster'
+import { buildNightRoster, cortexList, cortexPayload, nameKey, splitGas, type RosterInputs } from './roster'
 
 const van = (vin4: string, type: string, extra: Partial<VaFleetVan> = {}): VaFleetVan => ({ vin4, name: `VAN${vin4}`, type: type as VaFleetVan['type'], grounded: false, lastResort: false, unavailable: false, status: 'Operational', vin: '', vanNo: String(Number(vin4) % 100), ...extra })
 const drv = (name: string, extra: Record<string, unknown> = {}) => ({ name, block: 'Driver', co7: [], ncns7: false, pace: {}, aff: { EDV: 0, Gas: 0 }, edvOk: true, nursery: null, ...extra })
@@ -103,6 +103,15 @@ describe('night roster', () => {
     expect(r.warn.some((w) => /Too many CDV drivers: 2 rostered for 0 CDV work blocks/.test(w))).toBe(true)
     const ok = buildNightRoster(inp, { fleet, history, lifetime: null, picks: { type: {}, van: {} } })
     expect(Object.keys(ok.overByType)).toEqual([])
+  })
+  it('builds the Cortex helper hand-off: one row per work block, no sweepers or BUD', () => {
+    const r = buildNightRoster(inp, { fleet, history, lifetime: null, picks: { type: { 'Middle Mo': 'Sweeper' }, van: {} } })
+    const p = cortexPayload(r, 'DII5', '2026-12-18', (v) => ({ name: 'VAN ' + v, vanNo: v }), new Date('2026-12-17T23:00:00Z'))
+    expect(p).toMatchObject({ app: 'brdz-roster', v: 1, station: 'DII5', date: '2026-12-18' })
+    expect(p.rows.map((x) => x.driver)).not.toContain('Middle Mo')
+    expect(p.rows.every((x) => ['EDV', 'XL', 'L', 'CDV', 'Gas', 'Nursery', 'ORE Driver'].includes(x.kind))).toBe(true)
+    expect(p.rows.length).toBe(r.rows.filter((x) => ['EDV', 'XL', 'L', 'CDV'].includes(x.kind)).length)
+    expect(p.rows.find((x) => x.kind === 'EDV')?.service).toMatch(/Electric/)
   })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})

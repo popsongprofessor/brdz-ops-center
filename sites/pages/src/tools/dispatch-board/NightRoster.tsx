@@ -5,7 +5,7 @@ import { btn, btnPrimary, EmptyState, Note } from '../../components/ui'
 import { fetchSheetObjects } from '../../lib/gviz'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { fleetFromRows, TYPE_NAME, type VaFleetVan, type VaHistory, type VanType } from '../van-affinity/engine'
-import { buildNightRoster, cortexList, KIND_LABEL, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
+import { buildNightRoster, cortexList, cortexPayload, KIND_LABEL, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
 
 interface Loaded { inp: RosterInputs; fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; at: number }
 
@@ -52,6 +52,7 @@ export function NightRoster({ station }: { station: StationId }) {
   const [msg, setMsg] = useState<{ title: string; detail?: string; bad?: boolean } | null>(null)
   const [picks, setPicks] = useState<RosterPicks>({ type: {}, van: {} })
   const [copied, setCopied] = useState(false)
+  const [approved, setApproved] = useState(0)
 
   useEffect(() => { setData(null); setMsg(null) }, [station])
 
@@ -151,6 +152,8 @@ export function NightRoster({ station }: { station: StationId }) {
           <h4 className="font-bold">For Edit Route Assignments in Cortex</h4>
           <pre className="mb-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-[10px] border border-[var(--br-line)] bg-[#fafafa] p-3 text-[12.5px]">{cortexList(roster, vanLabel)}</pre>
           <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(cortexList(roster, vanLabel)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy the list'}</button>
+          <button type="button" className={`${btnPrimary} ml-2`} disabled={Object.keys(roster.overByType).length > 0} title={Object.keys(roster.overByType).length ? 'Fix the van types that have more drivers than work blocks first' : ''} onClick={() => { const p = cortexPayload(roster, station, data.inp.tomorrowDate, (v) => byVin[v]); void navigator.clipboard.writeText(JSON.stringify(p)).then(() => { setApproved(p.rows.length); setTimeout(() => setApproved(0), 4000) }) }}>{approved ? `Approved: ${approved} drivers copied` : 'Approve & copy for Cortex'}</button>
+          <p className="mt-1 text-[12px] text-[var(--br-muted)]">Then open Edit Route Assignments in Cortex for tomorrow, click Edit assignments, and press the <b>BRDZ Roster</b> bookmark. It fills each row and colors it green or red. Nothing is saved until you click Save changes in Cortex.</p>
         </>
       ) : null}
     </section>
