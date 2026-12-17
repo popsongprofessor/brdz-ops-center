@@ -10,6 +10,7 @@ import { applyOverride, choicesFor, TYPE_NAME, type VaResult, type VanType } fro
 import { dropOverride, loadOverrides, pruneOldOverrides, setOverride } from '../van-affinity/storage'
 import { BoardStamp } from './stamp'
 import { loadOcr } from './ocr'
+import { NightRoster } from './NightRoster'
 import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
 
 /* Daily Dispatch Board. One page per station and day for the whole dispatch flow:
@@ -55,7 +56,7 @@ function download(blob: Blob, name: string) {
 }
 
 const STEPS = [
-  { n: 1, name: 'Night-before roster', when: '5:30–7:00 PM', to: '/dispatch/night-roster', note: 'Use Rostering for now' },
+  { n: 1, name: 'Night-before roster', when: '5:30–7:00 PM', to: '', note: 'On this page' },
   { n: 2, name: 'VTO and BUD', when: 'by 8:45 AM', to: '/dispatch/vto', note: 'Use VTO for now' },
   { n: 3, name: 'Swaps and vans', when: 'after awards', to: '/dispatch/van-affinity', note: 'Use Van Affinity for now' },
   { n: 4, name: 'Route sheets and stand-up', when: 'by 9:30 AM', to: '', note: 'On this page' },
@@ -78,6 +79,7 @@ export function DispatchBoardPage() {
   const [stamp, setStamp] = useState<StampMatch | null>(null)
   const [stampBusy, setStampBusy] = useState('')
   const [copied, setCopied] = useState(false)
+  const [step, setStep] = useState<1 | 4>(() => (Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())) >= 12 ? 1 : 4))
 
   useEffect(() => { pruneOldOverrides() }, [])
   useEffect(() => {
@@ -194,14 +196,17 @@ export function DispatchBoardPage() {
 
       <ol className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
         {STEPS.map((s) => (
-          <li key={s.n} className={`rounded-[14px] border p-3 ${s.to ? 'border-[var(--br-line)] bg-white' : 'border-[var(--br-red)] bg-[#fff5f5]'}`}>
+          <li key={s.n} className={`rounded-[14px] border p-3 ${step === s.n ? 'border-[var(--br-red)] bg-[#fff5f5]' : 'border-[var(--br-line)] bg-white'}`}>
             <div className="text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">Step {s.n} · {s.when}</div>
             <div className="font-extrabold">{s.name}</div>
-            {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link> : <div className="text-sm text-[var(--br-muted)]">{s.note}</div>}
+            {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link>
+              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
           </li>
         ))}
       </ol>
 
+      {step === 1 ? <NightRoster station={station} /> : null}
+      {step === 4 ? (<>
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-extrabold">Step 4a · Today's list</h3>
@@ -319,6 +324,7 @@ export function DispatchBoardPage() {
           </>
         )}
       </section>
+      </>) : null}
     </>
   )
 }
