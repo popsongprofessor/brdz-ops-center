@@ -3,22 +3,22 @@
 <button id="edit">Edit assignments</button><button>Save changes</button>
 <table><tbody id="tb"></tbody></table>
 <script>
-const DRIVERS=[['Ana Alpha','Available'],['Ben Beta','Available'],['Cy Gamma','Available'],['Dee Delta','Assigned to an overlapping block'],['Eve Eps','Available'],['Old Driver','Available']];
+const DRIVERS=[['Ana Alpha','Available'],['Ben Beta','Available'],['Cy Gamma','Available'],['Dee Delta','Assigned to an overlapping block'],['Eve Eps','Available'],['Frederick Griffin III','Available'],['Old Driver','Available']];
 const VANS=['#12 BIGRED - 1234 - M','#4 LITTLERED - 9876 - M','#30 RIVI - 5555 - M'];
-const ROWS=[['TX1','Standard Parcel - Extra Large Van - US',''],['','Standard Parcel - Large Van',''],['','Standard Parcel Electric - Rivian MEDIUM',''],['','Standard Parcel Electric - Rivian MEDIUM','Old Driver'],['','Standard Parcel - Large Van','Eve Eps'],['','Custom Delivery Van','']];
+const ROWS=[['','Standard Parcel - Extra Large Van - US',''],['TX1','Standard Parcel - Extra Large Van - US',''],['','Standard Parcel - Large Van',''],['','Standard Parcel Electric - Rivian MEDIUM',''],['','Standard Parcel Electric - Rivian MEDIUM','Old Driver'],['','Standard Parcel - Large Van','Eve Eps'],['','Custom Delivery Van','']];
 document.querySelector('[role=dialog] button').onclick=()=>document.querySelector('[role=dialog]').remove();
 let n=0;
 function select(label,items,initial){
   const id='s'+(n++); const wrap=document.createElement('div');
-  wrap.innerHTML=`<div><input aria-label="${label}" placeholder="${label}" role="combobox" aria-controls="${id}-lb"><div mdn-select-value>${initial||label}</div></div>`;
-  const input=wrap.querySelector('input'), val=wrap.querySelector('[mdn-select-value]');
+  wrap.innerHTML=`<div mdn-input-box><input aria-label="${label}" aria-labelledby="${id}-value ${id}-label" placeholder="${label}" role="combobox" aria-controls="${id}-lb"><div id="${id}-value" mdn-select-value>${initial||label}</div></div>`;
+  const input=wrap.querySelector('input');
   let lb=null;
   input.addEventListener('input',()=>{ if(lb) lb.remove(); lb=document.createElement('div'); lb.id=id+'-lb'; lb.setAttribute('role','listbox'); document.body.appendChild(lb);
     const q=input.value.toLowerCase(); const groups={};
     items.filter(it=>it[0].toLowerCase().includes(q)).forEach(it=>{ (groups[it[1]]=groups[it[1]]||[]).push(it[0]); });
     for(const g in groups){ const gd=document.createElement('div'); gd.setAttribute('role','group'); gd.innerHTML=`<span role="presentation">${g}</span>`;
       groups[g].forEach(nm=>{ const b=document.createElement('button'); b.setAttribute('role','option'); b.setAttribute('aria-label',nm); b.innerHTML= label==='Select DA'?`<p><strong>${nm}</strong></p><p>10h/60h</p>`:`<div><p>${nm}</p><span>Last used</span></div><p>Large Cargo Van</p>`;
-        b.onclick=()=>{ val.textContent=nm; input.value=''; lb.remove(); lb=null; }; gd.appendChild(b); }); lb.appendChild(gd); }
+        b.onclick=()=>{ const old=document.getElementById(id+'-value'); const nv=old.cloneNode(); nv.textContent=nm; old.replaceWith(nv); input.value=''; lb.remove(); lb=null; }; gd.appendChild(b); }); lb.appendChild(gd); }
   });
   input.addEventListener('keydown',e=>{ if(e.key==='Escape'&&lb){lb.remove();lb=null;} });
   return wrap;

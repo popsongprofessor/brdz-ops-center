@@ -9,6 +9,7 @@ const { chromium } = require('playwright'); const fs=require('fs');
     {driver:'Cy Gamma',kind:'EDV',nursery:false,van:'NOPE',vanNo:'99'},
     {driver:'Dee Delta',kind:'CDV',nursery:false,van:'',vanNo:''},
     {driver:'Eve Eps',kind:'L',nursery:false,van:'',vanNo:''},
+    {driver:'Frederick Rene Griffin III',kind:'XL',nursery:false,van:'',vanNo:''},
     {driver:'Zed Unknown',kind:'EDV',nursery:false,van:'',vanNo:''}]}; });
   await p.addScriptTag({content: fs.readFileSync(process.argv[2],'utf8')});
   await p.waitForFunction(()=>!window.__brdzRosterRunning,null,{timeout:30000});

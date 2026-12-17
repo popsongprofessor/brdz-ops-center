@@ -9,6 +9,7 @@
   window.__brdzRosterRunning = true;
   var stop = false;
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var SUFFIX = /^(jr|sr|ii|iii|iv|v)$/;
   var norm = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
   var setNative = function (input, v) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); };
   var press = function (el) { ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) { el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); }); el.click(); };
@@ -66,8 +67,7 @@
     var tr = input.closest('tr');
     var tds = tr ? tr.querySelectorAll('td') : [];
     var svc = tds[1] ? tds[1].textContent.trim() : '';
-    var cur = input.parentElement && input.parentElement.querySelector('[mdn-select-value]');
-    var current = cur ? cur.textContent.trim() : '';
+    var current = valueText(input);
     if (/^select da$/i.test(current)) current = '';
     return { tr: tr, input: input, van: tr && tr.querySelector('input[aria-label="Select vehicle"]'), svc: svc, kind: kindOf(svc), current: current, route: tds[0] ? tds[0].textContent.trim() : '' };
   });
@@ -79,7 +79,7 @@
 
   // 1) drivers already on a matching block stay there
   rows.forEach(function (row) {
-    var w = row.current && byKey[norm(row.current)];
+    var w = row.current && (byKey[norm(row.current)] || want.find(function (x) { return !x.done && matchDriver([{ getAttribute: function () { return row.current; } }], x.driver); }));
     if (w && !w.done && fits(w, row)) { w.done = true; row.taken = true; mark(row.tr, 'ok', 'already set: ' + w.driver); log(w.driver + ': already on ' + row.svc, '#166534'); }
   });
 
@@ -104,48 +104,61 @@
     await sleep(150);
   }
   var left = rows.filter(function (r) { return !r.taken && !r.current && /^(EDV|XL|L|CDV)$/.test(r.kind); }).length;
-  var others = rows.filter(function (r) { return r.current && !byKey[norm(r.current)]; });
+  var others = rows.filter(function (r) { return r.current && !r.taken; });
   others.forEach(function (r) { mark(r.tr, 'warn', r.current + ' is not on the BRDZ roster'); });
   finish((stop ? 'Stopped. ' : 'Done. ') + filled + ' filled, ' + skipped + ' skipped' + (vanMiss ? ', ' + vanMiss + ' without a van' : '') + (left ? ', ' + left + ' blocks still empty' : '') + (others.length ? ', ' + others.length + ' rows hold drivers not on the roster (amber)' : '') + '. Check the rows, then click "Save changes" in Cortex.');
 
   /* ---------- pickers ---------- */
-  async function openList(input, text) {
-    input.focus(); press(input);
-    setNative(input, text);
-    return await waitFor(function () {
-      var id = input.getAttribute('aria-controls');
-      var box = id && document.getElementById(id);
-      var opts = Array.from((box || document).querySelectorAll('[role=option]')).filter(function (o) { return o.offsetParent !== null || o.getClientRects().length; });
-      return opts.length ? opts : null;
-    }, 2500) || [];
+  /* Dec 17 2026 first live run: the selected value is re-rendered by React, so read it fresh by id each time
+     (aria-labelledby "select--rNN--value"), and wait for the filtered option itself, not just any options. */
+  function valueEl(input) {
+    var ids = String(input.getAttribute('aria-labelledby') || '').split(/\s+/);
+    for (var i = 0; i < ids.length; i++) { var el = ids[i] && document.getElementById(ids[i]); if (el && el.hasAttribute('mdn-select-value')) return el; }
+    var box = input.closest('[mdn-input-box]') || input.parentElement; return box && box.querySelector('[mdn-select-value]');
+  }
+  function valueText(input) { var el = valueEl(input); return el ? el.textContent.trim() : ''; }
+  function visibleOptions(input) {
+    var id = input.getAttribute('aria-controls'); var box = id && document.getElementById(id);
+    return Array.from((box || document).querySelectorAll('[role=option]')).filter(function (o) { return o.getClientRects().length; });
   }
   function closeList(input) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }
   function groupOf(opt) { var g = opt.closest('[role=group]'); var l = g && g.querySelector('[role=presentation]'); return l ? l.textContent.trim() : ''; }
+  function nameParts(n) { var t = norm(n).split(' ').filter(Boolean); while (t.length > 1 && SUFFIX.test(t[t.length - 1])) t.pop(); return t; }
+  function optName(o) { return (o.getAttribute('aria-label') || (o.querySelector('strong') || o).textContent || '').trim(); }
+  function matchDriver(opts, name) {
+    var key = norm(name), exact = opts.filter(function (o) { return norm(optName(o)) === key; });
+    if (exact.length) return exact[0];
+    var p = nameParts(name), first = p[0], last = p[p.length - 1];
+    var loose = opts.filter(function (o) { var q = nameParts(optName(o)); return q[0] === first && q[q.length - 1] === last; });
+    return loose.length === 1 ? loose[0] : null;
+  }
+  async function search(input, text, find) {
+    input.focus(); press(input); setNative(input, text);
+    return await waitFor(function () { return find(visibleOptions(input)); }, 3000);
+  }
   async function pickDriver(row, name) {
-    var opts = await openList(row.input, name);
-    var key = norm(name);
-    var opt = opts.find(function (o) { return norm(o.getAttribute('aria-label') || o.textContent) === key; }) ||
-      opts.find(function (o) { return norm((o.querySelector('strong') || o).textContent) === key; });
+    var p = nameParts(name);
+    var tries = [name, p[0] + ' ' + p[p.length - 1], p[p.length - 1]];
+    var opt = null;
+    for (var i = 0; i < tries.length && !opt; i++) opt = await search(row.input, tries[i], function (os) { return matchDriver(os, name); });
     if (!opt) { setNative(row.input, ''); closeList(row.input); return { ok: false, why: 'not found in the Cortex driver list (check the spelling)' }; }
     if (/overlapping/i.test(groupOf(opt))) { setNative(row.input, ''); closeList(row.input); return { ok: false, why: 'already on an overlapping block in Cortex' }; }
+    var got = norm(optName(opt));
     press(opt);
-    var cur = row.input.parentElement && row.input.parentElement.querySelector('[mdn-select-value]');
-    var ok = await waitFor(function () { return cur && norm(cur.textContent) === key; }, 2000);
+    var ok = await waitFor(function () { return norm(valueText(row.input)) === got; }, 2500);
     return ok ? { ok: true } : { ok: false, why: 'Cortex did not take the pick' };
   }
   async function pickVan(row, w) {
     if (!row.van) return { ok: false, why: 'no vehicle box on this row' };
-    var search = w.vanNo ? '#' + w.vanNo : w.van;
-    var opts = await openList(row.van, search);
-    var first = function (o) { var p = o.querySelector('p'); return (p ? p.textContent : o.textContent).trim(); };
-    var opt = (w.vanNo && opts.find(function (o) { return new RegExp('^#' + String(w.vanNo).replace(/\D/g, '') + '\\b').test(first(o)); })) ||
-      (w.van && opts.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; }));
-    if (!opt && w.van && w.vanNo) { setNative(row.van, w.van); await sleep(300); opts = Array.from(document.querySelectorAll('[role=option]')); opt = opts.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; }); }
-    if (!opt) { setNative(row.van, ''); closeList(row.van); return { ok: false, why: (w.vanNo ? '#' + w.vanNo + ' ' : '') + (w.van || '') + ' not in the Cortex van list' }; }
+    var first = function (o) { var pp = o.querySelector('p'); return (pp ? pp.textContent : o.textContent).trim(); };
+    var num = String(w.vanNo || '').replace(/\D/g, '');
+    var find = function (os) { return (num && os.find(function (o) { return new RegExp('^#' + num + '\\b').test(first(o)); })) || (w.van && os.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; })) || null; };
+    var opt = null, tries = [num ? '#' + num : '', w.van || ''].filter(Boolean);
+    for (var i = 0; i < tries.length && !opt; i++) opt = await search(row.van, tries[i], find);
+    if (!opt) { setNative(row.van, ''); closeList(row.van); return { ok: false, why: (num ? '#' + num + ' ' : '') + (w.van || '') + ' not in the Cortex van list' }; }
     var label = first(opt);
     press(opt);
-    var cur = row.van.parentElement && row.van.parentElement.querySelector('[mdn-select-value]');
-    var ok = await waitFor(function () { return cur && norm(cur.textContent) === norm(label); }, 2000);
+    var ok = await waitFor(function () { var v = norm(valueText(row.van)); return v && (v === norm(label) || norm(label).indexOf(v.replace(/ *\.\.\.$/, '')) === 0); }, 2500);
     return ok ? { ok: true, label: label } : { ok: false, why: 'Cortex did not take ' + label };
   }
 })();
