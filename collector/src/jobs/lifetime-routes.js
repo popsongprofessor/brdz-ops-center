@@ -39,7 +39,7 @@ function reduce(frames, pulledAt) {
   return Object.values(by).map(x => x.row).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]));
 }
 
-async function capture(browser, { url, maxMs = 120000, quietMs = 8000 } = {}) {
+async function capture(browser, { url, maxMs = 150000, quietMs = 8000 } = {}) {
   const tab = await browser.openTab({ initScript: WS_HOOK }), page = tab.page, frames = [];
   let last = Date.now();
   const onWs = ws => ws.on('framereceived', e => { const p = typeof e.payload === 'string' ? e.payload : ''; if (p.length > 200 && /lifetime_routes|"group"/.test(p)) { frames.push(p); last = Date.now(); } });
@@ -51,8 +51,9 @@ async function capture(browser, { url, maxMs = 120000, quietMs = 8000 } = {}) {
       await sleep(1000);
       if (tab.signInWall()) return { signIn: true };
       if (!clicked) for (const fr of page.frames()) {
-        const t = fr.getByText('Tenured Workforce DAs Report', { exact: false }).first();
-        if (await t.count().catch(() => 0)) { await t.click({ timeout: 10000 }).catch(() => {}); clicked = true; last = Date.now(); break; }
+        // the QuickSight sheet tab itself (role=tab); a plain text match can hit a non-clickable label
+        const t = fr.getByRole('tab', { name: /Tenured Workforce DAs/i }).first();
+        if (await t.count().catch(() => 0)) { const ok = await t.click({ timeout: 10000 }).then(() => true, () => false); if (ok) { clicked = true; last = Date.now(); break; } }
       }
       for (const fr of page.frames()) { const got = await fr.evaluate('(window.__twfFrames || []).splice(0)').catch(() => []); if (got.length) { frames.push(...got); last = Date.now(); } }
       const rows = reduce(frames, '');
