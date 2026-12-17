@@ -52,7 +52,7 @@ export interface RosterRow {
   picked: boolean
 }
 export interface Shortage { type: string; routes: number; vans: number; lastResort: number; short: number }
-export interface NightRoster { rows: RosterRow[]; warn: string[]; shortages: Shortage[]; needByType: Record<string, number>; usableByType: Record<string, { ok: number; lastResort: number }>; lifetimeLoaded: boolean }
+export interface NightRoster { rows: RosterRow[]; warn: string[]; shortages: Shortage[]; needByType: Record<string, number>; usableByType: Record<string, { ok: number; lastResort: number }>; overByType: Record<string, number>; lifetimeLoaded: boolean }
 
 const GAS: ('XL' | 'L' | 'CDV')[] = ['XL', 'L', 'CDV']
 const SVC: Record<string, string> = {
@@ -182,8 +182,18 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const nurseryNeed = inp.counts.ore || 0
   const xlLeft = usableByType.XL.ok + usableByType.XL.lastResort + usableByType.L.ok + usableByType.L.lastResort - caps.XL - caps.L
   if (nurseryNeed > 0 && xlLeft < nurseryNeed) shortages.push({ type: 'ORE (XL or Large)', routes: nurseryNeed, vans: Math.max(0, xlLeft), lastResort: 0, short: nurseryNeed - Math.max(0, xlLeft) })
+  /* Clifford Dec 17 2026: never roster more drivers of a van type than that type has work blocks. */
+  const overByType: Record<string, number> = {}
+  for (const t of ['EDV', 'XL', 'L', 'CDV']) {
+    const n = rows.filter((r) => r.kind === t).length
+    if (inp.countsByType && n > needByType[t]) {
+      overByType[t] = n - needByType[t]
+      const names = rows.filter((r) => r.kind === t && (r.picked || r.why.includes('More gas drivers') || r.why.includes('no Extra large or Large'))).map((r) => r.name)
+      warn.unshift(`Too many ${t} drivers: ${n} rostered for ${needByType[t]} ${t} work block${needByType[t] === 1 ? '' : 's'}. Move ${n - needByType[t]} to another type, BUD or Not needed${names.length ? ` (check ${names.join(', ')})` : ''}.`)
+    }
+  }
   if (!lifetime) warn.unshift('Lifetime route counts are not loaded yet, so drivers under 30 routes are not checked.')
-  return { rows, warn, shortages, needByType, usableByType, lifetimeLoaded: !!lifetime }
+  return { rows, warn, shortages, needByType, usableByType, overByType, lifetimeLoaded: !!lifetime }
 }
 
 export const KIND_LABEL: Record<string, string> = {

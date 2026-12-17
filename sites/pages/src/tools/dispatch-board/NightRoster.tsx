@@ -99,7 +99,7 @@ export function NightRoster({ station }: { station: StationId }) {
           <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2 text-sm">
             {['EDV', 'XL', 'L', 'CDV'].map((t) => {
               const n = roster.rows.filter((r) => r.kind === t).length
-              return <div key={t} className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">{TYPE_NAME[t as VanType]}</div><div className="text-lg font-extrabold">{n} / {roster.needByType[t]}</div><div className="text-[11px] text-[var(--br-muted)]">drivers / routes · {roster.usableByType[t].ok} vans</div></div>
+              return <div key={t} className={`rounded-[10px] border p-2 ${roster.overByType[t] ? 'border-[var(--br-bad)] bg-[var(--br-bad-bg)]' : 'border-[var(--br-line)]'}`}><div className="text-xs font-bold uppercase text-[var(--br-muted)]">{TYPE_NAME[t as VanType]}</div><div className="text-lg font-extrabold">{n} / {roster.needByType[t]}</div><div className="text-[11px] text-[var(--br-muted)]">drivers / routes · {roster.usableByType[t].ok} vans</div></div>
             })}
             <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">Nursery drivers</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.nursery).length}</div></div>
             <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">BUD / not needed</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.kind === 'BUD').length} / {roster.rows.filter((r) => r.kind === 'Not needed').length}</div></div>

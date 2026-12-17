@@ -97,6 +97,13 @@ describe('night roster', () => {
     expect(out.Nia.type).toBe('L')
     expect(out.B.type).toBe('CDV')
   })
+  it('warns when more drivers of a van type are rostered than that type has work blocks', () => {
+    const r = buildNightRoster(inp, { fleet, history, lifetime: null, picks: { type: { 'Slow Sam': 'CDV', 'Middle Mo': 'CDV' }, van: {} } })
+    expect(r.overByType.CDV).toBe(2)
+    expect(r.warn.some((w) => /Too many CDV drivers: 2 rostered for 0 CDV work blocks/.test(w))).toBe(true)
+    const ok = buildNightRoster(inp, { fleet, history, lifetime: null, picks: { type: {}, van: {} } })
+    expect(Object.keys(ok.overByType)).toEqual([])
+  })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})
     expect(out.A.type).toBe('L')
