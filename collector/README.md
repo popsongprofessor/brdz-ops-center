@@ -51,5 +51,5 @@ The DVIC and Late RTS tests drive a real Chromium against a fake Cortex (same UR
 
 ## Morning group notes
 - `edv` needs `SLACK_BOT_TOKEN` in `.env` (scopes groups:history, groups:read, files:read) and Python 3 with openpyxl (`pip3 install --user openpyxl`). `node src/main.js --check-slack` downloads the newest miles file of the last 2 days, reads it, deletes it, prints counts only.
-- Not ported yet: EDV FleetOS charge check (map publishes with "charge unavailable"), Morning Count reductions (Slack), Late RTS pre-loadout snapshot, VTO requests.
+- EDV charge check reads Rivian FleetOS in the collector profile (`node src/main.js --signin fleetos` once). Not ported yet: Morning Count reductions (Slack), Late RTS pre-loadout snapshot, VTO requests.
 - Before going live the sink's ALLOWED_SHEETS needs the Morning Count, Van Affinity and EDV sheet ids, and brdzstummec needs edit access to Van Affinity Data (owned by Clifford's personal Gmail).

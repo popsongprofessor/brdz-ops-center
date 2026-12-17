@@ -28,8 +28,21 @@ async function fakeCortex(ctx) {
     const u = new URL(r.request().url());
     if (u.pathname.startsWith('/operations/execution/dv/routes')) return r.fulfill({ contentType: 'text/html', body: '<html><body>Routes<script>setTimeout(()=>fetch("/operations/execution/api/route-summaries?x=1").then(r=>r.json()),200)</script></body></html>' });
     if (u.pathname.includes('route-summaries')) return r.fulfill({ json: { routeSummaries: routes.map(([c, s, la, ln], i) => ({ routeId: 'r' + i, routeCode: c, serviceTypeName: s, routeDuration: 500, companyId: COMPANY_ID, centroid: { latitude: la, longitude: ln }, transporters: [{ transporterId: 'T' + i, firstName: 'Secret' }] })) } });
+    if (u.pathname === '/fleet-management/api/vehicles') return r.fulfill({ json: { data: { vehicles: VANS.map(v => ({ vin: v[0], dspVehicleId: 'EX-' + v[1], status: 'ACTIVE', stationCode: 'DII4' })) } } });
     return r.fulfill({ status: 404, body: '' });
   });
+  await ctx.route('https://business.rivian.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body>' + fleetosHtml() + '</body></html>' }));
+}
+// Rivian FleetOS tracker, Dec 12 2026 MUI layout (same mock as Grok's fleetos-mui.test.js). EXAMPLE DATA.
+const lc = new Date(Date.now() - 3600000).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const VANS = [['7FCEHEB78PN006707', '616707', '180 mi', 'Charging Complete', '95%'], ['7FCEHEB21PN006534', '661534', '60 mi', 'Ready to Charge', '20%'], ['7FCEHEB33PN008844', '658844', '-', 'Charging', '47%']];
+const COLS = [['name', 'Name'], ['remainingRange', 'Distance to Empty'], ['chargerState', 'Charging Status'], ['charge', 'State of Charge'], ['mileage', 'Mileage'], ['latLon', 'Latitude, Longitude'], ['lastUpdatedAt', 'Last Contact']];
+function fleetosHtml() {
+  const hdr = (f, l, i) => `<div role="columnheader" aria-colindex="${i}" data-field="${f}"><div>${l}</div></div>`, cell = (f, v, i) => `<div role="gridcell" aria-colindex="${i}" data-field="${f}">${v}</div>`;
+  let h = `<div>Showing ${VANS.length} vehicles</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
+  VANS.forEach((v, n) => { const vals = { name: v[1], remainingRange: v[2], chargerState: v[3], charge: v[4], mileage: '12,345 mi', latLon: '41.44340133, -87.33089447', lastUpdatedAt: lc };
+    h += `<div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${cell('vin', v[0] + '<br><br>' + v[2] + ' / ' + v[4], 1)}</div><div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${COLS.map((c, k) => cell(c[0], vals[c[0]], k + 2)).join('')}</div>`; });
+  return h + '</div>';
 }
 const noRead = { read: async () => { throw new Error('not allowed'); } };
 
@@ -53,6 +66,9 @@ test('EDV DII4: TX-only wave sheet is "not yet"; the later CX sheet (same name) 
     assert.strictEqual(r.snapshot.stats.n, 2); assert.strictEqual(r.snapshot.longRoutes.length, 1);
     assert.deepStrictEqual(written[0].keys, [day]); assert.strictEqual(written[0].tab, st);
     assert.ok(!/Secret/.test(JSON.stringify(written)), 'no driver names');
+    assert.ok(!/41\.44|-87\.33|12,345/.test(JSON.stringify(written)), 'no GPS or mileage');
+    const c = r.snapshot.charge; assert.strictEqual(c.status, 'ok', JSON.stringify(c));
+    assert.strictEqual(c.vans.length, 3); assert.deepStrictEqual(c.counts, { ok: 1, yellow: 0, orange: 0, red: 1, noreading: 1 });
     assert.deepStrictEqual(fs.readdirSync(path.join(dataDir, 'edv')).filter(f => f.startsWith('dl-')), [], 'downloads deleted');
     // same files again: Slack only, no download, no browser
     const s3 = fakeSlack([tx, cx]); r = await EDV.run({ browser, sink, station: st, dataDir, slack: s3, routeOpts, now });

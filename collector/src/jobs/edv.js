@@ -8,12 +8,14 @@
 //   3. edv-snapshot.build -> one row [date, builtAt, revision, json] on the station's tab of "BRDZ EDV Data".
 // No browser and no download unless Slack has a file newer than the one already used today.
 // The downloaded xlsx (it has driver names) is deleted right after reading; only three columns are read.
-// Not ported yet: the Rivian FleetOS charge check (the map publishes with "charge unavailable", as Grok's does on failure).
+// Charge check: Cortex Fleet van list (one GET) + sign-out vans (name + VIN last 4) + Rivian FleetOS tracker, read last so
+// readings are fresh. If any part fails the map still publishes with "charge unavailable: <reason>", as Grok's did.
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { STATIONS, SHEETS, LEGACY, env } = require('../config');
 const { parts, hm } = require('../time');
 const X = require('../cortex');
 const { Slack } = require('../slack');
+const F = require('../fleetos');
 const PIPE = path.join(LEGACY, 'edv-map', 'pipeline');
 const B = require(path.join(PIPE, 'edv-snapshot.js'));
 
@@ -31,7 +33,7 @@ function readMiles(st, files, day, { python = env('PYTHON', 'python3') } = {}) {
   catch (e) { const o = String(e.stdout || ''); try { return JSON.parse(o); } catch (x) { return { ok: false, reason: 'read_miles.py failed: ' + (String(e.stderr || e.message).trim().split('\n').pop() || '').slice(0, 200) }; } }
 }
 
-async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, now = Date.now(), python }) {
+async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, fleetosOpts = {}, now = Date.now(), python }) {
   const tz = STATIONS[st].tz, p = parts(now, tz), day = p.date, sf = stateFile(dataDir, st, day), state = readState(sf);
   slack = slack || new Slack({ token: env('SLACK_BOT_TOKEN') });
   const pastGiveUp = p.mins >= hm(GIVE_UP);
@@ -66,18 +68,51 @@ async function run({ browser, sink, station: st, slot, log = () => {}, dataDir =
     // revision: the sheet when the sink can read it (stays in step with Grok), else today's local state
     let revision = (state.revision || 0) + 1;
     try { const rows = await sink.read(SHEETS.edv, st); const top = rows.filter(r => r[0] === day).map(r => +r[2] || 0).sort((a, b) => b - a)[0]; if (top) revision = top + 1; } catch (e) {}
+    const charge = await chargeInput({ browser, sink, tab: o.tab, st, fleetosOpts, log });
     const res = B.build({ station: st, date: day, nowMs: now, revision, miles: { rows: mres.rows, file: used.name, postedAt: used.postedAt, fileId: used.id },
-      cortex: { routes, readAt: new Date().toISOString() }, charge: { unavailable: 'charge check not set up in the collector yet' } });
+      cortex: { routes, readAt: new Date().toISOString() }, charge });
     if (!res.ok) { log(`edv ${st}: build refused: ${res.reason}`); return { error: res.reason }; }
     const s = res.snapshot, json = JSON.stringify(s);
     if (json.length > MAX_JSON) { log(`edv ${st}: snapshot too big (${json.length})`); return { error: 'too big' }; }
     const row = [s.date, s.builtAt, s.revision, json];
     await sink.write(SHEETS.edv, [{ op: 'upsertRow', tab: st, keyCols: [0], keys: [day], row }], `edv-${st}`);
     Object.assign(state, { fileId: used.id, postedMs: used.postedMs, revision: s.revision }); save(sf, state);
-    log(`edv ${st}: map revision ${s.revision}: ${s.stats.n} EDV routes, miles ${s.stats.lo}-${s.stats.hi}, long ${s.longRoutes.length}, fileOnly [${s.mismatches.fileOnly.join(' ')}] cortexOnly [${s.mismatches.cortexOnly.join(' ')}]`);
+    log(`edv ${st}: map revision ${s.revision}: ${s.stats.n} EDV routes, miles ${s.stats.lo}-${s.stats.hi}, long ${s.longRoutes.length}, charge ${s.charge.status === 'ok' ? `ok (charged ${s.charge.charged}, partly ${s.charge.partly}, uncharged ${s.charge.uncharged}, no reading ${s.charge.counts.noreading})` : 'unavailable: ' + s.charge.reason}, fileOnly [${s.mismatches.fileOnly.join(' ')}] cortexOnly [${s.mismatches.cortexOnly.join(' ')}]`);
     return { row, snapshot: s };
   } finally { await o.tab.close(); }
 }
+// Charge inputs for edv-snapshot.chargeCheck: { fleetos, vehicles, signout, readAt } or { unavailable }.
+async function chargeInput({ browser, sink, tab, st, fleetosOpts, log }) {
+  let vehicles = [], signout = [];
+  try {
+    const j = await X.getJson(tab, '/fleet-management/api/vehicles?vehicleStatuses=ACTIVE,MAINTENANCE,PENDING');
+    const list = Array.isArray(j) ? j : (j && j.data && Array.isArray(j.data.vehicles)) ? j.data.vehicles : (j && Array.isArray(j.vehicles)) ? j.vehicles : (j && Array.isArray(j.data)) ? j.data : [];
+    vehicles = list.map(v => { const vin = String(v.vin || v.VIN || ''), m = String(v.stationCode || v.station || v.serviceAreaCode || v.deliveryStation || '').toUpperCase().match(/DII[45]/);
+      return { name: String(v.dspVehicleId || v.vehicleName || v.name || ''), vin6: vin.slice(-6), status: String(v.status || v.vehicleStatus || ''), station: m ? m[0] : '' }; }).filter(v => v.vin6.length >= 4);
+  } catch (e) { log(`edv ${st}: Cortex van list not read (${e.message})`); }
+  try { signout = signoutVans(await sink.read(SHEETS.signout[st], 'TODAY')); } catch (e) { log(`edv ${st}: sign-out not read (${e.message})`); }
+  const f = await F.readCharge(browser, fleetosOpts);
+  if (!f.ok) { log(`edv ${st}: ${f.reason}`); return { unavailable: f.reason }; }
+  if (f.partial) log(`edv ${st}: FleetOS showed ${f.showing} vans but ${f.rows.length} were read`);
+  return { fleetos: f.rows, vehicles, signout, readAt: f.readAt };
+}
+// Sign-out TODAY grid -> [{ vanName, last4 }] (same rule as Grok's edv-lib parseSignout; never reads DA NAME).
+function signoutVans(rows) {
+  let h = -1, cName = -1, cVin = -1;
+  for (let i = 0; i < Math.min(6, rows.length); i++) {
+    const up = rows[i].map(c => String(c).trim().toUpperCase()), n = up.indexOf('VAN NAME'), v = up.findIndex(c => c.includes('VIN'));
+    if (n >= 0 && v >= 0) { h = i; cName = n; cVin = v; break; }
+  }
+  if (h < 0) throw new Error('VAN NAME / VIN header not found');
+  const vans = [];
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i], up = r.map(c => String(c).trim().toUpperCase());
+    if (up.indexOf('VAN NAME') >= 0 || up.indexOf('DA NAME') >= 0) break;
+    const name = String(r[cName] || '').trim(), l4 = String(r[cVin] || '').replace(/\D/g, '');
+    if (name && l4.length >= 4) vans.push({ vanName: name, last4: l4.slice(-4) });
+  }
+  return vans;
+}
 function save(f, s) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.writeFileSync(f, JSON.stringify(s), { mode: 0o600 }); }
 
-module.exports = { run, readMiles, CHANNEL, localMidnightMs };
+module.exports = { run, readMiles, CHANNEL, localMidnightMs, signoutVans };
