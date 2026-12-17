@@ -63,7 +63,15 @@
     if (/large/i.test(s)) return 'L';
     return 'Other';
   }
-  var rows = daInputs().map(function (input) {
+  /* Clifford Dec 17 2026: never put Cycle 1 drivers on Cycle 0 blocks. Cycle 0 = waves that start before 10:00 AM. */
+  var C0_BEFORE = 10 * 60;
+  var waves = Array.from(document.querySelectorAll('[role=button][aria-controls]')).map(function (h) {
+    var body = document.getElementById(h.getAttribute('aria-controls')); var m = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(h.textContent || '');
+    if (!body || !m) return null; var min = (+m[1] % 12) * 60 + +m[2] + (/pm/i.test(m[3]) ? 720 : 0);
+    return { body: body, label: m[0], min: min };
+  }).filter(Boolean);
+  function waveOf(el) { for (var i = 0; i < waves.length; i++) if (waves[i].body.contains(el)) return waves[i]; return null; }
+  var rows = daInputs().filter(function (input) { var w = waveOf(input); return !w || w.min >= C0_BEFORE; }).map(function (input) {
     var tr = input.closest('tr');
     var tds = tr ? tr.querySelectorAll('td') : [];
     var svc = tds[1] ? tds[1].textContent.trim() : '';
@@ -71,6 +79,8 @@
     if (/^select da$/i.test(current)) current = '';
     return { tr: tr, input: input, van: tr && tr.querySelector('input[aria-label="Select vehicle"]'), svc: svc, kind: kindOf(svc), current: current, route: tds[0] ? tds[0].textContent.trim() : '' };
   });
+  var c0Waves = waves.filter(function (w) { return w.min < C0_BEFORE; }).map(function (w) { return w.label; });
+  if (c0Waves.length) log('Skipping Cycle 0 wave' + (c0Waves.length > 1 ? 's' : '') + ': ' + c0Waves.join(', '), '#555');
   var want = payload.rows.map(function (r) { return Object.assign({}, r, { key: norm(r.driver), done: false }); });
   var byKey = {}; want.forEach(function (w) { byKey[w.key] = w; });
   /* Night roster: nursery drivers are rostered on Extra large / Large blocks; Cortex turns them into Nursery routes at 7 PM.

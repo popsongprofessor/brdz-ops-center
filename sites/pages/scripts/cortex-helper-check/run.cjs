@@ -15,5 +15,5 @@ const { chromium } = require('playwright'); const fs=require('fs');
   await p.waitForFunction(()=>!window.__brdzRosterRunning,null,{timeout:30000});
   console.log(await p.evaluate(()=>document.getElementById('brdz-status').textContent));
   console.log(await p.evaluate(()=>Array.from(document.querySelectorAll('#brdz-log li')).map(l=>l.textContent).join('\n')));
-  console.log(await p.evaluate(()=>Array.from(document.querySelectorAll('tr')).map(tr=>tr.children[1].textContent+' | '+tr.querySelectorAll('[mdn-select-value]')[0].textContent+' | '+tr.querySelectorAll('[mdn-select-value]')[1].textContent+' | '+tr.style.background).join('\n')));
+  console.log(await p.evaluate(()=>Array.from(document.querySelectorAll('tr')).map(tr=>tr.children[1].textContent+' | '+tr.querySelectorAll('[mdn-select-value]')[0].textContent+' | '+(tr.querySelectorAll('[mdn-select-value]')[1]||{}).textContent+' | '+tr.style.background).join('\n')));
   await p.screenshot({path:''+require('path').join(__dirname,'shot.png')+'',fullPage:true}); await b.close(); })();
