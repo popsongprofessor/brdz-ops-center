@@ -113,6 +113,13 @@ describe('night roster', () => {
     expect(p.rows.length).toBe(r.rows.filter((x) => ['EDV', 'XL', 'L', 'CDV'].includes(x.kind)).length)
     expect(p.rows.find((x) => x.kind === 'EDV')?.service).toMatch(/Electric/)
   })
+  it('treats a driver missing from Tenured Workforce DAs as under 30, and matches lifetime by transporter ID first', () => {
+    const withTid: RosterInputs = { ...inp, drivers: inp.drivers.map((d) => (d.name === 'Slow Sam' ? { ...d, tid: 'A1B2' } : d)) }
+    const lifetime = { 'tid:A1B2': 500, [nameKey('Slow Sam')]: 3, [nameKey('Middle Mo')]: 200, [nameKey('Fast Edv')]: 400, [nameKey('Fast Gas')]: 400, [nameKey('Nia Nursery')]: 300 }
+    const r = buildNightRoster(withTid, { fleet, history, lifetime, picks: { type: {}, van: {} } })
+    expect(r.rows.find((x) => x.name === 'Slow Sam')?.newDriver).toBe(false)
+    expect(r.rows.find((x) => x.name === 'Newbie One')?.newDriver).toBe(true)
+  })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})
     expect(out.A.type).toBe('L')

@@ -8,6 +8,7 @@ import { NREngine } from './roster-engine'
 
 export interface RDriver {
   name: string
+  tid?: string
   block: string
   shift?: string
   start?: string
@@ -111,7 +112,10 @@ export function splitGas(names: string[], caps: Record<string, number>, days: Re
 export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; picks: RosterPicks }): NightRoster {
   const { fleet, history, lifetime, picks } = ctx
   const day = inp.tomorrowDate
-  const lt = (n: string) => (lifetime ? lifetime[nameKey(n)] ?? null : null)
+  /* LifetimeRoutes comes from Cortex "Tenured Workforce DAs": a driver missing from it is treated as under 30 (count 0).
+     Match on transporter ID first ('tid:' keys), then name. */
+  const tidOf: Record<string, string> = Object.fromEntries(inp.drivers.filter((d) => d.tid).map((d) => [d.name, String(d.tid)]))
+  const lt = (n: string) => (lifetime ? lifetime['tid:' + (tidOf[n] || '').toUpperCase()] ?? lifetime[nameKey(n)] ?? null : null)
   /* Sweeper (Clifford Dec 17 2026): picked by dispatch, never given a route or work block, but still gets a van. */
   const benched = inp.drivers.filter((d) => picks.type[d.name] === 'BUD' || picks.type[d.name] === 'Not needed' || picks.type[d.name] === 'Sweeper')
   const drivers = inp.drivers.filter((d) => !benched.includes(d)).map((d) => ({ ...d, newDriver: lifetime ? (lt(d.name) ?? 0) < 30 : false }))

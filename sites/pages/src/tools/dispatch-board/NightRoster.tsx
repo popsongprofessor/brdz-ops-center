@@ -38,7 +38,7 @@ async function loadNight(station: StationId): Promise<Loaded> {
   let lifetime: Record<string, number> | null = null
   if (ltRows && ltRows.length) {
     lifetime = {}
-    for (const r of ltRows) if (!r.station || String(r.station).toUpperCase() === station) { const n = Number(r.lifetime_routes); if (r.driver_name && Number.isFinite(n)) lifetime[nameKey(r.driver_name)] = n }
+    for (const r of ltRows) if (!r.station || String(r.station).toUpperCase() === station) { const n = Number(r.lifetime_routes); if (!Number.isFinite(n)) continue; if (r.driver_name) lifetime[nameKey(r.driver_name)] = n; if (r.transporter_id) lifetime['tid:' + String(r.transporter_id).toUpperCase()] = n }
   }
   return { inp, fleet: fleetFromRows(fleetRows, station), history, lifetime, at: Date.now() }
 }
