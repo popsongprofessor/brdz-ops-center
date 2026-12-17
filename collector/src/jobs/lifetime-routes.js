@@ -8,7 +8,9 @@
 // Runs daily at 6:15 AM ET but only writes when a newer week shows up (so in practice once a week).
 const fs = require('fs'), path = require('path');
 const { SHEETS, env } = require('../config');
-const URL_ = 'https://logistics.amazon.com/performance/interactive-report';
+// The report link from Performance > Supplementary Reports > TWF Dashboard (the id is the dashboard's, not a token). Station is a URL setting.
+const DASHBOARD_ID = 'd0cc2633-ae5d-49e9-8b4d-514959af1b8e';
+const reportUrl = (st, origin = 'https://logistics.amazon.com') => `${origin}/performance/interactive-report?dashboardId=${DASHBOARD_ID}&companyId=BRDZ&station=${st}`;
 const COLS = ['dsp_code', 'station_code', 'reporting_year', 'reporting_week', 'amazonemployeeid', 'transporter_id', 'da_name', 'days_since_last_delivery', 'delivery_status', 'driver_status', 'tenure_status', 'week_end'];
 const HEAD = ['station', 'transporter_id', 'driver_name', 'lifetime_routes', 'routes_in_week', 'week_end', 'reporting_week', 'tenure_status', 'driver_status', 'pulled_at'];
 // Also hook WebSocket inside every frame (the QuickSight iframe included), in case the frames are not visible to page.on('websocket').
@@ -37,7 +39,7 @@ function reduce(frames, pulledAt) {
   return Object.values(by).map(x => x.row).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]));
 }
 
-async function capture(browser, { url = URL_, maxMs = 120000, quietMs = 8000 } = {}) {
+async function capture(browser, { url, maxMs = 120000, quietMs = 8000 } = {}) {
   const tab = await browser.openTab({ initScript: WS_HOOK }), page = tab.page, frames = [];
   let last = Date.now();
   const onWs = ws => ws.on('framereceived', e => { const p = typeof e.payload === 'string' ? e.payload : ''; if (p.length > 200 && /lifetime_routes|"group"/.test(p)) { frames.push(p); last = Date.now(); } });
@@ -61,18 +63,27 @@ async function capture(browser, { url = URL_, maxMs = 120000, quietMs = 8000 } =
   } finally { page.off('websocket', onWs); await tab.close(); }
 }
 
-async function run({ browser, sink, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), url, now = Date.now() }) {
-  const c = await capture(browser, { url });
-  if (c.signIn) { log('lifetime-routes: Cortex sign-in needed'); return { signIn: true }; }
-  if (c.error) { log('lifetime-routes: ' + c.error); return { error: c.error }; }
-  const rows = reduce(c.frames, new Date(now).toISOString());
-  const newest = rows.reduce((w, r) => r[5] > w ? r[5] : w, '');
-  const sf = path.join(dataDir, 'lifetime-routes.json'); let st = {}; try { st = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
-  const stations = [...new Set(rows.map(r => r[0]))].join('+');
-  if (st.newest === newest && st.n === rows.length) { log(`lifetime-routes: no newer week (${newest}, ${rows.length} drivers)`); return { unchanged: true }; }
-  await sink.write(SHEETS.lateRts, [{ op: 'replaceRows', tab: 'LifetimeRoutes', startRow: 1, width: HEAD.length, values: [HEAD].concat(rows) }], 'lifetime-routes');
-  fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ newest, n: rows.length }), { mode: 0o600 });
-  log(`lifetime-routes: ${rows.length} drivers (${stations}), newest week ending ${newest}, ${rows.filter(r => +r[3] < 30).length} under 30 lifetime routes${c.partial ? ' (report still loading at the time limit)' : ''}`);
+async function run({ browser, sink, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), origin, now = Date.now(), stations = ['DII5', 'DII4'] }) {
+  const frames = [], notes = []; let partial = false;
+  for (const st of stations) {
+    const c = await capture(browser, { url: reportUrl(st, origin) });
+    if (c.signIn) { log('lifetime-routes: Cortex sign-in needed'); return { signIn: true }; }
+    if (c.error) { notes.push(`${st}: ${c.error}`); continue; }
+    frames.push(...c.frames); partial = partial || !!c.partial;
+  }
+  const rows = reduce(frames, new Date(now).toISOString()).filter(r => stations.includes(r[0]));
+  if (!rows.length) { log('lifetime-routes: no rows (' + notes.join('; ') + ')'); return { error: notes.join('; ') || 'no rows' }; }
+  const newest = rows.reduce((w, r) => r[5] > w ? r[5] : w, ''), got = [...new Set(rows.map(r => r[0]))];
+  const sf = path.join(dataDir, 'lifetime-routes.json'); let state = {}; try { state = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
+  const sig = got.join('+') + '|' + newest + '|' + rows.length;
+  if (state.sig === sig) { log(`lifetime-routes: no newer week (${sig})`); return { unchanged: true }; }
+  // a station that failed this run keeps its rows from the tab, so one bad read never wipes the other station
+  let keep = []; const missing = stations.filter(s => !got.includes(s));
+  if (missing.length) { try { keep = (await sink.read(SHEETS.lateRts, 'LifetimeRoutes')).slice(1).filter(r => missing.includes(r[0])); } catch (e) {} }
+  await sink.write(SHEETS.lateRts, [{ op: 'replaceRows', tab: 'LifetimeRoutes', startRow: 1, width: HEAD.length, values: [HEAD].concat(rows, keep) }], 'lifetime-routes');
+  fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ sig }), { mode: 0o600 });
+  const per = got.map(s => { const r = rows.filter(x => x[0] === s); return `${s} ${r.length} drivers, ${r.filter(x => +x[3] < 30).length} under 30`; }).join('; ');
+  log(`lifetime-routes: ${per}; newest week ending ${newest}${notes.length ? ' (' + notes.join('; ') + ')' : ''}${partial ? ' (report still loading at the time limit)' : ''}`);
   return { rows };
 }
-module.exports = { run, reduce, capture, COLS, HEAD };
+module.exports = { run, reduce, capture, reportUrl, COLS, HEAD };

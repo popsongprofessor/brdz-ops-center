@@ -12,6 +12,7 @@ test('Lifetime routes: newest week per driver, no Amazon employee ids, under-30 
   const rows = LR.reduce([FRAME, 'not json', JSON.stringify({ data: [{ group: ['short'] }] })], 'now');
   assert.deepStrictEqual(rows.map(r => r.slice(0, 6)), [['DII5', 'T1', 'Ana Able', '212', '5', '2026-12-12'], ['DII5', 'T2', 'Nia New', '12', '5', '2026-12-12']]);
   assert.ok(!/EMP/.test(JSON.stringify(rows)));
+  assert.match(LR.reportUrl('DII4'), /dashboardId=d0cc2633-ae5d-49e9-8b4d-514959af1b8e&companyId=BRDZ&station=DII4$/);
   assert.strictEqual(rows[0].length, LR.HEAD.length);
 });
 
@@ -20,11 +21,11 @@ test('Lifetime routes: listens to the QuickSight websocket after opening the DAs
   await ctx.routeWebSocket('wss://us-east-1.quicksight.aws.amazon.com/**', ws => ws.onMessage(m => { if (String(m) === 'DAs') ws.send(FRAME); }));
   await ctx.route('https://logistics.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body>TWF<iframe src="https://us-east-1.quicksight.aws.amazon.com/embed/x"></iframe></body></html>' }));
   await ctx.route('https://us-east-1.quicksight.aws.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body><button>Scorecard</button><button id="t">Tenured Workforce DAs Report</button><script>var ws=new WebSocket("wss://us-east-1.quicksight.aws.amazon.com/embed/x/websocket/");document.getElementById("t").onclick=function(){ws.send("DAs")}</script></body></html>' }));
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c-')), written = [], sink = { write: async (id, ops) => written.push(...ops) };
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c-')), written = [], sink = { write: async (id, ops) => written.push(...ops), read: async () => [] };
   try {
     const browser = new Browser({ contextFactory: async () => ctx });
-    let r = await LR.run({ browser, sink, dataDir });
+    let r = await LR.run({ browser, sink, dataDir, stations: ['DII5'] });
     assert.ok(r.rows, JSON.stringify(r)); assert.strictEqual(written[0].tab, 'LifetimeRoutes'); assert.strictEqual(written[0].values.length, 3);
-    r = await LR.run({ browser, sink, dataDir }); assert.ok(r.unchanged); assert.strictEqual(written.length, 1);
+    r = await LR.run({ browser, sink, dataDir, stations: ['DII5'] }); assert.ok(r.unchanged); assert.strictEqual(written.length, 1);
   } finally { await b.close(); }
 });
