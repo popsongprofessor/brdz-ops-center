@@ -51,6 +51,16 @@ function enqueue(job, station, trigger) {
 
 async function main() {
   const a = process.argv.slice(2);
+  if (a[0] === '--check-sink') {   // reads one row from each sheet the collector uses; writes nothing
+    const { SHEETS } = require('./config');
+    const S = require(require('path').join(require('./config').LEGACY, 'late-rts', 'pipeline', 'sheet-store.js'));
+    const checks = [['DVIC Data', SHEETS.dvic, 'Status'], ['Late RTS Data', SHEETS.lateRts, 'Snapshots'], ['Driver scorecard', S.SCORECARD_ID, 'Drivers'], ['DII5 sign-out', S.SIGNOUT.DII5, 'TODAY'], ['DII4 sign-out', S.SIGNOUT.DII4, 'TODAY']];
+    for (const [name, id, tab] of checks) {
+      try { const v = await sink.read(id, tab); console.log(`OK   ${name} / ${tab}: ${v.length} rows, header: ${(v[0] || []).slice(0, 4).join(', ')}`); }
+      catch (e) { console.log(`FAIL ${name} / ${tab}: ${e.message}`); }
+    }
+    return;
+  }
   if (a[0] === '--once') {
     const job = a[1], st = a[2];
     if (!JOBS[job] || !STATIONS[st]) { console.error('usage: --once <' + Object.keys(JOBS).join('|') + '> <DII4|DII5>'); process.exit(2); }
