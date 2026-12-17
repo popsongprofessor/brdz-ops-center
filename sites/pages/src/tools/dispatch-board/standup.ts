@@ -68,36 +68,39 @@ export function buildStandup(routes: StandupRoute[], table: StandupTable): Stand
 
 function title(station: string, dateLabel: string) { return `${station} stand-up times · ${dateLabel}` }
 
-/** Plain text for Discord: one block per stand-up time, drivers listed with route and pad. No wave times anywhere (Clifford, Dec 17 2026):
-    the only time drivers see is their stand-up time. */
-export function standupText(station: string, dateLabel: string, summary: StandupSummary): string {
-  const lines = [`**${title(station, dateLabel)}**`]
-  for (const g of summary.groups) {
-    lines.push('', `**${g.standup} stand-up**`)
-    for (const r of g.routes) lines.push(`${r.driver || 'No driver'} · ${r.code}${r.pad ? ` · ${r.pad}` : ''}`)
-  }
-  return lines.join('\n')
+export interface StandupLine { driver: string; standup: string; van: string }
+
+/* What gets posted (Clifford, Dec 17 2026): every driver A to Z with only their stand-up time and van number + name.
+   No route, no wave time, no launch pad. */
+export function standupLines(summary: StandupSummary): StandupLine[] {
+  return summary.groups.flatMap((g) => g.routes.map((r) => ({ driver: r.driver || 'No driver', standup: g.standup, van: r.van || 'No van' })))
+    .sort((a, b) => a.driver.localeCompare(b.driver, 'en', { sensitivity: 'base' }))
 }
 
-/** Draws the summary on a canvas (one column per stand-up time) and returns a PNG blob. Browser only. */
+/** Plain text for Discord. */
+export function standupText(station: string, dateLabel: string, summary: StandupSummary): string {
+  return [`**${title(station, dateLabel)}**`, '', ...standupLines(summary).map((l) => `${l.driver} · ${l.standup} · ${l.van}`)].join('\n')
+}
+
+/** Draws the list on a canvas (A to Z, split into columns of up to 25) and returns a PNG blob. Browser only. */
 export async function standupPng(station: string, dateLabel: string, summary: StandupSummary): Promise<Blob> {
-  const cols = Math.max(summary.groups.length, 1)
-  const rows = Math.max(1, ...summary.groups.map((g) => g.routes.length))
+  const lines = standupLines(summary)
+  const PER_COL = 25
+  const cols = Math.max(1, Math.ceil(lines.length / PER_COL))
+  const rows = Math.min(PER_COL, Math.max(1, lines.length))
   const FONT_NAME = 'bold 16px system-ui, -apple-system, Segoe UI, sans-serif'
   const FONT_INFO = '15px system-ui, -apple-system, Segoe UI, sans-serif'
-  const detail = (r: StandupRoute) => `${r.code}${r.pad ? ` · ${r.pad}` : ''}`
   const probe = document.createElement('canvas').getContext('2d')
   const measure = (font: string, t: string) => { if (!probe) return t.length * 9; probe.font = font; return probe.measureText(t).width }
-  const all = summary.groups.flatMap((g) => g.routes)
-  const nameW = Math.ceil(Math.max(120, ...all.map((r) => measure(FONT_NAME, r.driver || 'No driver'))))
-  const infoW = Math.ceil(Math.max(100, ...all.map((r) => measure(FONT_INFO, detail(r)))))
-  const colW = Math.max(300, 12 + nameW + 24 + infoW + 12)
+  const nameW = Math.ceil(Math.max(120, ...lines.map((l) => measure(FONT_NAME, l.driver))))
+  const timeW = Math.ceil(Math.max(70, ...lines.map((l) => measure(FONT_NAME, l.standup))))
+  const vanW = Math.ceil(Math.max(80, ...lines.map((l) => measure(FONT_INFO, l.van))))
+  const colW = 12 + nameW + 20 + timeW + 20 + vanW + 12
   const rowH = 26
   const pad = 24
   const head = 70
-  const groupHead = 58
-  const w = pad * 2 + cols * colW + (cols - 1) * 16
-  const h = head + groupHead + rows * rowH + pad * 2
+  const w = Math.max(420, pad * 2 + cols * colW + (cols - 1) * 16)
+  const h = head + 16 + rows * rowH + pad
   const scale = 2
   const canvas = document.createElement('canvas')
   canvas.width = w * scale
@@ -112,26 +115,19 @@ export async function standupPng(station: string, dateLabel: string, summary: St
   ctx.fillStyle = '#111111'
   ctx.font = 'bold 26px system-ui, -apple-system, Segoe UI, sans-serif'
   ctx.fillText(title(station, dateLabel), pad, 48)
-  summary.groups.forEach((g, i) => {
-    const x = pad + i * (colW + 16)
-    const y = head
-    ctx.fillStyle = '#f4f4f5'
-    ctx.fillRect(x, y, colW, groupHead + g.routes.length * rowH + 12)
+  lines.forEach((l, i) => {
+    const col = Math.floor(i / PER_COL)
+    const x = pad + col * (colW + 16)
+    const y = head + 16 + (i % PER_COL) * rowH
+    if (i % 2 === 0) { ctx.fillStyle = '#f4f4f5'; ctx.fillRect(x, y - 18, colW, rowH) }
+    ctx.fillStyle = '#111111'
+    ctx.font = FONT_NAME
+    ctx.fillText(l.driver, x + 12, y)
     ctx.fillStyle = '#b5121b'
-    ctx.font = 'bold 24px system-ui, -apple-system, Segoe UI, sans-serif'
-    ctx.fillText(`${g.standup} stand-up`, x + 12, y + 30)
-    ctx.fillStyle = '#52525b'
-    ctx.font = '15px system-ui, -apple-system, Segoe UI, sans-serif'
-    ctx.fillText(`${g.routes.length} driver${g.routes.length === 1 ? '' : 's'}`, x + 12, y + 50)
-    g.routes.forEach((r, j) => {
-      const ry = y + groupHead + 18 + j * rowH
-      ctx.fillStyle = '#111111'
-      ctx.font = FONT_NAME
-      ctx.fillText(r.driver || 'No driver', x + 12, ry)
-      ctx.fillStyle = '#3f3f46'
-      ctx.font = FONT_INFO
-      ctx.fillText(detail(r), x + 12 + nameW + 24, ry)
-    })
+    ctx.fillText(l.standup, x + 12 + nameW + 20, y)
+    ctx.fillStyle = '#3f3f46'
+    ctx.font = FONT_INFO
+    ctx.fillText(l.van, x + 12 + nameW + 20 + timeW + 20, y)
   })
   return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make the image.'))), 'image/png'))
 }

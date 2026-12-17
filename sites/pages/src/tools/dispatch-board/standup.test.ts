@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupText } from './standup'
+import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupText } from './standup'
 
 describe('stand-up times', () => {
   it('maps DII5 waves to their stand-up', () => {
@@ -22,7 +22,14 @@ describe('stand-up times', () => {
     expect(s.noTable).toEqual(['1:00 PM'])
     expect(s.noWave).toEqual(['CX4'])
     const text = standupText('DII5', 'Dec 17', s)
-    expect(text).toContain('**11:15 AM stand-up**\nAl · CX1 · X')
-    expect(text).not.toMatch(/11:40 AM ·|12:10 PM|1:00 PM|waves/i)
+    expect(text.split('\n').slice(2)).toEqual(['Al · 11:15 AM · No van', 'Bo · 11:40 AM · No van', 'Cy · Not set · No van'])
+    expect(text).not.toMatch(/CX\d|12:10 PM|\bX\b|\bY\b|waves/i)
+  })
+  it('lists drivers A to Z with stand-up time and van only', () => {
+    const s = buildStandup([
+      { code: 'CX9', wave: '12:05 PM', pad: 'X', driver: 'zoe Lane', van: '#4 KING' },
+      { code: 'CX8', wave: '11:15 AM', pad: 'Y', driver: 'Adam Cole', van: '#12 BISHOP' },
+    ], STANDUP_DEFAULTS.DII5)
+    expect(standupLines(s)).toEqual([{ driver: 'Adam Cole', standup: '10:50 AM', van: '#12 BISHOP' }, { driver: 'zoe Lane', standup: '11:40 AM', van: '#4 KING' }])
   })
 })
