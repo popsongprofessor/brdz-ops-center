@@ -1,5 +1,5 @@
 // Checks cortex-helper.js against a fake Edit Route Assignments page (built from the read-only capture).
-// Run: node scripts/cortex-helper-check/run.js src/tools/dispatch-board/cortex-helper.js
+// Run: node scripts/cortex-helper-check/run.cjs src/tools/dispatch-board/cortex-helper.js
 const { chromium } = require('playwright'); const fs=require('fs');
 (async()=>{ const b=await chromium.launch(); const p=await b.newPage();
   await p.goto('file://'+require('path').join(__dirname,'fake.html')+'?date=2026-12-18');
