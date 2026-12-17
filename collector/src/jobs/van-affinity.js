@@ -45,7 +45,7 @@ const fleetRowsToObjects = grid => L.objects(grid || []);
 const toArrays = rows => rows.map(r => L.FLEET_HEADER.map(k => r[k] == null ? '' : String(r[k])));
 
 // Pure part: Fleet rows for both stations + the two Status rows. Throws if a sign-out sheet can't be read as vans.
-function assemble({ signout, cortex, prevFleet, prevStatus, now, day }) {
+function assemble({ signout, cortex, prevFleet, prevStatus, now, day, label = 'morning Fleet rebuild' }) {
   const iso = new Date(now).toISOString(), out = [], notes = {}, status = [];
   for (const st of ['DII5', 'DII4']) {
     const prev = cortex ? null : fleetRowsToObjects(prevFleet).filter(p => p.station === st);
@@ -53,7 +53,7 @@ function assemble({ signout, cortex, prevFleet, prevStatus, now, day }) {
     out.push(...rows);
     const old = fleetRowsToObjects(prevStatus).filter(s => s.station === st && s.date === day).pop() || {};
     const keptCortexAt = cortex ? cortex.readAt : ((prev || []).map(p => p.cortex_read_at).filter(Boolean).sort().pop() || old.cortex_read_at || '');
-    notes[st] = 'morning Fleet rebuild' + (cortex ? '' : '; no Cortex Fleet read this morning');
+    notes[st] = label + (cortex ? '' : '; no Cortex Fleet read this run');
     const s = Object.assign({}, old, { station: st, date: day, built_at_iso: iso, fleet_updated_at: iso, cortex_read_at: keptCortexAt, notes: notes[st] });
     status.push(STATUS_HEAD.map(k => s[k] == null ? '' : String(s[k])));
     notes[st] += ` (${rows.length} vans, ${rows.filter(r => r.grounded === 'TRUE').length} grounded, ${rows.filter(r => r.last_resort === 'TRUE').length} Last Resort)`;
@@ -70,7 +70,8 @@ async function run({ browser, sink, log = () => {}, fleetUrl }) {
   catch (e) { log('van-affinity: previous Fleet/Status not read (' + e.message + ')'); }
   const c = await captureFleet(browser, { url: fleetUrl });
   if (!c.ok) log('van-affinity: no Cortex Fleet read: ' + c.reason);
-  const a = assemble({ signout, cortex: c.ok ? c.capture : null, prevFleet, prevStatus, now, day });
+  const label = parts(now, STATIONS.DII5.tz).h >= 12 ? 'evening Fleet refresh' : 'morning Fleet rebuild';
+  const a = assemble({ signout, cortex: c.ok ? c.capture : null, prevFleet, prevStatus, now, day, label });
   const ops = [{ op: 'replaceRows', tab: 'Fleet', startRow: 2, width: L.FLEET_HEADER.length, values: a.fleet }]
     .concat(a.status.map(r => ({ op: 'upsertRow', tab: 'Status', keyCols: [0, 1], keys: [r[0], r[1]], row: r })));
   await sink.write(SHEETS.vanAffinity, ops, 'van-affinity');
