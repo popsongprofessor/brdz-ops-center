@@ -9,7 +9,10 @@ const COLLECT = fs.readFileSync(path.join(PIPE, 'collect-fleetos.js'), 'utf8').r
 const FIX = require(path.join(PIPE, 'fix-fleetos-rows.js'));
 const TRACKER = 'https://business.rivian.com/vehicles/tracker';
 // Showing "25 / 53": the second number is the whole fleet. The collector script takes the first number when there is no slash.
-const FIRST_ROW = `(() => { const r = document.querySelector('[role=row][data-id]'); return r ? r.getAttribute('data-id') + '|' + r.innerText.slice(0, 40) : ''; })()`;
+// Signature of the page shown: the first data row's text (live rows may have no data-id).
+const FIRST_ROW = `(() => { const r = Array.from(document.querySelectorAll('[role=row]')).find(x => x.querySelector('[role=gridcell]')); return r ? (r.innerText || r.textContent || '').replace(/\\s+/g, ' ').slice(0, 80) : ''; })()`;
+// Whole-fleet count from "Showing 25 / 53 vehicles" (also "of"), read from the page itself; null if not shown.
+const TOTAL = `(() => { const t = (document.body.innerText || '') + ' ' + (document.body.textContent || ''); const m = t.replace(/\\s+/g, ' ').match(/Showing\\s*(\\d+)\\s*(?:\\/|of)\\s*(\\d+)/i) || t.match(/Showing\\s*(\\d+)\\s*vehicles/i); return m ? +(m[2] || m[1]) : null; })()`;
 const NEXT_PAGE = `(() => { const b = document.querySelector('button[aria-label="Go to next page"], button[aria-label="Next page"], button[title="Go to next page"]');
   if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false; b.click(); return true; })()`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -38,7 +41,7 @@ async function readCharge(browser, { url = TRACKER, maxMs = 60000, pollMs = 1000
       const o = JSON.parse(await tab.evaluate(COLLECT));
       if (o.error) { if (page) break; return { ok: false, reason: 'FleetOS: ' + o.error }; }
       (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; });
-      readAt = readAt || o.readAt; showing = o.showing;
+      readAt = readAt || o.readAt; showing = (await tab.evaluate(TOTAL).catch(() => null)) || o.showing || showing;
       if (showing != null && Object.keys(byVin).length >= showing) break;
       const moved = await tab.evaluate(NEXT_PAGE).catch(() => false);
       if (!moved) break;

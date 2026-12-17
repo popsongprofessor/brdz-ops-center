@@ -43,7 +43,7 @@ function fleetosHtml(vans) {
   const hdr = (f, l, i) => `<div role="columnheader" aria-colindex="${i}" data-field="${f}"><div>${l}</div></div>`, cell = (f, v, i) => `<div role="gridcell" aria-colindex="${i}" data-field="${f}">${v}</div>`;
   let h = `<div>Showing ${vans.length} / ${VANS.length} vehicles</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
   vans.forEach((v, j) => { const n = VANS.indexOf(v); const vals = { name: v[1], remainingRange: v[2], chargerState: v[3], charge: v[4], mileage: '12,345 mi', latLon: '41.44340133, -87.33089447', lastUpdatedAt: lc };
-    h += `<div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${cell('vin', v[0] + '<br><br>' + v[2] + ' / ' + v[4], 1)}</div><div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${COLS.map((c, k) => cell(c[0], vals[c[0]], k + 2)).join('')}</div>`; });
+    h += `<div role="row" aria-rowindex="${n + 2}">${cell('vin', v[0] + '<br><br>' + v[2] + ' / ' + v[4], 1)}</div><div role="row" aria-rowindex="${n + 2}">${COLS.map((c, k) => cell(c[0], vals[c[0]], k + 2)).join('')}</div>`; });
   return h + '</div>';
 }
 const noRead = { read: async () => { throw new Error('not allowed'); } };

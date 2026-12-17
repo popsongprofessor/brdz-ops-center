@@ -58,3 +58,17 @@ test('Late RTS runs every 30 min at :15/:45 local, DII5 to 10:15 PM ET, DII4 to 
 test('nothing runs on a no-route day (Christmas)', () => {
   assert.deepStrictEqual(dueSlots(TIMETABLE, STATIONS, Date.parse('2026-12-25T17:30:00Z'), new Set()), []);
 });
+
+test('alerts: texts once per kind per day, only to ALERT_PHONE, and only logs when not set up', async () => {
+  const { alertOnce } = require('../src/alert'), os = require('os'), fs = require('fs'), path = require('path');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alert-')), calls = [];
+  const fetchImpl = async (u, o) => { calls.push({ u, body: JSON.parse(o.body), auth: o.headers.authorization }); return { status: 202, ok: true }; };
+  const opts = { dataDir, fetchImpl, key: 'k', to: '+15555550100', now: Date.parse('2026-12-17T14:00:00Z') };
+  assert.ok((await alertOnce('fleetos-signin', 'sign in', opts)).sent);
+  assert.ok((await alertOnce('fleetos-signin', 'sign in', opts)).skipped);
+  assert.ok((await alertOnce('fleetos-signin', 'sign in', Object.assign({}, opts, { now: Date.parse('2026-12-18T14:00:00Z') }))).sent);
+  assert.strictEqual(calls.length, 2); assert.deepStrictEqual(calls[0].body.to, ['+15555550100']); assert.strictEqual(calls[0].body.from, 'PNX0ANYmnR');
+  assert.strictEqual(calls[0].u, 'https://api.quo.com/v1/messages');
+  assert.deepStrictEqual(await alertOnce('x', 'y', { dataDir, fetchImpl, key: '', to: '' }), { skipped: 'not configured' });
+  assert.strictEqual(calls.length, 2);
+});

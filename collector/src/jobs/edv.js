@@ -16,6 +16,7 @@ const { parts, hm } = require('../time');
 const X = require('../cortex');
 const { Slack } = require('../slack');
 const F = require('../fleetos');
+const { alertOnce } = require('../alert');
 const PIPE = path.join(LEGACY, 'edv-map', 'pipeline');
 const B = require(path.join(PIPE, 'edv-snapshot.js'));
 
@@ -33,7 +34,7 @@ function readMiles(st, files, day, { python = env('PYTHON', 'python3') } = {}) {
   catch (e) { const o = String(e.stdout || ''); try { return JSON.parse(o); } catch (x) { return { ok: false, reason: 'read_miles.py failed: ' + (String(e.stderr || e.message).trim().split('\n').pop() || '').slice(0, 200) }; } }
 }
 
-async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, fleetosOpts = {}, now = Date.now(), python }) {
+async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, fleetosOpts = {}, now = Date.now(), python, alert = alertOnce }) {
   const tz = STATIONS[st].tz, p = parts(now, tz), day = p.date, sf = stateFile(dataDir, st, day), state = readState(sf);
   slack = slack || new Slack({ token: env('SLACK_BOT_TOKEN') });
   const pastGiveUp = p.mins >= hm(GIVE_UP);
@@ -69,6 +70,7 @@ async function run({ browser, sink, station: st, slot, log = () => {}, dataDir =
     let revision = (state.revision || 0) + 1;
     try { const rows = await sink.read(SHEETS.edv, st); const top = rows.filter(r => r[0] === day).map(r => +r[2] || 0).sort((a, b) => b - a)[0]; if (top) revision = top + 1; } catch (e) {}
     const charge = await chargeInput({ browser, sink, tab: o.tab, st, fleetosOpts, log });
+    if (charge.unavailable && /sign-in/.test(charge.unavailable)) await alert('fleetos-signin', `Rivian FleetOS signed out, so the ${st} EDV map has no charge panel. Please sign in again on the Mac mini.`, { dataDir, log });
     const res = B.build({ station: st, date: day, nowMs: now, revision, miles: { rows: mres.rows, file: used.name, postedAt: used.postedAt, fileId: used.id },
       cortex: { routes, readAt: new Date().toISOString() }, charge });
     if (!res.ok) { log(`edv ${st}: build refused: ${res.reason}`); return { error: res.reason }; }
