@@ -1,0 +1,30 @@
+'use strict';
+// Lifetime routes: fake TWF Dashboard (QuickSight embed in an iframe, rows over a websocket) in a real Chromium.
+const test = require('node:test'), assert = require('node:assert'), os = require('os'), fs = require('fs'), path = require('path'), http = require('http');
+let chromium; try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
+const { Browser } = require('../src/browser');
+const LR = require('../src/jobs/lifetime-routes');
+
+const row = (tid, name, wk, end, life, inWeek) => ({ group: ['BRDZ', 'DII5', '2026', String(wk), 'EMP' + tid, tid, name, '1', 'Active', 'ACTIVE', 'Tenured', end], current: { metrics: { lifetime_routes: life, routes_in_week: inWeek } } });
+const FRAME = JSON.stringify({ cid: 'x', available: true, data: [row('T1', 'Ana Able', 50, '2026-12-12', 212, 5), row('T1', 'Ana Able', 49, '2026-12-05', 207, 4), row('T2', 'Nia New', 50, '2026-12-12', 12, 5), row('T2', 'Nia New', 49, '2026-12-05', 7, 3)] });
+
+test('Lifetime routes: newest week per driver, no Amazon employee ids, under-30 flagged', () => {
+  const rows = LR.reduce([FRAME, 'not json', JSON.stringify({ data: [{ group: ['short'] }] })], 'now');
+  assert.deepStrictEqual(rows.map(r => r.slice(0, 6)), [['DII5', 'T1', 'Ana Able', '212', '5', '2026-12-12'], ['DII5', 'T2', 'Nia New', '12', '5', '2026-12-12']]);
+  assert.ok(!/EMP/.test(JSON.stringify(rows)));
+  assert.strictEqual(rows[0].length, LR.HEAD.length);
+});
+
+test('Lifetime routes: listens to the QuickSight websocket after opening the DAs sheet tab; writes once per new week', { skip: !chromium && 'playwright not installed', timeout: 60000 }, async () => {
+  const b = await chromium.launch({ args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND'] }), ctx = await b.newContext();
+  await ctx.routeWebSocket('wss://us-east-1.quicksight.aws.amazon.com/**', ws => ws.onMessage(m => { if (String(m) === 'DAs') ws.send(FRAME); }));
+  await ctx.route('https://logistics.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body>TWF<iframe src="https://us-east-1.quicksight.aws.amazon.com/embed/x"></iframe></body></html>' }));
+  await ctx.route('https://us-east-1.quicksight.aws.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body><button>Scorecard</button><button id="t">Tenured Workforce DAs Report</button><script>var ws=new WebSocket("wss://us-east-1.quicksight.aws.amazon.com/embed/x/websocket/");document.getElementById("t").onclick=function(){ws.send("DAs")}</script></body></html>' }));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c-')), written = [], sink = { write: async (id, ops) => written.push(...ops) };
+  try {
+    const browser = new Browser({ contextFactory: async () => ctx });
+    let r = await LR.run({ browser, sink, dataDir });
+    assert.ok(r.rows, JSON.stringify(r)); assert.strictEqual(written[0].tab, 'LifetimeRoutes'); assert.strictEqual(written[0].values.length, 3);
+    r = await LR.run({ browser, sink, dataDir }); assert.ok(r.unchanged); assert.strictEqual(written.length, 1);
+  } finally { await b.close(); }
+});

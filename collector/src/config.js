@@ -46,6 +46,8 @@ const TIMETABLE = [
   // Keep the Rivian FleetOS session warm (it signs out when idle). One quick page visit, nothing read.
   { job: 'fleetos-keepalive', stations: ['DII5'], at: halfHours('6:00', '22:30') },
   // Night-before roster (Dispatch Board): PaceHistory refresh first, then the roster pull every 5 min 5:15-7:00 PM station-local.
+  // Lifetime routes (TWF Dashboard, Tenured Workforce DAs): checked daily, written only when a newer week appears.
+  { job: 'lifetime-routes', stations: ['DII5'], at: ['6:15'] },
   { job: 'pace-history', stations: ['DII5'], at: ['16:45'] },
   { job: 'roster', stations: ['DII5', 'DII4'], at: fiveMin('17:15', '19:00') },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
