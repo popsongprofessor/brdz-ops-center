@@ -17,6 +17,18 @@ const NEXT_PAGE = `(() => { const b = document.querySelector('button[aria-label=
   if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false; b.click(); return true; })()`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Real mouse click on the grid's own "Go to next page" arrow (FleetOS ignores a script click). Page navigation only.
+async function nextPage(tab) {
+  const page = tab.page;
+  if (!page || !page.locator) return tab.evaluate(NEXT_PAGE).catch(() => false);
+  const b = page.locator('button[aria-label="Go to next page"], button[aria-label="Next page"], button[title="Go to next page"]').first();
+  try {
+    if (!(await b.count()) || !(await b.isEnabled())) return false;
+    await b.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+    await b.click({ timeout: 10000 });
+    return true;
+  } catch (e) { return false; }
+}
 function onTracker(u) { try { const x = new URL(u); return x.host === new URL(TRACKER).host && /^\/vehicles/.test(x.pathname); } catch (e) { return false; } }
 
 // -> { ok, rows, readAt, showing, partial, reason }
@@ -35,24 +47,25 @@ async function readCharge(browser, { url = TRACKER, maxMs = 60000, pollMs = 1000
     }
     // FleetOS shows 25 vans per page ("Showing 25 / 53 vehicles"): read a page, press the grid's own "next page" arrow
     // (page navigation only, no setting is changed), repeat. Rows are keyed by VIN last 6, so a page read twice adds nothing.
-    const byVin = {}; let readAt = null, showing = null;
+    const byVin = {}; let readAt = null, showing = null, pages = 0, stop = 'done';
     for (let page = 0; page < 10; page++) {
       const before = await tab.evaluate(FIRST_ROW).catch(() => '');
       const o = JSON.parse(await tab.evaluate(COLLECT));
       if (o.error) { if (page) break; return { ok: false, reason: 'FleetOS: ' + o.error }; }
-      (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; });
+      (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; }); pages++;
       readAt = readAt || o.readAt; showing = (await tab.evaluate(TOTAL).catch(() => null)) || o.showing || showing;
       if (showing != null && Object.keys(byVin).length >= showing) break;
-      const moved = await tab.evaluate(NEXT_PAGE).catch(() => false);
-      if (!moved) break;
+      const moved = await nextPage(tab);
+      if (!moved) { stop = 'next-page button not clickable'; break; }
       let changed = false;
-      for (let i = 0; i < 20 && !changed; i++) { await sleep(500); changed = (await tab.evaluate(FIRST_ROW).catch(() => before)) !== before; }
-      if (!changed) break;
+      for (let i = 0; i < 30 && !changed; i++) { await sleep(500); changed = (await tab.evaluate(FIRST_ROW).catch(() => before)) !== before; }
+      if (!changed) { stop = 'page did not change after next-page click'; break; }
       await sleep(800);
     }
     const rows = Object.values(byVin);
     if (!rows.length) return { ok: false, reason: 'FleetOS: no vehicle rows read' };
-    return { ok: true, rows, readAt, showing, partial: showing != null && rows.length < showing };
+    const partial = showing != null && rows.length < showing;
+    return { ok: true, rows, readAt, showing, partial, pages, stop: partial ? stop : 'done' };
   } catch (e) { return { ok: false, reason: 'FleetOS read failed: ' + e.message }; }
   finally { await tab.close(); }
 }
