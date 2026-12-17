@@ -26,6 +26,16 @@ class Slack {
     }
     return out.sort((a, b) => b.postedMs - a.postedMs);
   }
+  // Plain messages since oldestMs (oldest first): { user, text, postedMs }. Read-only.
+  async messagesSince(channel, oldestMs) {
+    const out = []; let cursor = '';
+    for (let page = 0; page < 5; page++) {
+      const j = await this.call('conversations.history', Object.assign({ channel, oldest: String(oldestMs / 1000), limit: '200' }, cursor ? { cursor } : {}));
+      for (const m of j.messages || []) out.push({ user: m.user || m.bot_id || '', text: String(m.text || ''), postedMs: Math.round(Number(m.ts) * 1000) });
+      cursor = j.response_metadata && j.response_metadata.next_cursor; if (!cursor) break;
+    }
+    return out.sort((a, b) => a.postedMs - b.postedMs);
+  }
   // Downloads to dir/<fileId>.<ext> (mode 600) with mtime = posted time, so read_miles.py orders by post time.
   async download(file, dir) {
     if (!/^https:\/\/files\.slack\.com\//.test(String(file.url || ''))) throw new Error('unexpected file URL for ' + file.id);

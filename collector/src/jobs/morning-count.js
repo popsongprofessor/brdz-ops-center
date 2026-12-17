@@ -2,10 +2,22 @@
 // Morning Route & Shift Count (Dispatch). Grok ran this as an AI browser routine with no script; here it is plain code.
 // At 8:30, 8:35, 8:40 and 8:45 station time: routes from the Cortex routes page, roster counts from the scheduling roster.
 // Writes COUNTS ONLY (never names or ids) to "BRDZ Morning Count Data", tab = station, one row per update.
-// Not ported yet: the Amazon reductions notices (Slack), which need a short summary of a message.
+// Reductions (Grok step A/G): Amazon staff messages in the station's Amazon Slack channel since midnight that mention reductions,
+// written as "<h:mm> <zone> – <message, trimmed>" on a 'reductions' row (no paraphrase, the message's own words; no names).
 const { STATIONS, SHEETS } = require('../config');
 const { parts } = require('../time');
 const X = require('../cortex');
+const { Slack } = require('../slack');
+const { env } = require('../config');
+const CHANNEL = { DII5: 'C0AF27EULAY', DII4: 'C0BHHGLTVSA' };
+const BRDZ_USERS = ['U0AFY7YF0N6', 'U0BTS74AJQM', 'U0CA03CK0J2'];   // BRDZ Dispatch, BRDZ Dii4 Dispatch, BRDZ Robot
+function reductionNotices(msgs, tz, zone) {
+  return msgs.filter(m => !BRDZ_USERS.includes(m.user) && /reduc/i.test(m.text)).map(m => {
+    const t = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(m.postedMs)).replace(/\s?[AP]M$/i, '');
+    const text = m.text.replace(/<@[A-Z0-9]+>/g, '@someone').replace(/<([^|>]+)\|([^>]+)>/g, '$2').replace(/\s+/g, ' ').trim();
+    return `${t} ${zone} – ${text.length > 220 ? text.slice(0, 217) + '…' : text}`;
+  });
+}
 
 // Grok's rules (SPECS.md §1 C): per person, today's work blocks (reservationsMap) and shifts (shiftAssignmentsMap).
 function countRoster(roster, day) {
@@ -40,7 +52,26 @@ function row(day, slot, rc, roster, extraNotes) {
   return [day, slot, 'routes', rc ? rc.total : '', v(k.drivers), v(k.bud), v(k.lead_da), v(k.training), v(k.van_maintenance), '', notes];
 }
 
-async function run({ browser, sink, station, slot, log = () => {}, routeOpts = {} }) {
+async function runReductions({ sink, station, slot, log = () => {}, slack, now = Date.now() }) {
+  const tz = STATIONS[station].tz, day = parts(now, tz).date, p = parts(now, tz);
+  slack = slack || new Slack({ token: env('SLACK_BOT_TOKEN') });
+  let notes;
+  try { notes = reductionNotices(await slack.messagesSince(CHANNEL[station], now - (p.mins * 60 + p.s) * 1000), tz, STATIONS[station].zone || ''); }
+  catch (e) { log(`morning-count ${station} ${slot} reductions: Slack read failed (${e.message})`); return { error: e.message }; }
+  const r = [day, slot, 'reductions', '', '', '', '', '', '', notes.length ? notes.join('; ') : 'No reduction notices yet', ''];
+  await sink.write(SHEETS.morningCount, [{ op: 'upsertRow', tab: station, keyCols: [0, 1, 2], keys: [day, slot, 'reductions'], row: r }], `morning-count-${station}-reductions`);
+  log(`morning-count ${station} ${slot} reductions: ${notes.length} notice(s)`);
+  return { row: r };
+}
+
+async function run(opts) {
+  if (/^(8:50|9:00|9:05)$/.test(opts.slot || '') ) { const out = {}; if (opts.slot !== '8:50') Object.assign(out, await runRoutes(opts)); out.reductions = await runReductions(opts); return out; }
+  const r = await runRoutes(opts);
+  if (opts.slot === '8:40') r.reductions = await runReductions(opts);
+  return r;
+}
+
+async function runRoutes({ browser, sink, station, slot, log = () => {}, routeOpts = {} }) {
   const tz = STATIONS[station].tz, now = Date.now(), day = parts(now, tz).date;
   slot = slot || `${parts(now, tz).h}:${String(parts(now, tz).mi).padStart(2, '0')}`;
   const o = await X.openRoutes(browser, station, day, routeOpts);
@@ -62,4 +93,4 @@ async function run({ browser, sink, station, slot, log = () => {}, routeOpts = {
   } finally { await o.tab.close(); }
 }
 
-module.exports = { countRoster, countRoutes, row, run, HEAD };
+module.exports = { countRoster, countRoutes, row, run, runRoutes, runReductions, reductionNotices, HEAD };

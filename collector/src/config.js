@@ -40,7 +40,9 @@ const TIMETABLE = [
   // Van Affinity morning Fleet rebuild: one run for both stations (Grok: 7:45 AM ET), keyed on DII5's clock.
   // + evening refresh before the night roster builds (Clifford, 2026-12-17): 5:05 PM ET, ahead of DII5's 5:15 PM roster pull.
   { job: 'van-affinity', stations: ['DII5'], at: ['7:45', '17:05'] },
-  { job: 'morning-count', stations: ['DII5', 'DII4'], at: ['8:30', '8:35', '8:40', '8:45'] },
+  // Routes + roster at 8:30-8:45 and 9:00 (DII5) / 9:05 (DII4); reductions from Slack at 8:40, 8:50 and 9:00 / 9:05 (Grok's times).
+  { job: 'morning-count', stations: ['DII5'], at: ['8:30', '8:35', '8:40', '8:45', '8:50', '9:00'] },
+  { job: 'morning-count', stations: ['DII4'], at: ['8:30', '8:35', '8:40', '8:45', '8:50', '9:05'] },
   // EDV map (Grok: start 8:40, re-check Slack every 3 min to 9:15, revision watch every 15 min to 10:30). Slack-only unless a new file is there.
   { job: 'edv', stations: ['DII5', 'DII4'], at: ['8:40', '8:45', '8:50', '8:55', '9:00', '9:05', '9:10', '9:15', '9:30', '9:45', '10:00', '10:15', '10:30'] },
   // Keep the Rivian FleetOS session warm (it signs out when idle). One quick page visit, nothing read.

@@ -47,7 +47,8 @@ test('Morning Count: timetable fires 8:30, 8:35, 8:40, 8:45 station time', () =>
   assert.deepStrictEqual(due.map(d => d.station + ' ' + d.slot), ['DII5 8:30']);
   const fired = new Set(['8:30', '8:35', '8:40'].map(t => `morning-count:DII4:2026-12-17:${t}`));
   assert.deepStrictEqual(dueSlots(MC, STATIONS, Date.parse('2026-12-17T14:45:00Z'), fired).map(d => d.station + ' ' + d.slot), ['DII4 8:45']);
-  assert.deepStrictEqual(MC[0].at, ['8:30', '8:35', '8:40', '8:45']);
+  assert.deepStrictEqual(MC[0].at, ['8:30', '8:35', '8:40', '8:45', '8:50', '9:00']);
+  assert.deepStrictEqual(MC[1].at, ['8:30', '8:35', '8:40', '8:45', '8:50', '9:05']);
 });
 
 async function fakeCortex(ctx, { routes, rosterBody, signIn }) {
@@ -95,4 +96,19 @@ test('Morning Count: roster failure still writes routes; sign-in writes a needs-
     const r = await M.run({ browser: new Browser({ contextFactory: async () => ctx }), sink, station: ST, slot: '8:40', routeOpts: { stableMs: 1500, pollMs: 300 } });
     assert.ok(r.signIn); assert.strictEqual(written.length, 1); assert.match(written[0].row[10], /Needs attention: Cortex sign-in needed/);
   } finally { await b.close(); }
+});
+
+test('Morning Count: reductions row from Amazon messages in Slack (BRDZ accounts ignored, no names)', async () => {
+  const now = Date.parse('2026-12-17T13:41:00Z'), at = m => Date.parse('2026-12-17T13:' + m + ':00Z');
+  const slack = { messagesSince: async () => [
+    { user: 'UAMZ1', text: 'Hi <@U123> reductions will NOT be used as flex routes today', postedMs: at('20') },
+    { user: 'U0AFY7YF0N6', text: 'reductions noted', postedMs: at('25') },
+    { user: 'UAMZ2', text: 'Good morning team', postedMs: at('26') }] };
+  const written = [], sink = { write: async (id, ops) => written.push(...ops) };
+  const r = await M.runReductions({ sink, station: 'DII5', slot: '8:40', log: () => {}, slack, now });
+  assert.deepStrictEqual(r.row.slice(0, 3), ['2026-12-17', '8:40', 'reductions']);
+  assert.strictEqual(r.row[9], '8:20 ET – Hi @someone reductions will NOT be used as flex routes today');
+  assert.deepStrictEqual(written[0].keys, ['2026-12-17', '8:40', 'reductions']);
+  const none = await M.runReductions({ sink, station: 'DII4', slot: '9:05', log: () => {}, slack: { messagesSince: async () => [] }, now });
+  assert.strictEqual(none.row[9], 'No reduction notices yet');
 });
