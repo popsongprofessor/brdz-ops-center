@@ -9,8 +9,10 @@ const COLLECT = fs.readFileSync(path.join(PIPE, 'collect-fleetos.js'), 'utf8').r
 const FIX = require(path.join(PIPE, 'fix-fleetos-rows.js'));
 const TRACKER = 'https://business.rivian.com/vehicles/tracker';
 // Showing "25 / 53": the second number is the whole fleet. The collector script takes the first number when there is no slash.
-// Signature of the page shown: the first data row's text (live rows may have no data-id).
-const FIRST_ROW = `(() => { const r = Array.from(document.querySelectorAll('[role=row]')).find(x => x.querySelector('[role=gridcell]')); return r ? (r.innerText || r.textContent || '').replace(/\\s+/g, ' ').slice(0, 80) : ''; })()`;
+// Signature of the page shown: the pager's "26-50 of 53" counter plus the first data row (live cells are role=cell, not gridcell).
+const FIRST_ROW = `(() => { const t = (document.body.innerText || '').replace(/\\s+/g, ' '); const c = t.match(/\\d+\\s*[-\u2013\u2014]\\s*\\d+\\s+of\\s+\\d+/i);
+  const r = document.querySelector('[role=row][data-id]') || Array.from(document.querySelectorAll('[role=row]')).find(x => x.querySelector('[role=gridcell],[role=cell]'));
+  return (c ? c[0] : '') + '|' + (r ? (r.getAttribute('data-id') || '') + ':' + (r.innerText || r.textContent || '').replace(/\\s+/g, ' ').slice(0, 80) : ''); })()`;
 // Whole-fleet count from "Showing 25 / 53 vehicles" (also "of"), read from the page itself; null if not shown.
 const TOTAL = `(() => { const t = (document.body.innerText || '') + ' ' + (document.body.textContent || ''); const m = t.replace(/\\s+/g, ' ').match(/Showing\\s*(\\d+)\\s*(?:\\/|of)\\s*(\\d+)/i) || t.match(/Showing\\s*(\\d+)\\s*vehicles/i); return m ? +(m[2] || m[1]) : null; })()`;
 const NEXT_PAGE = `(() => { const b = document.querySelector('button[aria-label="Go to next page"], button[aria-label="Next page"], button[title="Go to next page"]');

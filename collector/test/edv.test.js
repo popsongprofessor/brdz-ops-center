@@ -40,8 +40,8 @@ const lc = new Date(Date.now() - 3600000).toLocaleString('en-US', { month: 'shor
 const VANS = [['7FCEHEB78PN006707', '616707', '180 mi', 'Charging Complete', '95%'], ['7FCEHEB21PN006534', '661534', '60 mi', 'Ready to Charge', '20%'], ['7FCEHEB33PN008844', '658844', '-', 'Charging', '47%']];
 const COLS = [['name', 'Name'], ['remainingRange', 'Distance to Empty'], ['chargerState', 'Charging Status'], ['charge', 'State of Charge'], ['mileage', 'Mileage'], ['latLon', 'Latitude, Longitude'], ['lastUpdatedAt', 'Last Contact']];
 function fleetosHtml(vans) {
-  const hdr = (f, l, i) => `<div role="columnheader" aria-colindex="${i}" data-field="${f}"><div>${l}</div></div>`, cell = (f, v, i) => `<div role="gridcell" aria-colindex="${i}" data-field="${f}">${v}</div>`;
-  let h = `<div>Showing ${vans.length} / ${VANS.length} vehicles</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
+  const hdr = (f, l, i) => `<div role="columnheader" aria-colindex="${i}" data-field="${f}"><div>${l}</div></div>`, cell = (f, v, i) => `<div role="cell" aria-colindex="${i}" data-field="${f}">${v}</div>`;
+  let h = `<div>Showing ${vans.length} / ${VANS.length} vehicles</div><div>${VANS.indexOf(vans[0]) + 1}\u2013${VANS.indexOf(vans[0]) + vans.length} of ${VANS.length}</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
   vans.forEach((v, j) => { const n = VANS.indexOf(v); const vals = { name: v[1], remainingRange: v[2], chargerState: v[3], charge: v[4], mileage: '12,345 mi', latLon: '41.44340133, -87.33089447', lastUpdatedAt: lc };
     h += `<div role="row" aria-rowindex="${n + 2}">${cell('vin', v[0] + '<br><br>' + v[2] + ' / ' + v[4], 1)}</div><div role="row" aria-rowindex="${n + 2}">${COLS.map((c, k) => cell(c[0], vals[c[0]], k + 2)).join('')}</div>`; });
   return h + '</div>';
