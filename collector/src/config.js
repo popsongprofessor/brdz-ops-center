@@ -17,7 +17,8 @@ const LEGACY = path.resolve(__dirname, '..', '..', 'sites', 'squarespace-blocks'
 // Sheets the site already reads (unchanged, so the site keeps working).
 const SHEETS = {
   dvic: '1ZBR5dROxeGZOSBHVCg_X781gMOyylxXzCDK6qPVm59M',  // "BRDZ DVIC Data": tabs Status + Rows_<station>
-  lateRts: '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg'  // "BRDZ Late RTS Data": tab Snapshots
+  lateRts: '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg', // "BRDZ Late RTS Data": tab Snapshots
+  morningCount: '1u7jm6jvJVzrJ0OXtwfs_8VP1Jzf1oxEZxWuoQSIw6zs' // "BRDZ Morning Count Data": tabs DII5, DII4
 };
 // every 30 min at :15 and :45, station-local, from..to inclusive ("H:MM")
 function halfHours(from, to) {
@@ -28,6 +29,7 @@ function halfHours(from, to) {
 
 // Timetable, station-local "H:MM" (24 h). Clifford, 2026-12-16: DVIC at 11:30, 12:00, 12:30, 1:00, 1:30, 2:00 local per station.
 const TIMETABLE = [
+  { job: 'morning-count', stations: ['DII5', 'DII4'], at: ['8:30', '8:35', '8:40', '8:45'] },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },

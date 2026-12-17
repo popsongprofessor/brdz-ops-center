@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count') };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,10 +41,10 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15 };
-function enqueue(job, station, trigger) {
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4 };
+function enqueue(job, station, trigger, slot) {
   return queue.add(`${job}:${station}`, async () => {
-    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive });
+    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot });
     if (r && r.signIn) log('*** CORTEX SIGN-IN NEEDED: open the collector Chrome window on the Mac mini and sign in. ***');
   }, { timeoutMs: (TIME_LIMIT_MIN[job] || 8) * 60000 });
 }
@@ -83,7 +83,7 @@ async function main() {
   log(`collector started (${sink.dryRun ? 'DRY RUN, nothing written to sheets' : 'writing to sheets'})`);
   const fired = loadFired();
   const tick = () => {
-    for (const s of dueSlots(TIMETABLE, STATIONS, Date.now(), fired)) { fired.add(s.key); enqueue(s.job, s.station, 'auto'); log(`due: ${s.key}`); }
+    for (const s of dueSlots(TIMETABLE, STATIONS, Date.now(), fired)) { fired.add(s.key); enqueue(s.job, s.station, 'auto', s.slot); log(`due: ${s.key}`); }
     saveFired(fired);
   };
   tick(); setInterval(tick, 30000); pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
