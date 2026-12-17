@@ -68,12 +68,13 @@ export function buildStandup(routes: StandupRoute[], table: StandupTable): Stand
 
 function title(station: string, dateLabel: string) { return `${station} stand-up times · ${dateLabel}` }
 
-/** Plain text for Discord: one block per stand-up time, drivers listed with route, wave and pad. */
+/** Plain text for Discord: one block per stand-up time, drivers listed with route and pad. No wave times anywhere (Clifford, Dec 17 2026):
+    the only time drivers see is their stand-up time. */
 export function standupText(station: string, dateLabel: string, summary: StandupSummary): string {
   const lines = [`**${title(station, dateLabel)}**`]
   for (const g of summary.groups) {
-    lines.push('', `**${g.standup} stand-up** (waves ${g.waves.join(', ')})`)
-    for (const r of g.routes) lines.push(`${r.driver || 'No driver'} · ${r.code} · ${r.wave}${r.pad ? ` · ${r.pad}` : ''}`)
+    lines.push('', `**${g.standup} stand-up**`)
+    for (const r of g.routes) lines.push(`${r.driver || 'No driver'} · ${r.code}${r.pad ? ` · ${r.pad}` : ''}`)
   }
   return lines.join('\n')
 }
@@ -84,7 +85,7 @@ export async function standupPng(station: string, dateLabel: string, summary: St
   const rows = Math.max(1, ...summary.groups.map((g) => g.routes.length))
   const FONT_NAME = 'bold 16px system-ui, -apple-system, Segoe UI, sans-serif'
   const FONT_INFO = '15px system-ui, -apple-system, Segoe UI, sans-serif'
-  const detail = (r: StandupRoute) => `${r.code} · ${r.wave.replace(' ', '')}${r.pad ? ` · ${r.pad}` : ''}`
+  const detail = (r: StandupRoute) => `${r.code}${r.pad ? ` · ${r.pad}` : ''}`
   const probe = document.createElement('canvas').getContext('2d')
   const measure = (font: string, t: string) => { if (!probe) return t.length * 9; probe.font = font; return probe.measureText(t).width }
   const all = summary.groups.flatMap((g) => g.routes)
@@ -121,7 +122,7 @@ export async function standupPng(station: string, dateLabel: string, summary: St
     ctx.fillText(`${g.standup} stand-up`, x + 12, y + 30)
     ctx.fillStyle = '#52525b'
     ctx.font = '15px system-ui, -apple-system, Segoe UI, sans-serif'
-    ctx.fillText(`Waves ${g.waves.join(', ')} · ${g.routes.length} driver${g.routes.length === 1 ? '' : 's'}`, x + 12, y + 50)
+    ctx.fillText(`${g.routes.length} driver${g.routes.length === 1 ? '' : 's'}`, x + 12, y + 50)
     g.routes.forEach((r, j) => {
       const ry = y + groupHead + 18 + j * rowH
       ctx.fillStyle = '#111111'

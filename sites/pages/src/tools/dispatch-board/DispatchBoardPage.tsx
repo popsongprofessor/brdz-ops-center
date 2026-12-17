@@ -287,7 +287,7 @@ export function DispatchBoardPage() {
 
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <h3 className="mb-1 text-lg font-extrabold">Step 4c · Stand-up summary for Discord</h3>
-        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Which stand-up each driver goes to, from their wave. Post it by 9:30 AM.</p>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Which stand-up each driver goes to, worked out from their wave. Only stand-up times are shown, never wave times. This preview, the image and the copied text all match. Post it by 9:30 AM.</p>
         <details className="mb-3">
           <summary className="cursor-pointer text-sm font-bold">Stand-up times by wave ({station})</summary>
           <div className="mt-2 flex flex-wrap gap-3">
@@ -307,8 +307,8 @@ export function DispatchBoardPage() {
               {standup.groups.map((g) => (
                 <div key={g.standup} className="rounded-[12px] border border-[var(--br-line)] bg-[#fafafa] p-3">
                   <div className="text-lg font-extrabold text-[var(--br-red)]">{g.standup} stand-up</div>
-                  <div className="mb-1 text-[12px] text-[var(--br-muted)]">Waves {g.waves.join(', ')} · {g.routes.length} drivers</div>
-                  <ul className="text-sm">{g.routes.map((r) => <li key={r.code}><b>{r.driver || 'No driver'}</b> · {r.code} · {r.wave}{r.pad ? ` · ${r.pad}` : ''}</li>)}</ul>
+                  <div className="mb-1 text-[12px] text-[var(--br-muted)]">{g.routes.length} driver{g.routes.length === 1 ? '' : 's'}</div>
+                  <ul className="text-sm">{g.routes.map((r) => <li key={r.code}><b>{r.driver || 'No driver'}</b> · {r.code}{r.pad ? ` · ${r.pad}` : ''}</li>)}</ul>
                 </div>
               ))}
             </div>
