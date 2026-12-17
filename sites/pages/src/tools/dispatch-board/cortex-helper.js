@@ -63,8 +63,8 @@
     if (/large/i.test(s)) return 'L';
     return 'Other';
   }
-  /* Clifford Dec 17 2026: never put Cycle 1 drivers on Cycle 0 blocks. Cycle 0 = waves that start before 10:00 AM. */
-  var C0_BEFORE = 10 * 60;
+  /* Clifford Dec 17 2026: never put Cycle 1 drivers on Cycle 0 blocks. Cycle 0 = waves that start before 9:00 AM. */
+  var C0_BEFORE = 9 * 60;
   var waves = Array.from(document.querySelectorAll('[role=button][aria-controls]')).map(function (h) {
     var body = document.getElementById(h.getAttribute('aria-controls')); var m = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(h.textContent || '');
     if (!body || !m) return null; var min = (+m[1] % 12) * 60 + +m[2] + (/pm/i.test(m[3]) ? 720 : 0);
@@ -151,7 +151,13 @@
     var tries = [name, p[0] + ' ' + p[p.length - 1], p[p.length - 1]];
     var opt = null;
     for (var i = 0; i < tries.length && !opt; i++) opt = await search(row.input, tries[i], function (os) { return matchDriver(os, name); });
-    if (!opt) { setNative(row.input, ''); closeList(row.input); return { ok: false, why: 'not found in the Cortex driver list (check the spelling)' }; }
+    if (!opt) {
+      setNative(row.input, ''); closeList(row.input);
+      /* Cortex hides a driver who is already staged on another block, e.g. a Cycle 0 row this helper skips. */
+      var elsewhere = Array.from(document.querySelectorAll('input[aria-label="Select DA"]')).find(function (inp) { return inp !== row.input && matchDriver([{ getAttribute: function () { return valueText(inp); } }], name); });
+      if (elsewhere) { var wv = waveOf(elsewhere); return { ok: false, why: 'already on another block' + (wv ? ' in the ' + wv.label + ' wave' : '') + ': clear that row first' }; }
+      return { ok: false, why: 'not found in the Cortex driver list (check the spelling)' };
+    }
     if (/overlapping/i.test(groupOf(opt))) { setNative(row.input, ''); closeList(row.input); return { ok: false, why: 'already on an overlapping block in Cortex' }; }
     var got = norm(optName(opt));
     press(opt);
@@ -168,7 +174,9 @@
     if (!opt) { setNative(row.van, ''); closeList(row.van); return { ok: false, why: (num ? '#' + num + ' ' : '') + (w.van || '') + ' not in the Cortex van list' }; }
     var label = first(opt);
     press(opt);
-    var ok = await waitFor(function () { var v = norm(valueText(row.van)); return v && (v === norm(label) || norm(label).indexOf(v.replace(/ *\.\.\.$/, '')) === 0); }, 2500);
+    /* Dec 17 live run: the shown value can carry badges or be cut short, so accept the van number or the name at the start. */
+    var nl = norm(label), nn = num ? new RegExp('^#?\\s*' + num + '\\b') : null;
+    var ok = await waitFor(function () { var raw = valueText(row.van) || (row.van.closest('td') || {}).textContent || ''; var v = norm(raw); return v && (v.indexOf(nl) === 0 || nl.indexOf(v) === 0 || (nn && nn.test(raw.trim()))); }, 2500);
     return ok ? { ok: true, label: label } : { ok: false, why: 'Cortex did not take ' + label };
   }
 })();
