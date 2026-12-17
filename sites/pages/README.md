@@ -31,6 +31,7 @@ The station toggle is shared. It is stored in `localStorage` under `brdzStation`
 
 | Path | Tool |
 | --- | --- |
+| `/dispatch/board` | Daily Dispatch Board (part 1: today's list with dispatcher overrides, route sheet stamping with text recognition, pads by wave, stand-up summary image and Discord text; steps 1-3 link to the current tools) |
 | `/dispatch/morning-count` | Morning Route & Shift Count |
 | `/dispatch/dvic` | DVIC 90-Second Compliance (Refresh and Text post the existing Google Form) |
 | `/dispatch/late-rts` | Late RTS Risk, including the scorecard pace switch, recommended swaps, and on-road Refresh |
