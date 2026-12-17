@@ -37,6 +37,8 @@ const TIMETABLE = [
   { job: 'morning-count', stations: ['DII5', 'DII4'], at: ['8:30', '8:35', '8:40', '8:45'] },
   // EDV map (Grok: start 8:40, re-check Slack every 3 min to 9:15, revision watch every 15 min to 10:30). Slack-only unless a new file is there.
   { job: 'edv', stations: ['DII5', 'DII4'], at: ['8:40', '8:45', '8:50', '8:55', '9:00', '9:05', '9:10', '9:15', '9:30', '9:45', '10:00', '10:15', '10:30'] },
+  // Keep the Rivian FleetOS session warm (it signs out when idle). One quick page visit, nothing read.
+  { job: 'fleetos-keepalive', stations: ['DII5'], at: halfHours('6:00', '22:30') },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },

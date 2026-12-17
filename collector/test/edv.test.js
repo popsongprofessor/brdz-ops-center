@@ -31,16 +31,18 @@ async function fakeCortex(ctx) {
     if (u.pathname === '/fleet-management/api/vehicles') return r.fulfill({ json: { data: { vehicles: VANS.map(v => ({ vin: v[0], dspVehicleId: 'EX-' + v[1], status: 'ACTIVE', stationCode: 'DII4' })) } } });
     return r.fulfill({ status: 404, body: '' });
   });
-  await ctx.route('https://business.rivian.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body>' + fleetosHtml() + '</body></html>' }));
+  await ctx.route('https://business.rivian.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body><div id="g"></div><button aria-label="Go to next page" id="nx">&gt;</button><script>' +
+    'var P=' + JSON.stringify([fleetosHtml(VANS.slice(0, 2)), fleetosHtml(VANS.slice(2))]) + ',p=0;document.getElementById("g").innerHTML=P[0];' +
+    'document.getElementById("nx").onclick=function(){if(p+1<P.length){p++;setTimeout(function(){document.getElementById("g").innerHTML=P[p];document.getElementById("nx").disabled=p+1>=P.length;},300);}};</script></body></html>' }));
 }
 // Rivian FleetOS tracker, Dec 12 2026 MUI layout (same mock as Grok's fleetos-mui.test.js). EXAMPLE DATA.
 const lc = new Date(Date.now() - 3600000).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const VANS = [['7FCEHEB78PN006707', '616707', '180 mi', 'Charging Complete', '95%'], ['7FCEHEB21PN006534', '661534', '60 mi', 'Ready to Charge', '20%'], ['7FCEHEB33PN008844', '658844', '-', 'Charging', '47%']];
 const COLS = [['name', 'Name'], ['remainingRange', 'Distance to Empty'], ['chargerState', 'Charging Status'], ['charge', 'State of Charge'], ['mileage', 'Mileage'], ['latLon', 'Latitude, Longitude'], ['lastUpdatedAt', 'Last Contact']];
-function fleetosHtml() {
+function fleetosHtml(vans) {
   const hdr = (f, l, i) => `<div role="columnheader" aria-colindex="${i}" data-field="${f}"><div>${l}</div></div>`, cell = (f, v, i) => `<div role="gridcell" aria-colindex="${i}" data-field="${f}">${v}</div>`;
-  let h = `<div>Showing ${VANS.length} vehicles</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
-  VANS.forEach((v, n) => { const vals = { name: v[1], remainingRange: v[2], chargerState: v[3], charge: v[4], mileage: '12,345 mi', latLon: '41.44340133, -87.33089447', lastUpdatedAt: lc };
+  let h = `<div>Showing ${vans.length} / ${VANS.length} vehicles</div><div role="grid"><div class="pinned-left">${hdr('vin', 'VIN', 1)}</div><div role="row" aria-rowindex="1">${COLS.map((c, k) => hdr(c[0], c[1], k + 2)).join('')}</div>`;
+  vans.forEach((v, j) => { const n = VANS.indexOf(v); const vals = { name: v[1], remainingRange: v[2], chargerState: v[3], charge: v[4], mileage: '12,345 mi', latLon: '41.44340133, -87.33089447', lastUpdatedAt: lc };
     h += `<div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${cell('vin', v[0] + '<br><br>' + v[2] + ' / ' + v[4], 1)}</div><div role="row" data-id="0-${n}" aria-rowindex="${n + 2}">${COLS.map((c, k) => cell(c[0], vals[c[0]], k + 2)).join('')}</div>`; });
   return h + '</div>';
 }

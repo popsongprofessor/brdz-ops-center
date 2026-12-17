@@ -8,6 +8,10 @@ const PIPE = path.join(LEGACY, 'edv-map', 'pipeline');
 const COLLECT = fs.readFileSync(path.join(PIPE, 'collect-fleetos.js'), 'utf8').replace(/\s*;?\s*$/, '');
 const FIX = require(path.join(PIPE, 'fix-fleetos-rows.js'));
 const TRACKER = 'https://business.rivian.com/vehicles/tracker';
+// Showing "25 / 53": the second number is the whole fleet. The collector script takes the first number when there is no slash.
+const FIRST_ROW = `(() => { const r = document.querySelector('[role=row][data-id]'); return r ? r.getAttribute('data-id') + '|' + r.innerText.slice(0, 40) : ''; })()`;
+const NEXT_PAGE = `(() => { const b = document.querySelector('button[aria-label="Go to next page"], button[aria-label="Next page"], button[title="Go to next page"]');
+  if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false; b.click(); return true; })()`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function onTracker(u) { try { const x = new URL(u); return x.host === new URL(TRACKER).host && /^\/vehicles/.test(x.pathname); } catch (e) { return false; } }
@@ -26,13 +30,33 @@ async function readCharge(browser, { url = TRACKER, maxMs = 60000, pollMs = 1000
       if (ready) { await sleep(1500); break; }
       if (Date.now() - t0 > maxMs) return { ok: false, reason: 'FleetOS vehicle list did not load' };
     }
-    const o = JSON.parse(await tab.evaluate(COLLECT));
-    if (o.error) return { ok: false, reason: 'FleetOS: ' + o.error };
-    const fx = FIX.fix(o), rows = fx.rows || [];
+    // FleetOS shows 25 vans per page ("Showing 25 / 53 vehicles"): read a page, press the grid's own "next page" arrow
+    // (page navigation only, no setting is changed), repeat. Rows are keyed by VIN last 6, so a page read twice adds nothing.
+    const byVin = {}; let readAt = null, showing = null;
+    for (let page = 0; page < 10; page++) {
+      const before = await tab.evaluate(FIRST_ROW).catch(() => '');
+      const o = JSON.parse(await tab.evaluate(COLLECT));
+      if (o.error) { if (page) break; return { ok: false, reason: 'FleetOS: ' + o.error }; }
+      (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; });
+      readAt = readAt || o.readAt; showing = o.showing;
+      if (showing != null && Object.keys(byVin).length >= showing) break;
+      const moved = await tab.evaluate(NEXT_PAGE).catch(() => false);
+      if (!moved) break;
+      let changed = false;
+      for (let i = 0; i < 20 && !changed; i++) { await sleep(500); changed = (await tab.evaluate(FIRST_ROW).catch(() => before)) !== before; }
+      if (!changed) break;
+      await sleep(800);
+    }
+    const rows = Object.values(byVin);
     if (!rows.length) return { ok: false, reason: 'FleetOS: no vehicle rows read' };
-    const partial = o.showing != null && rows.length < o.showing;
-    return { ok: true, rows, readAt: o.readAt, showing: o.showing, partial };
+    return { ok: true, rows, readAt, showing, partial: showing != null && rows.length < showing };
   } catch (e) { return { ok: false, reason: 'FleetOS read failed: ' + e.message }; }
   finally { await tab.close(); }
 }
-module.exports = { readCharge, TRACKER, onTracker };
+// Keeps the FleetOS session alive between morning reads: opens the tracker, waits for it to load, closes. Clicks nothing.
+async function touch(browser, { url = TRACKER, waitMs = 20000 } = {}) {
+  const tab = await browser.openTab();
+  try { await tab.goto(url); await sleep(waitMs); return { ok: onTracker(tab.url()) }; }
+  finally { await tab.close(); }
+}
+module.exports = { readCharge, touch, TRACKER, onTracker };
