@@ -27,8 +27,11 @@ function reduce(frames, pulledAt) {
     let j; try { j = typeof f === 'string' ? JSON.parse(f) : f; } catch (e) { continue; }
     const rows = j && Array.isArray(j.data) ? j.data : null; if (!rows) continue;
     for (const r of rows) {
-      const g = r && r.group, m = r && r.current && r.current.metrics;
-      if (!Array.isArray(g) || g.length !== COLS.length || !m || m.lifetime_routes == null) continue;
+      const g = r && r.group, raw = r && r.current && r.current.metrics;
+      // QuickSight labels metrics "<field id>.lifetime_routes"; match by the name at the end
+      const pick = n => { if (!raw) return null; if (raw[n] != null) return raw[n]; const k = Object.keys(raw).find(x => x.endsWith('.' + n)); return k ? raw[k] : null; };
+      const m = { lifetime_routes: pick('lifetime_routes'), routes_in_week: pick('routes_in_week') };
+      if (!Array.isArray(g) || g.length !== COLS.length || m.lifetime_routes == null) continue;
       const o = {}; COLS.forEach((k, i) => { o[k] = g[i] == null ? '' : String(g[i]); });
       if (!/^DII[45]$/i.test(o.station_code) || !o.transporter_id) continue;     // column order check
       const k = o.station_code.toUpperCase() + '|' + o.transporter_id, wk = o.week_end || (o.reporting_year + '-W' + o.reporting_week);
@@ -73,7 +76,10 @@ async function run({ browser, sink, log = () => {}, dataDir = env('DATA_DIR', '/
     frames.push(...c.frames); partial = partial || !!c.partial;
   }
   const rows = reduce(frames, new Date(now).toISOString()).filter(r => stations.includes(r[0]));
-  if (!rows.length) { log('lifetime-routes: no rows (' + notes.join('; ') + ')'); return { error: notes.join('; ') || 'no rows' }; }
+  if (!rows.length) {
+    if (frames.length) { const f = path.join(dataDir, 'lifetime-routes-unread.json'); fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(frames.slice(0, 3)).slice(0, 400000), { mode: 0o600 }); notes.push(frames.length + ' frame(s) came in but no rows matched; kept in ' + f); }
+    log('lifetime-routes: no rows (' + notes.join('; ') + ')'); return { error: notes.join('; ') || 'no rows' };
+  }
   const newest = rows.reduce((w, r) => r[5] > w ? r[5] : w, ''), got = [...new Set(rows.map(r => r[0]))];
   const sf = path.join(dataDir, 'lifetime-routes.json'); let state = {}; try { state = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
   const sig = got.join('+') + '|' + newest + '|' + rows.length;

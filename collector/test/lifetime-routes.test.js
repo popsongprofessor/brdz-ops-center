@@ -5,7 +5,7 @@ let chromium; try { ({ chromium } = require('playwright')); } catch (e) { chromi
 const { Browser } = require('../src/browser');
 const LR = require('../src/jobs/lifetime-routes');
 
-const row = (tid, name, wk, end, life, inWeek) => ({ group: ['BRDZ', 'DII5', '2026', String(wk), 'EMP' + tid, tid, name, '1', 'Active', 'ACTIVE', 'Tenured', end], current: { metrics: { lifetime_routes: life, routes_in_week: inWeek } } });
+const row = (tid, name, wk, end, life, inWeek) => ({ group: ['BRDZ', 'DII5', '2026', String(wk), 'EMP' + tid, tid, name, '1', 'Active', 'ACTIVE', 'Tenured', end], current: { metrics: { '6fc0ce4c-02ad-48fc-912b-487282581f7c.lifetime_routes': life, '6fc0ce4c-02ad-48fc-912b-487282581f7c.routes_in_week': inWeek, '!calc.abc.dsp_code.0.0': 1 } } });
 const FRAME = JSON.stringify({ cid: 'x', available: true, data: [row('T1', 'Ana Able', 50, '2026-12-12', 212, 5), row('T1', 'Ana Able', 49, '2026-12-05', 207, 4), row('T2', 'Nia New', 50, '2026-12-12', 12, 5), row('T2', 'Nia New', 49, '2026-12-05', 7, 3)] });
 
 test('Lifetime routes: newest week per driver, no Amazon employee ids, under-30 flagged', () => {
