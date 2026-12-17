@@ -224,13 +224,13 @@ export function cortexList(r: NightRoster, vanLabel: (vin4: string) => string): 
 
 /** Hand-off for the Cortex helper (Chrome bookmarklet on Edit Route Assignments). One row per driver who needs a work block,
  *  with the Cortex service type to match and the van to pick. Sweepers have no row: no work block (Clifford Dec 17 2026). */
-export interface CortexPayloadRow { driver: string; kind: string; service: string; van: string; vanNo: string; vin4: string }
+export interface CortexPayloadRow { driver: string; kind: string; nursery: boolean; service: string; van: string; vanNo: string; vin4: string }
 export interface CortexPayload { app: 'brdz-roster'; v: 1; station: string; date: string; approvedAt: string; rows: CortexPayloadRow[] }
 export function cortexPayload(r: NightRoster, station: string, date: string, van: (vin4: string) => { name: string; vanNo?: string } | undefined, now = new Date()): CortexPayload {
   const order = ['Nursery', 'ORE Driver', 'EDV', 'XL', 'L', 'CDV', 'Gas']
   const rows = r.rows
     .filter((x) => order.includes(x.kind))
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name))
-    .map((x) => { const v = x.vin4 ? van(x.vin4) : undefined; return { driver: x.name, kind: x.kind, service: SVC[x.kind] || '', van: v?.name || '', vanNo: v?.vanNo || '', vin4: x.vin4 || '' } })
+    .map((x) => { const v = x.vin4 ? van(x.vin4) : undefined; return { driver: x.name, kind: x.kind, nursery: !!x.nursery, service: SVC[x.kind] || '', van: v?.name || '', vanNo: v?.vanNo || '', vin4: x.vin4 || '' } })
   return { app: 'brdz-roster', v: 1, station, date, approvedAt: now.toISOString(), rows }
 }

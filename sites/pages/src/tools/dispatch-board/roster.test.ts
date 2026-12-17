@@ -112,6 +112,7 @@ describe('night roster', () => {
     expect(p.rows.every((x) => ['EDV', 'XL', 'L', 'CDV', 'Gas', 'Nursery', 'ORE Driver'].includes(x.kind))).toBe(true)
     expect(p.rows.length).toBe(r.rows.filter((x) => ['EDV', 'XL', 'L', 'CDV'].includes(x.kind)).length)
     expect(p.rows.find((x) => x.kind === 'EDV')?.service).toMatch(/Electric/)
+    expect(p.rows.every((x) => typeof x.nursery === 'boolean')).toBe(true)
   })
   it('treats a driver missing from Tenured Workforce DAs as under 30, and matches lifetime by transporter ID first', () => {
     const withTid: RosterInputs = { ...inp, drivers: inp.drivers.map((d) => (d.name === 'Slow Sam' ? { ...d, tid: 'A1B2' } : d)) }

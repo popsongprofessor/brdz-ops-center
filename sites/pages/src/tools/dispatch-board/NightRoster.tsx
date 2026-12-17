@@ -5,6 +5,7 @@ import { btn, btnPrimary, EmptyState, Note } from '../../components/ui'
 import { fetchSheetObjects } from '../../lib/gviz'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { fleetFromRows, TYPE_NAME, type VaFleetVan, type VaHistory, type VanType } from '../van-affinity/engine'
+import { CortexBookmark } from './CortexBookmark'
 import { buildNightRoster, cortexList, cortexPayload, KIND_LABEL, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
 
 interface Loaded { inp: RosterInputs; fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; at: number }
@@ -88,7 +89,7 @@ export function NightRoster({ station }: { station: StationId }) {
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : data ? '↻ Reload' : '▶ Build tomorrow\'s roster'}</button>
         </div>
       </div>
-      <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing is sent to Cortex: enter the list at the bottom in Edit Route Assignments by 7:00 PM.</p>
+      <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing goes to Cortex until you approve: then the BRDZ Roster bookmark fills Edit Route Assignments for you to check and save by 7:00 PM.</p>
       {msg ? <EmptyState title={msg.title} detail={msg.detail} bad={msg.bad} /> : null}
       {data && roster ? (
         <>
@@ -154,6 +155,7 @@ export function NightRoster({ station }: { station: StationId }) {
           <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(cortexList(roster, vanLabel)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy the list'}</button>
           <button type="button" className={`${btnPrimary} ml-2`} disabled={Object.keys(roster.overByType).length > 0} title={Object.keys(roster.overByType).length ? 'Fix the van types that have more drivers than work blocks first' : ''} onClick={() => { const p = cortexPayload(roster, station, data.inp.tomorrowDate, (v) => byVin[v]); void navigator.clipboard.writeText(JSON.stringify(p)).then(() => { setApproved(p.rows.length); setTimeout(() => setApproved(0), 4000) }) }}>{approved ? `Approved: ${approved} drivers copied` : 'Approve & copy for Cortex'}</button>
           <p className="mt-1 text-[12px] text-[var(--br-muted)]">Then open Edit Route Assignments in Cortex for tomorrow, click Edit assignments, and press the <b>BRDZ Roster</b> bookmark. It fills each row and colors it green or red. Nothing is saved until you click Save changes in Cortex.</p>
+          <CortexBookmark />
         </>
       ) : null}
     </section>
