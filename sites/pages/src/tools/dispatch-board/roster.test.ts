@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VaFleetVan } from '../van-affinity/engine'
-import { buildNightRoster, cortexList, cortexPayload, nameKey, splitGas, type RosterInputs } from './roster'
+import { buildNightRoster, cortexList, cortexPayload, extraDrivers, NO_VAN, nameKey, splitGas, type RosterInputs } from './roster'
 
 const van = (vin4: string, type: string, extra: Partial<VaFleetVan> = {}): VaFleetVan => ({ vin4, name: `VAN${vin4}`, type: type as VaFleetVan['type'], grounded: false, lastResort: false, unavailable: false, status: 'Operational', vin: '', vanNo: String(Number(vin4) % 100), ...extra })
 const drv = (name: string, extra: Record<string, unknown> = {}) => ({ name, block: 'Driver', co7: [], ncns7: false, pace: {}, aff: { EDV: 0, Gas: 0 }, edvOk: true, nursery: null, ...extra })
@@ -30,7 +30,7 @@ describe('night roster', () => {
     expect(['EDV', 'XL', 'L']).toContain(kind('Newbie One'))
     expect(kind('Fast Edv')).toBe('EDV')
     expect(['XL', 'L']).toContain(kind('Fast Gas'))
-    expect(kind('Slow Sam')).toBe('BUD')
+    expect(kind('Slow Sam')).toBe('Not needed')
     expect(r.rows.find((x) => x.name === 'Fast Edv')?.vin4).toBe('1002')
     expect(r.rows.find((x) => x.name === 'Nia Nursery')?.vin4).toMatch(/^(2001|3001|3002)$/)
     expect(r.lifetimeLoaded).toBe(true)
@@ -120,6 +120,14 @@ describe('night roster', () => {
     const r = buildNightRoster(withTid, { fleet, history, lifetime, picks: { type: {}, van: {} } })
     expect(r.rows.find((x) => x.name === 'Slow Sam')?.newDriver).toBe(false)
     expect(r.rows.find((x) => x.name === 'Newbie One')?.newDriver).toBe(true)
+  })
+  it('lets dispatch choose No van, and lists extra drivers instead of picking BUD at night', () => {
+    const r = buildNightRoster(inp, { fleet, history, lifetime: null, picks: { type: {}, van: { 'Fast Edv': NO_VAN } } })
+    const fe = r.rows.find((x) => x.name === 'Fast Edv')
+    expect(fe?.vin4).toBe('')
+    expect(fe?.vanFlag).toBe('')
+    expect(r.rows.some((x) => x.kind === 'BUD')).toBe(false)
+    expect(cortexList(r, (v) => v)).toContain('Extra drivers (' + extraDrivers(r).length + ')')
   })
   it('splits gas drivers by the van type they know best', () => {
     const out = splitGas(['A', 'B'], { XL: 1, L: 1, CDV: 0 }, { [nameKey('A')]: { L: 5 }, [nameKey('B')]: { XL: 2, L: 1 } }, {})

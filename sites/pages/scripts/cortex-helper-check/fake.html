@@ -1,11 +1,11 @@
 <!doctype html><html><body>
 <div role="dialog" aria-label="Welcome to Daily Dispatch"><button>Skip for now</button></div>
 <button id="edit">Edit assignments</button><button>Save changes</button>
-<div role="button" aria-controls="w0">8:00 AM 1 routes</div><div id="w0"><table><tbody id="tb0"></tbody></table></div><div role="button" aria-controls="w1">12:05 PM 7 routes</div><div id="w1"><table><tbody id="tb"></tbody></table></div>
+<div role="button" aria-controls="w0"><p>8:00 AM</p><p></p><p>1 routes</p></div><div id="w0"><table><tbody id="tb0"></tbody></table></div><div role="button" aria-controls="w1"><p>12:05 PM</p><p></p><p>10 routes</p></div><div id="w1"><table><tbody id="tb"></tbody></table></div>
 <script>
-const DRIVERS=[['Ana Alpha','Available'],['Ben Beta','Available'],['Cy Gamma','Available'],['Dee Delta','Assigned to an overlapping block'],['Eve Eps','Available'],['Frederick Griffin III','Available'],['Old Driver','Available']];
+const DRIVERS=[['Ana Alpha','Available'],['Ben Beta','Available'],['Cy Gamma','Available'],['Dee Delta','Assigned to an overlapping block'],['Eve Eps','Available'],['Frederick Griffin III','Available'],['Terrell Harris','Available'],['Anthony Randle','Available'],['Sergio Jarvis','Available'],['Sam Harris','Available'],['Old Driver','Available']];
 const VANS=['#12 BIGRED - 1234 - M','#4 LITTLERED - 9876 - M','#30 RIVI - 5555 - M'];
-const ROWS=[['','Standard Parcel - Extra Large Van - US',''],['TX1','Standard Parcel - Extra Large Van - US',''],['','Standard Parcel - Large Van',''],['','Standard Parcel Electric - Rivian MEDIUM',''],['','Standard Parcel Electric - Rivian MEDIUM','Old Driver'],['','Standard Parcel - Large Van','Eve Eps'],['','Custom Delivery Van','']];
+const ROWS=[['','Standard Parcel - Large Van',''],['','Standard Parcel - Large Van',''],['','Standard Parcel - Large Van',''],['','Standard Parcel - Extra Large Van - US',''],['TX1','Standard Parcel - Extra Large Van - US',''],['','Standard Parcel - Large Van',''],['','Standard Parcel Electric - Rivian MEDIUM',''],['','Standard Parcel Electric - Rivian MEDIUM','Old Driver'],['','Standard Parcel - Large Van','Eve Eps'],['','Custom Delivery Van','']];
 document.querySelector('[role=dialog] button').onclick=()=>document.querySelector('[role=dialog]').remove();
 let n=0;
 function select(label,items,initial){

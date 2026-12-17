@@ -6,7 +6,7 @@ import { fetchSheetObjects } from '../../lib/gviz'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { fleetFromRows, TYPE_NAME, type VaFleetVan, type VaHistory, type VanType } from '../van-affinity/engine'
 import { CortexBookmark } from './CortexBookmark'
-import { buildNightRoster, cortexList, cortexPayload, KIND_LABEL, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
+import { buildNightRoster, cortexList, cortexPayload, extraDrivers, KIND_LABEL, NO_VAN, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
 
 interface Loaded { inp: RosterInputs; fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; at: number }
 
@@ -44,7 +44,7 @@ async function loadNight(station: StationId): Promise<Loaded> {
   return { inp, fleet: fleetFromRows(fleetRows, station), history, lifetime, at: Date.now() }
 }
 
-const TYPE_PICKS: PickType[] = ['EDV', 'XL', 'L', 'CDV', 'Sweeper', 'BUD', 'Not needed']
+const TYPE_PICKS: PickType[] = ['EDV', 'XL', 'L', 'CDV', 'Sweeper', 'Not needed']
 
 export function NightRoster({ station }: { station: StationId }) {
   const cfg = STATIONS[station]
@@ -105,7 +105,7 @@ export function NightRoster({ station }: { station: StationId }) {
               return <div key={t} className={`rounded-[10px] border p-2 ${roster.overByType[t] ? 'border-[var(--br-bad)] bg-[var(--br-bad-bg)]' : 'border-[var(--br-line)]'}`}><div className="text-xs font-bold uppercase text-[var(--br-muted)]">{TYPE_NAME[t as VanType]}</div><div className="text-lg font-extrabold">{n} / {roster.needByType[t]}</div><div className="text-[11px] text-[var(--br-muted)]">drivers / routes · {roster.usableByType[t].ok} vans</div></div>
             })}
             <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">Nursery drivers</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.nursery).length}</div></div>
-            <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">BUD / not needed</div><div className="text-lg font-extrabold">{roster.rows.filter((r) => r.kind === 'BUD').length} / {roster.rows.filter((r) => r.kind === 'Not needed').length}</div></div>
+            <div className="rounded-[10px] border border-[var(--br-line)] p-2"><div className="text-xs font-bold uppercase text-[var(--br-muted)]">Extra drivers</div><div className="text-lg font-extrabold">{extraDrivers(roster).length}</div><div className="text-[11px] text-[var(--br-muted)]">no route tonight · BUD / VTO in the morning</div></div>
           </div>
           <div className="mb-3 overflow-x-auto">
             <table className="w-full border-collapse text-sm">
@@ -133,8 +133,9 @@ export function NightRoster({ station }: { station: StationId }) {
                       </td>
                       <td className="px-2 py-1.5">
                         {allowed.length ? (
-                          <select aria-label={`Van for ${r.name}`} className={`max-w-52 rounded border px-1 py-1 ${picks.van[r.name] ? 'border-[var(--br-red)]' : 'border-[var(--br-line)]'} ${r.vin4 ? '' : 'font-bold text-[var(--br-bad)]'}`} value={r.vin4} onChange={(e) => pickVan(r.name, e.target.value)}>
-                            <option value="">{r.vin4 ? 'No van' : 'No van: pick one'}</option>
+                          <select aria-label={`Van for ${r.name}`} className={`max-w-52 rounded border px-1 py-1 ${picks.van[r.name] ? 'border-[var(--br-red)]' : 'border-[var(--br-line)]'} ${r.vin4 || picks.van[r.name] === NO_VAN ? '' : 'font-bold text-[var(--br-bad)]'}`} value={picks.van[r.name] === NO_VAN ? NO_VAN : r.vin4} onChange={(e) => pickVan(r.name, e.target.value)}>
+                            <option value="">{r.vin4 ? 'Suggested van' : 'No van found: pick one'}</option>
+                            <option value={NO_VAN}>No van (dispatch decides in Cortex)</option>
                             {data.fleet.filter((v) => allowed.includes(v.type as VanType)).sort((a, b) => (Number(a.vanNo) || 9999) - (Number(b.vanNo) || 9999) || a.name.localeCompare(b.name)).map((v) => (
                               <option key={v.vin4} value={v.vin4} disabled={v.grounded || v.unavailable}>{`${vanLabel(v.vin4)} · ${v.type}${v.grounded ? ' · grounded' : v.unavailable ? ' · not available' : v.lastResort ? ' · Last Resort' : ''}`}</option>
                             ))}
@@ -151,6 +152,12 @@ export function NightRoster({ station }: { station: StationId }) {
             </table>
           </div>
           {data.inp.notScheduled?.callOut?.length ? <p className="mb-3 text-[12px] text-[var(--br-muted)]">Called out for tomorrow (not rostered): {data.inp.notScheduled.callOut.join(', ')}.</p> : null}
+          {extraDrivers(roster).length ? (
+            <div className="mb-3 rounded-[10px] border border-[var(--br-line)] p-3 text-[13px]">
+              <b>Extra drivers ({extraDrivers(roster).length})</b>: scheduled tomorrow but no route block tonight. BUD / VTO is decided in the morning (Step 2).
+              <div className="mt-1">{extraDrivers(roster).map((x) => x.name + (x.kind === 'Unrostered' ? ' (recent call-out)' : '')).join(', ')}</div>
+            </div>
+          ) : null}
           <h4 className="font-bold">For Edit Route Assignments in Cortex</h4>
           <pre className="mb-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-[10px] border border-[var(--br-line)] bg-[#fafafa] p-3 text-[12.5px]">{cortexList(roster, vanLabel)}</pre>
           <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(cortexList(roster, vanLabel)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy the list'}</button>

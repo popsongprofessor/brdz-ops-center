@@ -55,6 +55,7 @@ export interface RosterRow {
 export interface Shortage { type: string; routes: number; vans: number; lastResort: number; short: number }
 export interface NightRoster { rows: RosterRow[]; warn: string[]; shortages: Shortage[]; needByType: Record<string, number>; usableByType: Record<string, { ok: number; lastResort: number }>; overByType: Record<string, number>; lifetimeLoaded: boolean }
 
+export const NO_VAN = 'NONE'
 const GAS: ('XL' | 'L' | 'CDV')[] = ['XL', 'L', 'CDV']
 const SVC: Record<string, string> = {
   EDV: 'Standard Parcel Electric - Rivian', XL: 'Standard Parcel Extra Large Van', L: 'Standard Parcel Large Van', CDV: 'Custom Delivery Van',
@@ -123,7 +124,8 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   for (const d of drivers) { const p = picks.type[d.name]; if (p === 'EDV') forced[d.name] = 'EDV'; else if (p && (GAS as string[]).includes(p)) forced[d.name] = 'Gas' }
   /* No Nursery blocks at night (Clifford Dec 17 2026): nursery drivers get a regular gas block and Cortex turns it into a Nursery route at 7:00 PM,
      so nursery drivers take EDV/gas route counts like everyone else. Sweepers are picked the morning of (Clifford), never at night. */
-  const counts = { ...inp.counts, nursery: 0, sweep: 0 }
+  /* Clifford Dec 17 2026: BUD / VTO are decided in the morning (Step 2), so at night every driver past the routes is just "Extra". */
+  const counts = { ...inp.counts, nursery: 0, sweep: 0, bud: 0 }
   const built = NREngine.build({ drivers }, counts, { forced }, {}) as { rows: { name: string; role: string; why: string; d: RDriver & { newDriver: boolean } }[]; warn: string[] }
   const warn = built.warn.filter((w) => !/sweeper/i.test(w))
   const caps = { XL: inp.countsByType?.XL ?? 0, L: inp.countsByType?.L ?? 0, CDV: inp.countsByType?.CDV ?? 0 }
@@ -149,12 +151,15 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   // vans: every driver on a route gets their most-driven van of that route's type (Van Affinity rules), dispatch picks first
   const onRoute = rows.filter((r) => SVC[r.kind])
   onRoute.forEach((r, i) => { r.code = `R${String(i + 1).padStart(3, '0')}` })
-  const overrides: VaOverride[] = onRoute.filter((r) => picks.van[r.name]).map((r) => ({ code: r.code, vin4: picks.van[r.name], at: 0 }))
-  const va = recommend({ today: day, routes: onRoute.map((r) => ({ code: r.code, driver: r.name, tid: '', svc: SVC[r.kind], nurseryLevel: r.kind === 'Nursery' ? 1 : 0 })), fleet, history, overrides })
+  const overrides: VaOverride[] = onRoute.filter((r) => picks.van[r.name] && picks.van[r.name] !== NO_VAN).map((r) => ({ code: r.code, vin4: picks.van[r.name], at: 0 }))
+  const va = recommend({ today: day, routes: onRoute.filter((r) => picks.van[r.name] !== NO_VAN).map((r) => ({ code: r.code, driver: r.name, tid: '', svc: SVC[r.kind], nurseryLevel: r.kind === 'Nursery' ? 1 : 0 })), fleet, history, overrides })
   for (const v of va.rows) {
     const r = onRoute.find((x) => x.code === v.code)
     if (r) { r.vin4 = v.vin4; r.vanWhy = v.why; r.vanFlag = v.flag }
   }
+
+  /* "No van" (Clifford Dec 17 2026): dispatch leaves the van empty and sorts it out in Cortex. */
+  for (const r of onRoute) if (picks.van[r.name] === NO_VAN) { r.vin4 = ''; r.vanWhy = 'No van: dispatch picks it in Cortex'; r.vanFlag = '' }
 
   // sweepers: no route, but a van from what is left after the routes (dispatch pick first, else their most-driven free van, Last Resort last)
   const taken = new Set(onRoute.map((r) => r.vin4).filter(Boolean))
@@ -193,7 +198,7 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
     if (inp.countsByType && n > needByType[t]) {
       overByType[t] = n - needByType[t]
       const names = rows.filter((r) => r.kind === t && (r.picked || r.why.includes('More gas drivers') || r.why.includes('no Extra large or Large'))).map((r) => r.name)
-      warn.unshift(`Too many ${t} drivers: ${n} rostered for ${needByType[t]} ${t} work block${needByType[t] === 1 ? '' : 's'}. Move ${n - needByType[t]} to another type, BUD or Not needed${names.length ? ` (check ${names.join(', ')})` : ''}.`)
+      warn.unshift(`Too many ${t} drivers: ${n} rostered for ${needByType[t]} ${t} work block${needByType[t] === 1 ? '' : 's'}. Move ${n - needByType[t]} to another type or to Extra${names.length ? ` (check ${names.join(', ')})` : ''}.`)
     }
   }
   if (!lifetime) warn.unshift('Lifetime route counts are not loaded yet, so drivers under 30 routes are not checked.')
@@ -202,7 +207,7 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
 
 export const KIND_LABEL: Record<string, string> = {
   EDV: 'EDV', XL: 'Extra large', L: 'Large', CDV: 'CDV', Gas: 'Gas (type not set)', Nursery: 'Nursery', 'ORE Driver': 'ORE driver', 'ORE Trainer': 'ORE trainer',
-  LD: 'Lead DA', C0: 'Cycle 0', BUD: 'BUD', 'Not needed': 'Not needed (VTO candidate)', Unrostered: 'Unrostered (recent call-out)', Sweeper: 'Sweeper (van, no work block)',
+  LD: 'Lead DA', C0: 'Cycle 0', BUD: 'BUD', 'Not needed': 'Extra: no route tonight', Unrostered: 'Extra: recent call-out', Sweeper: 'Sweeper (van, no work block)',
 }
 
 /** Text for the dispatcher entering the roster in Cortex > Edit Route Assignments, grouped by route type. */
@@ -217,8 +222,8 @@ export function cortexList(r: NightRoster, vanLabel: (vin4: string) => string): 
   }
   const sw = r.rows.filter((x) => x.kind === 'Sweeper').sort((a, b) => a.name.localeCompare(b.name))
   if (sw.length) { lines.push(`Sweepers (${sw.length}): van only, no work block`); for (const x of sw) lines.push(`  ${x.name} · ${x.vin4 ? vanLabel(x.vin4) : 'NO VAN'}`) }
-  const bud = r.rows.filter((x) => x.kind === 'BUD').map((x) => x.name).sort()
-  if (bud.length) lines.push(`BUD (${bud.length}): ${bud.join(', ')}`)
+  const extra = extraDrivers(r).map((x) => x.name)
+  if (extra.length) lines.push(`Extra drivers (${extra.length}): no route tonight, BUD / VTO decided in the morning: ${extra.join(', ')}`)
   return lines.join('\n')
 }
 
@@ -234,3 +239,6 @@ export function cortexPayload(r: NightRoster, station: string, date: string, van
     .map((x) => { const v = x.vin4 ? van(x.vin4) : undefined; return { driver: x.name, kind: x.kind, nursery: !!x.nursery, service: SVC[x.kind] || '', van: v?.name || '', vanNo: v?.vanNo || '', vin4: x.vin4 || '' } })
   return { app: 'brdz-roster', v: 1, station, date, approvedAt: now.toISOString(), rows }
 }
+
+/** Drivers with no route tonight (Extra, recent call-out, or an old BUD pick). BUD / VTO is decided in the morning. */
+export function extraDrivers(r: NightRoster) { return r.rows.filter((x) => x.kind === 'Not needed' || x.kind === 'Unrostered' || x.kind === 'BUD').sort((a, b) => a.name.localeCompare(b.name)) }
