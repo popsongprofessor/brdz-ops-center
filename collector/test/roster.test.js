@@ -52,7 +52,8 @@ test('Roster: tomorrow\'s RosterInputs row in Grok\'s format; unchanged count = 
     assert.deepStrictEqual(inp.notScheduled.callOut, ['Dee Dash']);
     assert.strictEqual(inp.counts.edv, 20); assert.strictEqual(inp.counts.gas, 12);
     const ana = inp.drivers[0]; assert.strictEqual(ana.co7.length, 1); assert.deepStrictEqual(ana.pace.EDV, { avg: -6, n: 1 });
-    assert.ok(!/secret@x|5551234|P1/.test(JSON.stringify(op.row)), 'no emails, phones or person ids');
+    assert.ok(!/secret@x|5551234/.test(JSON.stringify(op.row)), 'no emails or phones');
+    assert.deepStrictEqual(inp.drivers.map(d => d.tid), ['P1', 'P2', 'P3']);
     r = await R.run(opts); assert.ok(r.unchanged); assert.strictEqual(written.length, 1);
     offered = { edv: 22, gas: 12 };
     r = await R.run(opts); assert.ok(r.changed); assert.strictEqual(written.length, 2);

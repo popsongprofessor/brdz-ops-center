@@ -59,6 +59,9 @@ async function run({ browser, sink, station: st, log = () => {}, dataDir = env('
   const sf = path.join(dataDir, 'roster', `state-${st}-${day}.json`); let state = {};
   try { state = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
   const inp = buildInputs(st, day, cap, pace, van, now, state.routes || null);
+  // Dispatch Board matches LifetimeRoutes on transporter id: add d.tid (Cortex driverPersonId = transporter id) when the name is unique.
+  const byName = {}; people.forEach(p => { const n = String(p.name).replace(/\s+/g, ' ').trim(); (byName[n] = byName[n] || []).push(p.id); });
+  inp.drivers.forEach(d => { const ids = byName[d.name]; if (ids && ids.length === 1) d.tid = String(ids[0]).toUpperCase(); });
   const fp = fingerprint(inp), b = t => inp.drivers.filter(d => d.block === t).length, c = inp.counts;
   const summary = `${inp.drivers.length} scheduled (${b('Driver')} Driver, ${b('C0')} C0, ${b('LD')} LD, ${b('ORE')} ORE, ${b('BUD')} BUD); routes EDV ${c.edv}, Gas ${c.gas}, Nursery ${c.nursery}, ORE ${c.ore}; ${inp.notScheduled.callOut.length} called out`;
   if (fp === state.fp) { log(`roster ${st} ${day}: unchanged (${summary})`); return { unchanged: true }; }
