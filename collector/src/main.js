@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'schedule-history': require('./jobs/schedule-history') };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,7 +41,7 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'hr-swap-exec': 10, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12 };
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
@@ -125,6 +125,14 @@ async function main() {
       } catch (e) { if (!/Unknown action/.test(e.message)) log('hr poll: ' + e.message); }
     };
     setInterval(poll, 60000);
+    // Swap decisions (Approve / Deny on the dashboard): look every 2 minutes, 6 AM - 11:30 PM ET, and queue the executor when
+    // anything decided is still to do (replaces Grok's decide webhook and its 20-minute fallback).
+    const { parts } = require('./time');
+    setInterval(async () => {
+      const p = parts(Date.now(), STATIONS.DII5.tz); if (p.mins < 360 || p.mins > 1410) return;
+      try { const l = await hr.list('swaps'); if ((l.items || []).length) enqueue('hr-swap-exec', 'DII5', 'decided'); }
+      catch (e) { log('hr decide poll: ' + e.message); }
+    }, 120000);
   }
   // Site buttons (Late RTS Update, EDV Refresh charge / Refresh map): checked once a minute, 7 AM to midnight ET.
   if (env('REQUEST_POLL', '1') !== '0') {

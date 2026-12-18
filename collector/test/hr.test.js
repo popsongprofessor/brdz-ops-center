@@ -129,3 +129,51 @@ test('timetable: hr-callouts only Mon & Thu; hr jobs still run on no-route days'
   assert.ok(!at('2026-12-18T13:53:00Z').includes('hr-callouts'));   // Fri
   assert.ok(at('2026-12-25T21:01:00Z').includes('hr-swaps'));       // Christmas, 4:01 PM ET
 });
+
+const EX = require('../src/jobs/hr-swap-exec');
+function execHr(todo, done = []) {
+  const sent = [];
+  const api = new HrApi({ url: 'https://hr.test/exec', key: 'k', dryRun: false, dataDir: tmp(), fetchImpl: async (u, o) => {
+    const b = JSON.parse(o.body); sent.push(b);
+    const items = b.action === 'robotList' ? (b.statuses ? done : todo) : [];
+    return { status: 200, text: async () => JSON.stringify({ ok: true, items, ids: [] }) };
+  } });
+  return { api, sent };
+}
+const swapRow = (extra) => ({ 'Item ID': 'DII5-2026-12-21-Ana Able-Ben Bold-PU', Station: 'DII5', Type: 'Pickup', 'Swap Date': '2026-12-21', 'Trade Date': '',
+  Giver: 'Ana Able', Receiver: 'Ben Bold', 'Discord Link': 'https://discord.com/channels/1/2/1578575504045248675', giverDiscordId: '900001', receiverDiscordId: '900002', ...extra });
+
+test('hr-swap-exec: Approved -> Cortex move -> Done -> tagged reply post; Denied -> post only', async () => {
+  process.env.HR_CORTEX_WRITES = '1';
+  const { api, sent } = execHr([swapRow({ Status: 'Approved' }), swapRow({ 'Item ID': 'D2', Status: 'Denied', 'Swap Date': '2026-12-22' })]);
+  const d = fakeDiscord(); let moved;
+  const r = await EX.run({ browser: fakeBrowser(), log: () => {}, now: NOW, ctx: { hr: api, discord: d }, mover: { moveSwap: async o => { moved = o.legs; return { ok: true }; } } });
+  delete process.env.HR_CORTEX_WRITES;
+  assert.deepStrictEqual(moved, [{ from: 'Ana Able', to: 'Ben Bold', date: '2026-12-21' }]);
+  assert.strictEqual(r.done, 1); assert.strictEqual(r.denied, 1); assert.strictEqual(r.posted, 2);
+  assert.ok(sent.some(b => b.action === 'robotMark' && b.status === 'Done'));
+  assert.strictEqual(d.posts[0][1], "Shift swap update: <@900001> <@900002> your swap is APPROVED — <@900002> picks up <@900001>'s Mon 12/21 shift. Schedules are updated in Cortex. ~BRDZ Robot");
+  assert.deepStrictEqual(d.posts[0][2], { replyTo: '1578575504045248675', mentionIds: ['900001', '900002'] });
+  assert.ok(/NOT approved/.test(d.posts[1][1]));
+  assert.strictEqual(sent.filter(b => b.action === 'robotMark' && b.discordPostedAt).length, 2);
+});
+
+test('hr-swap-exec: hard block on re-check -> Could not make, no Cortex change; writes off -> Approved waits', async () => {
+  process.env.HR_CORTEX_WRITES = '1';
+  // Ben already works Tue 12/22 -> receiver_free block
+  const { api, sent } = execHr([swapRow({ Status: 'Approved', 'Item ID': 'X', 'Swap Date': '2026-12-22' })]);
+  let called = false;
+  await EX.run({ browser: fakeBrowser(), log: () => {}, now: NOW, ctx: { hr: api, discord: fakeDiscord() }, mover: { moveSwap: async () => { called = true; return { ok: true }; } } });
+  delete process.env.HR_CORTEX_WRITES;
+  assert.strictEqual(called, false); assert.ok(sent.some(b => b.action === 'robotMark' && b.status === 'Could not make'));
+  const h2 = execHr([swapRow({ Status: 'Approved' })]);
+  const r2 = await EX.run({ browser: fakeBrowser(), log: () => {}, now: NOW, ctx: { hr: h2.api, discord: fakeDiscord() } });
+  assert.strictEqual(r2.waiting, 1); assert.ok(!h2.sent.some(b => b.action === 'robotMark'));
+});
+
+test('hr-swap-exec: a Done swap whose post failed earlier is posted on the next run', async () => {
+  const { api } = execHr([], [swapRow({ Status: 'Done', 'Executed At': '2026-12-18T16:00:00' })]);
+  const d = fakeDiscord();
+  const r = await EX.run({ browser: fakeBrowser(), log: () => {}, now: NOW, ctx: { hr: api, discord: d } });
+  assert.strictEqual(r.posted, 1); assert.ok(/APPROVED/.test(d.posts[0][1]));
+});
