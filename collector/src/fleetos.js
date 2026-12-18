@@ -49,12 +49,20 @@ async function readCharge(browser, { url = TRACKER, maxMs = 60000, pollMs = 1000
     }
     // FleetOS shows 25 vans per page ("Showing 25 / 53 vehicles"): read a page, press the grid's own "next page" arrow
     // (page navigation only, no setting is changed), repeat. Rows are keyed by VIN last 6, so a page read twice adds nothing.
-    const byVin = {}; let readAt = null, showing = null, pages = 0, stop = 'done';
+    const byVin = {}; let readAt = null, showing = null, pages = 0, stop = 'done'; const perPage = [];
     for (let page = 0; page < 10; page++) {
       const before = await tab.evaluate(FIRST_ROW).catch(() => '');
-      const o = JSON.parse(await tab.evaluate(COLLECT));
+      let o, added = 0;
+      // A page can still hold the previous page's rows for a moment after the first row changes: if it adds no new van, look again (up to 3 times).
+      for (let tries = 0; tries < 4; tries++) {
+        o = JSON.parse(await tab.evaluate(COLLECT));
+        if (o.error) break;
+        const n0 = Object.keys(byVin).length; (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; }); added = Object.keys(byVin).length - n0;
+        if (added || !page) break;
+        await sleep(1500);
+      }
       if (o.error) { if (page) break; return { ok: false, reason: 'FleetOS: ' + o.error }; }
-      (FIX.fix(o).rows || []).forEach(r => { byVin[r.vin6 || r.name] = r; }); pages++;
+      perPage.push(added); pages++;
       readAt = readAt || o.readAt; showing = (await tab.evaluate(TOTAL).catch(() => null)) || o.showing || showing;
       if (showing != null && Object.keys(byVin).length >= showing) break;
       const moved = await nextPage(tab);
@@ -67,7 +75,7 @@ async function readCharge(browser, { url = TRACKER, maxMs = 60000, pollMs = 1000
     const rows = Object.values(byVin);
     if (!rows.length) return { ok: false, reason: 'FleetOS: no vehicle rows read' };
     const partial = showing != null && rows.length < showing;
-    return { ok: true, rows, readAt, showing, partial, pages, stop: partial ? stop : 'done' };
+    return { ok: true, rows, readAt, showing, partial, pages, perPage, stop: partial ? stop : 'done' };
   } catch (e) { return { ok: false, reason: 'FleetOS read failed: ' + e.message }; }
   finally { await tab.close(); }
 }

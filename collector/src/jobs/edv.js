@@ -97,7 +97,7 @@ async function chargeInput({ browser, sink, tab, st, fleetosOpts, log }) {
   try { signout = signoutVans(await sink.read(SHEETS.signout[st], 'TODAY')); } catch (e) { log(`edv ${st}: sign-out not read (${e.message})`); }
   const f = await F.readCharge(browser, fleetosOpts);
   if (!f.ok) { log(`edv ${st}: ${f.reason}`); return { unavailable: f.reason }; }
-  if (f.partial) log(`edv ${st}: FleetOS showed ${f.showing} vans but ${f.rows.length} were read`);
+  if (f.partial) log(`edv ${st}: FleetOS showed ${f.showing} vans but ${f.rows.length} were read (pages ${f.pages}, new per page ${(f.perPage || []).join('/')}, stopped: ${f.stop})`);
   return { fleetos: f.rows, vehicles, signout, readAt: f.readAt };
 }
 // Sign-out TODAY grid -> [{ vanName, last4 }] (same rule as Grok's edv-lib parseSignout; never reads DA NAME).
