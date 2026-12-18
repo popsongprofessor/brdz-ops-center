@@ -142,3 +142,28 @@ describe('night roster', () => {
     expect(out.B.type).toBe('XL')
   })
 })
+
+describe('first route (ORE) and trainers', () => {
+  it('gives a first-timer a Large / XL block and keeps the Training-shift trainer off the routes', () => {
+    const lifetime = { [nameKey('Fast Edv')]: 400, [nameKey('Fast Gas')]: 400, [nameKey('Middle Mo')]: 200, [nameKey('Slow Sam')]: 300, [nameKey('Tina Trainer')]: 500 }
+    const r = buildNightRoster({ ...inp, drivers: [
+      drv('Fred First', { last: null, pace: { EDV: { avg: -50, n: 1 } } }),
+      drv('Tina Trainer', { block: 'ORE', shift: 'Training', last: { date: '2026-12-15', group: 'Gas' } }),
+      drv('Fast Edv', { last: { date: '2026-12-15', group: 'EDV' } }),
+      drv('Fast Gas', { last: { date: '2026-12-15', group: 'Gas' } }),
+      drv('Middle Mo', { last: { date: '2026-12-15', group: 'Gas' } }),
+      drv('Slow Sam', { last: { date: '2026-12-15', group: 'Gas' } }),
+    ] }, { fleet, history, lifetime, picks: { type: {}, van: {} } })
+    const row = (n: string) => r.rows.find((x) => x.name === n)!
+    expect(['XL', 'L']).toContain(row('Fred First').kind)
+    expect(row('Fred First').firstRoute).toBe(true)
+    expect(row('Fred First').nursery).toBe(false)
+    expect(row('Fred First').why).toMatch(/^First route/)
+    expect(row('Tina Trainer').kind).toBe('ORE Trainer')
+    expect(r.warn.join(' ')).not.toMatch(/trainer/i)
+  })
+  it('warns when first-timers outnumber trainers', () => {
+    const r = buildNightRoster({ ...inp, drivers: [drv('Fred First', { last: null })] }, { fleet, history, lifetime: {}, picks: { type: {}, van: {} } })
+    expect(r.warn.join(' ')).toMatch(/1 first-route driver .* 0 trainers/)
+  })
+})

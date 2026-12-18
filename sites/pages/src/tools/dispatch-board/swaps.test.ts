@@ -8,6 +8,7 @@ const sched = scheduleToday([
   { station: 'DII5', date: '2026-12-18', driver: 'Dee Delta', tid: 'D1', kind: 'block', label: 'Large', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-18', driver: 'Eve Echo', tid: 'E1', kind: 'block', label: 'Large', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-18', driver: 'Flo Fox', tid: 'F1', kind: 'shift', label: 'BUD', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Tia Trainer', tid: 'T1', kind: 'shift', label: 'Training', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-18', driver: 'Gus Gone', tid: 'G1', kind: 'block', label: 'Large', status: 'CANCELLED' },
   { station: 'DII4', date: '2026-12-18', driver: 'Other Station', tid: 'O1', kind: 'block', label: 'Large', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-17', driver: 'Yesterday Only', tid: 'Y1', kind: 'block', label: 'Large', status: 'ACTIVE' },
@@ -16,7 +17,7 @@ const routes = [{ code: 'CX1', driver: 'Ana Alpha' }, { code: 'CX2', driver: 'Be
 
 describe('Step 3 swaps', () => {
   it('reads only today, this station, active rows', () => {
-    expect(sched.map((p) => p.name)).toEqual(['Ana Alpha', 'Ben Beta', 'Cy Gamma', 'Dee Delta', 'Eve Echo', 'Flo Fox'])
+    expect(sched.map((p) => p.name)).toEqual(['Ana Alpha', 'Ben Beta', 'Cy Gamma', 'Dee Delta', 'Eve Echo', 'Flo Fox', 'Tia Trainer'])
   })
   it('moves awarded drivers off routes and suggests extras', () => {
     const p = planSwaps(routes, sched, { at: 1, vto: [{ name: 'Ana Alpha' }, { name: 'Eve Echo' }], bud: [{ name: 'Ben Beta' }] }, {})

@@ -532,10 +532,11 @@
 
   function nz(n) { n = Number(n); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
   function calc(o) {
-    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers), extras = nz(o.extras);
+    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers), extras = nz(o.extras), trainers = nz(o.trainers);
     var want = o.budWant === '' || o.budWant == null ? DEFAULT_BUD : nz(o.budWant);
-    var need = routes + sweep, raw = drivers + sched - need - want - extras;
-    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, extras: extras, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
+    /* Clifford Dec 18 2026: a first-route (ORE) driver's trainer rides on the same route, so each trainer ("Training" shift) is a driver with no route of their own. */
+    var need = routes + sweep + trainers, raw = drivers + sched - need - want - extras;
+    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, extras: extras, trainers: trainers, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
   }
 
   function announcement(o) {
@@ -640,11 +641,11 @@
       var n = k === 'VTO' ? nz(spots.vto) : nz(spots.bud), given = 0;
       var rows = people.filter(function (p) { return (p.asks || []).indexOf(k) >= 0; }).map(function (p, i) {
         var q = Object.assign({}, p, { ask: k, ms: p.askMs[k], tier: tierOf(p) }); q.tierName = TIERS[q.tier]; q.why = reasons(p); q.key = p.key || p.name || String(i);
-        q.out = p.edited ? 'Edited reply' : p.late ? 'After closed' : q.tier === 4 && CONFIG.NURSERY_MODE === 'exclude' ? 'Nursery (excluded)' : k === 'BUD' && gotVto[q.key] ? 'Got VTO' : ''; return q; });
+        q.out = p.ore ? p.ore : p.edited ? 'Edited reply' : p.late ? 'After closed' : q.tier === 4 && CONFIG.NURSERY_MODE === 'exclude' ? 'Nursery (excluded)' : k === 'BUD' && gotVto[q.key] ? 'Got VTO' : ''; return q; });
       rows.sort(function (a, b) { return (a.out ? 1 : 0) - (b.out ? 1 : 0) || a.tier - b.tier || a.ms - b.ms; });
       rows.forEach(function (q, i) {
         q.rank = i + 1;
-        if (q.out) q.rec = q.out === 'Got VTO' ? 'Has VTO' : 'Not eligible';
+        if (q.out) q.rec = q.out === 'Got VTO' ? 'Has VTO' : 'Not eligible (' + q.out + ')';
         else if (given < n) { q.rec = k === 'VTO' ? 'Give VTO' : 'Give BUD'; given++; if (k === 'VTO') gotVto[q.key] = 1; }
         else q.rec = 'Waitlist';
       });
@@ -732,12 +733,12 @@
     }
     function vtoCalc() {
       if (!vLast) return;
-      var recs = vLast.recs, st = vLast.st, rr = latestOf(recs, 'routes'), dr = latestOf(recs, 'drivers'), br = latestOf(recs, 'bud');
-      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value, extras: VP.extras.value });
+      var recs = vLast.recs, st = vLast.st, rr = latestOf(recs, 'routes'), dr = latestOf(recs, 'drivers'), br = latestOf(recs, 'bud'), tr = latestOf(recs, 'training');
+      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, trainers: tr ? tr.training : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value, extras: VP.extras.value });
       vLast.calc = c; var eff = effVto(), over = vOvr !== null; clear(VP.calc);
       var l1 = mk('div'); l1.appendChild(mk('b', 'big', String(c.vto))); l1.appendChild(document.createTextNode(' VTO spots · ')); l1.appendChild(mk('b', 'big', String(c.budOffer))); l1.appendChild(document.createTextNode(' BUD spots to offer'));
       VP.calc.appendChild(l1);
-      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted' + (c.extras ? ' − ' + c.extras + ' planned extras (VTO at stand-up)' : '') + ' = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
+      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers' + (c.trainers ? ' + ' + c.trainers + ' ORE trainer' + (c.trainers === 1 ? '' : 's') : '') + ') − ' + c.budWant + ' BUD wanted' + (c.extras ? ' − ' + c.extras + ' planned extras (VTO at stand-up)' : '') + ' = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
       VP.calc.appendChild(mk('div', '', 'BUD to offer = ' + c.budWant + ' wanted − ' + c.schedBud + ' already scheduled.'));
       if (over) VP.calc.appendChild(mk('div', 'mc-ovl', 'Awarding ' + eff + ' VTO spots (manual override; calculated ' + c.vto + ').'));
       if (document.activeElement !== VP.vtospots || VP.vtospots.value === '') VP.vtospots.value = String(eff);
@@ -802,6 +803,7 @@
       ]).then(function (x) {
         var msgs = x[0].messages || [], snaps = objs(x[1]), lt = objs(x[2]), sh = objs(x[3]);
         /* ScheduleHistory (collector, Cortex Scheduling rosters): station,date,driver,tid,kind,label,status,pulledAt. VTO = active shift labelled VTO. */
+        var oreBy = {}; sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st || r.date !== day || String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; var l = String(r.label || ''); var why = /on-?road experience:?\s*rider|^\s*training\b/i.test(l) ? 'ORE trainer today' : /on-?road experience/i.test(l) ? 'First route (ORE) today' : ''; if (why) { if (r.tid) oreBy['t:' + String(r.tid).toUpperCase()] = why; if (r.driver) oreBy['n:' + nkey(r.driver)] = why; } });
         var sched = {}; sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (!r.date || !r.label) return;
           [r.tid ? 't:' + String(r.tid).toUpperCase() : null, r.driver ? 'n:' + nkey(r.driver) : null].forEach(function (k) { if (!k) return; var m = sched[k] || (sched[k] = {}); (m[r.date] || (m[r.date] = { shifts: [] })).shifts.push(String(r.label)); }); });
         var haveSched = sh.some(function (r) { return String(r.station).toUpperCase() === st; });
@@ -819,7 +821,8 @@
           var time = hhmm(p.ms, cfg.tz);
           if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes or schedule with this name' : 'Today\'s routes are not loaded yet' }); return; }
           var lifetime = d.tid && life['t:' + d.tid.toUpperCase()] != null ? life['t:' + d.tid.toUpperCase()] : life['n:' + nkey(d.name)] != null ? life['n:' + nkey(d.name)] : (lt.length ? 0 : null);
-          people.push({ key: nkey(d.name), name: d.name, tid: d.tid || '', code: d.code || '', discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
+          var ore = (d.tid && oreBy['t:' + d.tid.toUpperCase()]) || oreBy['n:' + nkey(d.name)] || (/on-?road experience/i.test(d.svc || '') ? 'First route (ORE) today' : '');
+          people.push({ ore: ore, key: nkey(d.name), name: d.name, tid: d.tid || '', code: d.code || '', discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
         });
         var ranked = VTOCore.rank(people, { vto: effVto(), bud: c.budOffer });
         ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });

@@ -118,7 +118,7 @@ export function NightRoster({ station }: { station: StationId }) {
                     <tr key={r.name} className="border-b border-[var(--br-line)] align-top last:border-0">
                       <td className="px-2 py-1.5 font-bold">{r.name}
                         <div className="flex flex-wrap gap-1 text-[10.5px] font-bold">
-                          {r.nursery ? <span className="rounded bg-[#e0f2fe] px-1">Nursery</span> : null}
+                          {r.nursery ? <span className="rounded bg-[#e0f2fe] px-1">Nursery</span> : null}{r.firstRoute ? <span className="rounded bg-[#fef3c7] px-1">First route (ORE)</span> : null}
                           {r.newDriver ? <span className="rounded bg-[#dcfce7] px-1">{r.lifetime ?? 0} lifetime routes</span> : null}
                           {r.ncns7 ? <span className="rounded bg-[#fee2e2] px-1">NCNS in 7 days</span> : r.callOut7 ? <span className="rounded bg-[#fef3c7] px-1">Call-out in 7 days</span> : null}
                         </div>

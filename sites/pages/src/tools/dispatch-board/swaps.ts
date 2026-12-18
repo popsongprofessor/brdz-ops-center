@@ -45,7 +45,9 @@ export function planSwaps(routes: RouteSeat[], sched: SchedPerson[], awards: Awa
   const sweep = new Set(sweepers.map(nameKey))
   const onRoute = new Set(routes.map((r) => nameKey(r.driver)).filter(Boolean))
   const scheduledBud = sched.filter((p) => isLabel(p, 'BUD')).map((p) => p.name)
-  const already = new Set(sched.filter((p) => isLabel(p, 'BUD') || isLabel(p, 'VTO')).map((p) => nameKey(p.name)))
+  /* Clifford Dec 18 2026: ORE trainers ("Training" shift, Rider block) ride with a first-route driver, so they never cover another route. */
+  const ore = (p: SchedPerson) => /^\s*training\b|on-?road experience/i.test(p.label)
+  const already = new Set(sched.filter((p) => isLabel(p, 'BUD') || isLabel(p, 'VTO') || ore(p)).map((p) => nameKey(p.name)))
 
   const free: string[] = []
   const seen = new Set<string>()
