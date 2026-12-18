@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon, VanIcon } from '../components/Icons'
+import { DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon } from '../components/Icons'
 
 export interface Dept {
   id: string
@@ -20,14 +20,11 @@ export const DEPARTMENTS: Dept[] = [
 
 export const DISPATCH_TOOLS: Dept[] = [
   { id: 'board', name: 'Daily Dispatch Board', desc: 'The whole day in one place: roster, time off and backups, swaps, stamped route sheets and stand-up times', to: '/dispatch/board', live: true, icon: <DispatchIcon /> },
-  { id: 'morning-count', name: 'VTO', desc: 'Route count, VTO spots and #VTO requests', to: '/dispatch/vto', live: true, icon: <MorningIcon /> },
   { id: 'dvic', name: 'DVIC 90-Second Compliance', desc: "Today's pre-trip inspections", to: '/dispatch/dvic', live: true, icon: <DvicIcon /> },
   { id: 'late-rts', name: 'Late RTS Risk', desc: "Possible sweeper areas, and who's at risk on the road", to: '/dispatch/late-rts', live: true, icon: <LateIcon /> },
   { id: 'edv-map', name: 'EDV Mileage Map', desc: "Today's EDV routes by planned miles, van charge and long-route picks", to: '/dispatch/edv-map', live: true, icon: <EdvIcon /> },
-  { id: 'van-affinity', name: 'Van Affinity', desc: "Each driver's most-driven van for today's route type", to: '/dispatch/van-affinity', live: true, icon: <VanIcon /> },
   { id: 'love-letter', name: 'Love Letter Builder', desc: 'First and Last love letters, checked and ready to paste in Discord', to: '/dispatch/love-letter', live: true, icon: <MorningIcon /> },
   { id: 'reminders', name: 'Driver Reminders', desc: 'Text drivers about pickups, first-leg/hub and high-risk CDF stops', to: '/dispatch/reminders', live: true, icon: <LateIcon /> },
-  { id: 'night-roster', name: 'Rostering', desc: "Build tomorrow's roster: EDV vs Gas by pace and van affinity, ORE, Nursery, Sweepers and BUDs", to: '/dispatch/night-roster', live: true, icon: <MorningIcon /> },
   { id: 'pace-check', name: 'Pace Check', desc: 'Drivers projected 1+ hour past 10 hours, with texts and a Discord post', to: '/dispatch/pace-check', live: true, icon: <LateIcon /> },
 ]
 
