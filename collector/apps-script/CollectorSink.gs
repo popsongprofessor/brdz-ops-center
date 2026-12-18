@@ -21,6 +21,7 @@ function doPost(e) {
     try {
       var ss = SpreadsheetApp.openById(body.sheetId), results = [];
       (body.ops || []).forEach(function (op) { results.push(apply(ss, op) || null); });
+      SpreadsheetApp.flush();   // write now, so a Sheets error comes back as JSON instead of failing after doPost returns
       out = { ok: true, ops: results.length, results: results };
     } finally { lock.releaseLock(); }
   } catch (err) { out = { ok: false, error: String(err && err.message || err) }; }
