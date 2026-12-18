@@ -57,9 +57,16 @@ export async function onRequestGet({ request, env }) {
       after = batch.reduce((mx, m) => (BigInt(m.id) > BigInt(mx) ? m.id : mx), after)
       if (batch.length < 100) break
     }
-    const messages = all
-      .filter((m) => !m.author?.bot)
-      .map((m) => ({ id: m.id, ms: snowMs(m.id), author: m.member?.nick || m.author?.global_name || m.author?.username || '', authorId: m.author?.id || '', username: m.author?.username || '', text: String(m.content || '').slice(0, 400), edited: !!m.edited_timestamp }))
+    const humans = all.filter((m) => !m.author?.bot)
+    // Channel message lists carry no server nickname; look up each author's member record (nick = what dispatch sees).
+    const nick = {}
+    try {
+      const ch = await discord(env, `/channels/${channel}`)
+      const ids = [...new Set(humans.map((m) => m.author?.id).filter(Boolean))].slice(0, 80)
+      await Promise.all(ids.map(async (id) => { try { const mem = await discord(env, `/guilds/${ch.guild_id}/members/${id}`); if (mem?.nick) nick[id] = mem.nick } catch {} }))
+    } catch {}
+    const messages = humans
+      .map((m) => ({ id: m.id, ms: snowMs(m.id), author: nick[m.author?.id] || m.member?.nick || m.author?.global_name || m.author?.username || '', authorId: m.author?.id || '', username: m.author?.username || '', text: String(m.content || '').slice(0, 400), edited: !!m.edited_timestamp }))
       .sort((a, b) => a.ms - b.ms)
     return json({ channel, station, after: afterMs, count: messages.length, messages })
   } catch (err) {
