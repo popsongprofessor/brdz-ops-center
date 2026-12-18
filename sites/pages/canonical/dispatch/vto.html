@@ -276,6 +276,7 @@
         <div class="mc-vgrid">
           <label class="mc-in">Planned sweepers<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="sweep" value="0"></label>
           <label class="mc-in">BUD spots wanted<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="budwant" value="2"></label>
+          <label class="mc-in" title="Drivers who come in and get VTO at stand-up instead of now">Planned extras<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="extras" value="0"></label>
           <div class="mc-in mc-ovr"><label for="mc-vtospots">VTO spots to award</label><input id="mc-vtospots" type="number" min="0" max="99" step="1" inputmode="numeric" data-mc="vtospots">
             <span class="mc-ovrtag" data-mc="ovrtag" hidden></span><button type="button" class="mc-reset" data-mc="vreset" hidden>Use calculated</button></div>
           <div class="mc-calc" data-mc="calc"></div>
@@ -513,7 +514,8 @@
     var VTOCore = (function () { var module, self = {};
 /* VTO core (Dec 14 2026, Clifford pt164u + pt273u). Pure functions, no I/O. Used by the page (inlined by build.js) and by the box pipeline.
    Rules (Clifford):
-   - VTO spots = drivers + BUD shifts already scheduled - (routes + planned sweepers) - BUD spots wanted. BUD spots wanted default 2, editable.
+   - VTO spots = drivers + BUD shifts already scheduled - (routes + planned sweepers) - BUD spots wanted - planned extras. BUD spots wanted default 2, editable.
+     Planned extras (Clifford Dec 17 2026): drivers who come in anyway and get VTO at stand-up, so they are not offered now.
      BUD spots to offer = BUD wanted - BUD shifts already scheduled.
    - Priority tiers (VTO and BUD alike), highest first: 1 Eligible, 2 Recent VTO (a VTO shift on the Cortex schedule in the 7 days before today),
      3 Under 30 lifetime routes (weekly Tenured Workforce DAs report), 4 Nursery (most recent route was a nursery route). A driver who matches
@@ -530,10 +532,10 @@
 
   function nz(n) { n = Number(n); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
   function calc(o) {
-    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers);
+    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers), extras = nz(o.extras);
     var want = o.budWant === '' || o.budWant == null ? DEFAULT_BUD : nz(o.budWant);
-    var need = routes + sweep, raw = drivers + sched - need - want;
-    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
+    var need = routes + sweep, raw = drivers + sched - need - want - extras;
+    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, extras: extras, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
   }
 
   function announcement(o) {
@@ -707,7 +709,7 @@
     var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
     var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
     var LRTS_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // BRDZ Late RTS Data: RequestStatus + VTO (results), link-shared Viewer
-    var VP = { sweep: q('sweep'), budwant: q('budwant'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
+    var VP = { sweep: q('sweep'), budwant: q('budwant'), extras: q('extras'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
     var vLast = null, annEdited = false, vPoll = null, vOvr = null;   // vOvr: dispatcher's manual VTO spots for this station + day, or null
     function parseOvr(v) { if (v === null || v === undefined || String(v).trim() === '' || !/^\d+$/.test(String(v).trim())) return null; return Math.min(99, parseInt(v, 10)); }
     function effVto() { return vOvr !== null ? vOvr : vLast && vLast.calc ? vLast.calc.vto : 0; }
@@ -719,6 +721,7 @@
       var cfg = STATIONS[st];
       if (!vLast || vLast.st !== st || vLast.day !== day) {
         VP.sweep.value = lsGet(lsKey(st, day, 'sweep')) || '0';
+        VP.extras.value = lsGet(lsKey(st, day, 'extras')) || '0';
         var bw = lsGet(lsKey(st, day, 'budwant')); VP.budwant.value = bw === null ? String(VTOCore.DEFAULT_BUD) : bw;
         vOvr = parseOvr(lsGet(lsKey(st, day, 'vtoovr')));   // override is kept per station + day only
         annEdited = false; VP.results.hidden = true; VP.pstatus.textContent = '';
@@ -732,11 +735,11 @@
     function vtoCalc() {
       if (!vLast) return;
       var recs = vLast.recs, st = vLast.st, rr = latestOf(recs, 'routes'), dr = latestOf(recs, 'drivers'), br = latestOf(recs, 'bud');
-      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value });
+      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value, extras: VP.extras.value });
       vLast.calc = c; var eff = effVto(), over = vOvr !== null; clear(VP.calc);
       var l1 = mk('div'); l1.appendChild(mk('b', 'big', String(c.vto))); l1.appendChild(document.createTextNode(' VTO spots · ')); l1.appendChild(mk('b', 'big', String(c.budOffer))); l1.appendChild(document.createTextNode(' BUD spots to offer'));
       VP.calc.appendChild(l1);
-      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
+      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted' + (c.extras ? ' − ' + c.extras + ' planned extras (VTO at stand-up)' : '') + ' = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
       VP.calc.appendChild(mk('div', '', 'BUD to offer = ' + c.budWant + ' wanted − ' + c.schedBud + ' already scheduled.'));
       if (over) VP.calc.appendChild(mk('div', 'mc-ovl', 'Awarding ' + eff + ' VTO spots (manual override; calculated ' + c.vto + ').'));
       if (document.activeElement !== VP.vtospots || VP.vtospots.value === '') VP.vtospots.value = String(eff);
@@ -746,7 +749,7 @@
       if (!annEdited) VP.ann.value = VTOCore.announcement({ station: st, vto: eff, bud: c.budOffer, dayLabel: 'today' });
     }
     function onVIn(k, n) { n.addEventListener('input', function () { if (vLast) lsSet(lsKey(vLast.st, vLast.day, k), n.value); vtoCalc(); }); }
-    onVIn('sweep', VP.sweep); onVIn('budwant', VP.budwant);
+    onVIn('sweep', VP.sweep); onVIn('budwant', VP.budwant); onVIn('extras', VP.extras);
     VP.vtospots.addEventListener('input', function () {
       if (!vLast) return;
       var n = parseOvr(VP.vtospots.value);
