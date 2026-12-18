@@ -1,0 +1,53 @@
+ok  GET health check reports 1.7.0
+ok  Unknown action / bad JSON rejected
+ok  PIN views need a token: writeups list/decide, flags list, logout, reviewFlag (no token or bad token)
+ok  Shift Swaps is open (1.2.0): list swaps works with no session
+ok  Login: name required, wrong PIN counted, right PIN gives token
+ok  Robot actions need the robot key (session token does not work)
+ok  Robot upsert creates tabs with exact headers and adds pending items
+ok  Re-upsert is idempotent; station validated
+ok  Robot cannot set decision columns through upsert
+ok  List is station-scoped and returns parsed checks
+ok  Approve a hard-stop swap is refused by the server
+ok  Approve / deny swaps records who, when, note
+ok  Undo puts it back to Pending; re-approve works
+ok  robotList (no statuses) returns unexecuted Approved AND unposted Denied (1.4.0 executor input)
+ok  robotMark: Approved -> Done; then the decision is locked
+ok  Re-upsert never overwrites a decided item
+ok  Write-ups: approve recommended, change level, UNK needs violation+level, decline, hold
+ok  Write-ups list: pending vs history, older history from the Writeup Log
+ok  Write-ups executor: Approved -> Issued with time; copiedToLog recorded
+ok  Formula-looking text is stored inert
+ok  Discord flags list works (empty tab, coming soon) and decide is refused
+ok  Audit log rows written
+ok  PIN lockout after 8 wrong tries; logout ends session
+ok  Open Shift Swaps: decide/undo with no session records the typed name; blank name refused
+ok  Open Shift Swaps does not open anything else: robot key, flags key and PIN session rules unchanged
+ok  hrSetup + hrSelfTest run (editor helpers)
+ok  Date fix: date cells already in SwapQueue (sheet tz Etc/GMT) read back as the same calendar date / wall clock
+ok  Date fix: robotUpsert into an existing non-text tab stores dates as text (plain-text format first) and re-upsert is unchanged
+ok  Date fix: write-ups and Discord flags date columns survive the Etc/GMT sheet too
+ok  Date fix: older write-up history uses the Writeup Log spreadsheet zone
+ok  Date fix: a sheet in Eastern still reads correctly (no regression when zones match)
+ok  1.4.0 list swaps returns scanStatus (idle, no scan yet) with all fields
+ok  1.4.0 triggerSwapScan: open (no PIN); refuses cleanly when the webhook is not set (no cooldown started)
+ok  1.4.0 triggerSwapScan: POSTs swap_scan_requested with Bearer secret, state running, 180 s cooldown, then allowed again
+ok  1.4.0 reportSwapScan: robot key only; saves result; state idle / error; list shows it
+ok  1.4.0 decide fires swap_decided webhook (Approved and Denied, Bearer secret); undo does not
+ok  1.4.0 decide is fail-soft: webhook not set or throwing still saves the decision
+ok  1.4.0 overrideable deny (>40 h, cross pay period) can be approved and is recorded as Override; hard block still refused
+ok  1.4.0 Hard Stop normalisation: TRUE / "true" / true refuse approval; legacy week_40h-only block is now approvable
+ok  1.4.0 optional fields: weekStrip + Discord ids stored and returned; older rows without them still list
+ok  1.4.0 robotList default skips executed Approved and Denied already posted to Discord
+ok  1.5.0 list writeups returns unsigned: [] and creates the UnsignedWriteups tab with clean headers
+ok  1.5.0 robot actions need the robot key; queueWriteupText needs a PIN session
+ok  1.5.0 robotSyncUnsigned adds items; list returns the exact field names the page reads, filtered by station, with daysUnsigned
+ok  1.5.0 queueWriteupText validates, stores the message as Queued, POSTs the webhook with Bearer secret
+ok  1.5.0 queueWriteupText is fail-soft: hook not set or failing leaves it Queued with webhookTriggered false
+ok  1.5.0 robotMarkWriteupText: Sent bumps Text Count + Last Texted At and clears the pending text; Error keeps Error + message text
+ok  1.5.0 robotSyncUnsigned re-sync: updates, removes signed ones (only that station), keeps Text Count / Last Texted / Queued text
+ok  1.5.0 robotSyncUnsigned refuses a bad station, a non-array, or an item without id (nothing removed)
+ok  1.5.0 sheet rows survive plain-text/date coercion (spreadsheet in UTC)
+ok  1.6.0 HR Flags: empty list returns the new overdue fields; PIN still required; HR_VERSION 1.6.0
+ok  1.6.0 HR Flags: Worker flag -> Dismissed / In Review input rejected or normalised; Shift Swaps + Write-Ups lists unaffected
+52 pass, 0 fail

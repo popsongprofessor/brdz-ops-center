@@ -55,7 +55,12 @@ const TIMETABLE = [
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },
-  { job: 'late-rts', stations: ['DII4'], at: halfHours('12:15', '22:45') }
+  { job: 'late-rts', stations: ['DII4'], at: halfHours('12:15', '22:45') },
+  // HR (Grok/Emeth's times, ET): swap collector daily 4:00 PM for both stations (one run, keyed on DII5's clock);
+  // write-up collector Mon & Thu 8:52 AM ET (DII4 a few minutes later, same ET time = 7:52 CT).
+  { job: 'hr-swaps', stations: ['DII5'], at: ['16:00'] },
+  { job: 'hr-callouts', stations: ['DII5'], at: ['8:52'], dow: [1, 4] },
+  { job: 'hr-callouts', stations: ['DII4'], at: ['7:55'], dow: [1, 4] }
 ];
 
 const home = p => String(p || '').replace(/^~(?=\/|$)/, os.homedir());

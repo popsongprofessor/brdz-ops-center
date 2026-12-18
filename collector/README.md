@@ -53,3 +53,26 @@ The DVIC and Late RTS tests drive a real Chromium against a fake Cortex (same UR
 - `edv` needs `SLACK_BOT_TOKEN` in `.env` (scopes groups:history, groups:read, files:read) and Python 3 with openpyxl (`pip3 install --user openpyxl`). `node src/main.js --check-slack` downloads the newest miles file of the last 2 days, reads it, deletes it, prints counts only.
 - EDV charge check reads Rivian FleetOS in the collector profile (`node src/main.js --signin fleetos` once). Not ported yet: Morning Count reductions (Slack), Late RTS pre-loadout snapshot, VTO requests.
 - Before going live the sink's ALLOWED_SHEETS needs the Morning Count, Van Affinity and EDV sheet ids, and brdzstummec needs edit access to Van Affinity Data (owned by Clifford's personal Gmail).
+
+## HR jobs (moved from Grok's Emeth, Dec 2026)
+
+Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues, same rules (`tools/hr-tools/robot/swap-rules.js`).
+
+| Job | When | Status |
+|---|---|---|
+| `hr-swaps` (Job A) | 4:00 PM ET daily + the Shift Swaps "Check Discord" button (polled every minute) | built, HR dry run |
+| `hr-callouts` (Job C, Cortex part) | Mon & Thu 8:52 AM ET | built, HR dry run; 9mo part still to do |
+| Swap executor (Job B: Cortex shift moves + tagged Discord posts) | on Approve / Deny | next |
+| Write-up executor (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:00 AM ET | next (needs 9mo sign-in) |
+| Termination rationale PDF (Job E) | on request | later |
+
+- Reading #shift-swaps is the one AI step: `src/hr/swap-match.js` sends the last 7 days of messages and the station's roster
+  names to the Claude API (Clifford's choice, 2026-12-18) and checks every answer in plain code. Sam still approves every swap.
+- `HR_DRY_RUN=1` (default) keeps every HR write (queue upserts and marks, scan reports, Discord posts, texts) in
+  `DATA_DIR/hr-dry-run/`. It is separate from `DRY_RUN`, which is already 0 for the sheet pulls.
+- `.env` needs `HR_URL`, `HR_ROBOT_KEY`, `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `HR_SAM_PHONE` (see `.env.example`),
+  and `npm install` in this folder for `@anthropic-ai/sdk`.
+- The button: HR web app 1.7.0 (`tools/hr-tools/apps-script/Code.gs`) adds `robotWork` and a `poll` value for the webhook
+  Script Properties. Set `SWAP_SCAN_WEBHOOK_URL` (and later `SWAP_DECIDE_WEBHOOK_URL`) to `poll` only at switch-over, when
+  Emeth's webhook routines are turned off.
+- Try one run: `node src/main.js --once hr-swaps DII5` (both stations) or `--once hr-callouts DII4`.
