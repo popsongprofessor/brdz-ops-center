@@ -94,3 +94,14 @@ test('late-rts-pre: builds a pre row from a route-list capture', () => {
   if (b.snap) { assert.strictEqual(b.snap.mode, 'pre'); assert.strictEqual(b.snap.date, '2026-12-16'); }
   assert.strictEqual(LR.buildPre('DII4', cap, {}, { now: T }).refuse, 'capture is for DII5, not DII4');
 });
+
+test('reminders: Slack webhook text is read from attachments; packed row has no transporter ids', async () => {
+  const RM = require('../src/jobs/reminders');
+  assert.match(RM.msgText({ text: '', attachments: [{ text: 'Below are poor delivery experiences' }] }), /poor delivery/);
+  const T = Date.parse('2026-12-16T15:30:00Z');
+  const slack = { call: async () => ({ ok: true, messages: [{ ts: String(T / 1000 - 600), bot_id: 'B1', text: 'Below are 1 delivery addresses where customers have had poor delivery experiences.\nHIGH RISK\nCYCLE_1\nCX12, Stop 40 | AID: X | # Packages: TBA123456789012 | Defects: 2' }] }) };
+  const r = await RM.readCdf(slack, 'DII5', '2026-12-16', T);
+  assert.strictEqual(r.cdf.posts, 1); assert.deepStrictEqual(r.cdf.rows.map(x => [x.route, x.stop]), [['CX12', 40]]);
+  const row = RM.packRow({ station: 'DII5', date: '2026-12-16', compiledAt: T, status: 'ok', entries: [] });
+  assert.strictEqual(row.length, 9); assert.strictEqual(row[4], '1');
+});

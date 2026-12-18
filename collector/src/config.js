@@ -57,6 +57,8 @@ const TIMETABLE = [
   { job: 'schedule-history', stations: ['DII5'], at: ['7:30', '8:00', '8:15', '8:30', '8:45', '9:00', '9:15', '9:30', '9:45', '10:00', '10:15', '10:30'] },
   // Late RTS pre-loadout map, right after the 8:45 Morning Count reading (Grok folded it into Morning Count), station-local.
   { job: 'late-rts-pre', stations: ['DII5', 'DII4'], at: ['8:47'] },
+  // Driver Reminders compile (Grok: 10:30 AM local per station). Practice mode: no phones, no texts.
+  { job: 'reminders', stations: ['DII5', 'DII4'], at: ['10:30'] },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },

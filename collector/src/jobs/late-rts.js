@@ -27,11 +27,12 @@ function captureScript(now, mode = 'live') {
   return k.flags() + '\n' + src;
 }
 
-async function capture(browser, st, { mode = 'live', now = Date.now(), budgetMs = BUDGET_MIN[st] * 60000, pollMs = 2000, noRoutesMs = 35000, stallMs = 90000, maxReloads = 2, log = () => {}, origin } = {}) {
+// prepend: extra init script run before the capture script (another read-only sniffer); exportExpr: read from the page before cleanup.
+async function capture(browser, st, { mode = 'live', prepend = '', exportExpr = null, now = Date.now(), budgetMs = BUDGET_MIN[st] * 60000, pollMs = 2000, noRoutesMs = 35000, stallMs = 90000, maxReloads = 2, log = () => {}, origin } = {}) {
   const day = parts(now, STATIONS[st].tz).date;
   let url = routesUrl(st, day); if (origin) url = url.replace('https://logistics.amazon.com', origin);
   const G = KIND[mode].g;
-  const tab = await browser.openTab({ initScript: captureScript(now, mode) });
+  const tab = await browser.openTab({ initScript: (prepend ? prepend + '\n' : '') + captureScript(now, mode) });
   const t0 = Date.now(); let lastLoad = t0, lastProgress = t0, last = '', reloads = 0, retries = 0, reason = null;
   try {
     await tab.goto(url); lastLoad = lastProgress = Date.now();
@@ -64,6 +65,7 @@ async function capture(browser, st, { mode = 'live', now = Date.now(), budgetMs 
       }
     }
     let json = null; try { json = await tab.evaluate(`window.${G}Export ? window.${G}Export() : null`); } catch (e) {}
+    let extra = null; if (exportExpr) { try { const v = await tab.evaluate(exportExpr); extra = v ? JSON.parse(v) : null; } catch (e) {} }
     await tab.evaluate(`window.${G}Cleanup ? window.${G}Cleanup() : null`).catch(() => {});   // drops the route phones held in the tab
     if (reason === 'SIGNIN' || reason === 'NET_ERROR' || reason === 'NOROUTES' || reason === 'NO_CX_ROUTES') return { ok: false, reason };
     if (!json) return { ok: false, reason: reason || 'NO_EXPORT' };
@@ -71,7 +73,7 @@ async function capture(browser, st, { mode = 'live', now = Date.now(), budgetMs 
     const have = Object.keys(cap.details || {}).length;
     if (!have && mode === 'live') return { ok: false, reason: reason || 'NO_DETAILS' };
     if (mode === 'pre' && !(cap.routes || []).length) return { ok: false, reason: reason || 'NOROUTES' };
-    return { ok: true, capture: cap, partial: !!reason, secs: Math.round((Date.now() - t0) / 1000) };
+    return { ok: true, capture: cap, extra, partial: !!reason, secs: Math.round((Date.now() - t0) / 1000) };
   } finally { await tab.close(); }
 }
 
