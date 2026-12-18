@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'love-letter': require('./jobs/love-letter'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'love-letter': require('./jobs/love-letter'), 'offer-routes': require('./jobs/offer-routes'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
 
 // HR jobs (moved from Grok's Emeth), kept here so other job additions don't collide with them.
 Object.assign(JOBS, { 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeups-exec': require('./jobs/hr-writeups-exec'),
@@ -46,7 +46,7 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'dvic-phones': 4 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'offer-routes': 20, 'dvic-phones': 4 };
 Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'hr-term': 40, 'hr-drivers': 4 });
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
@@ -150,6 +150,15 @@ async function main() {
       try { const t = await hr.call('robotTermList', { statuses: ['Queued'] }); if ((t.items || []).length) enqueue('hr-term', 'DII5', 'queued'); }
       catch (e) { log('hr term poll: ' + e.message); }
     }, 300000);
+  }
+  // Offer Forecast Refresh button: the BRDZ Robot web app marks the Cortex route pull 'requested'; checked once a minute, 7 AM to midnight ET.
+  if (require('./jobs/offer-routes').keys().ok && env('OFFER_POLL', '1') !== '0') {
+    const OR = require('./jobs/offer-routes'); const { parts } = require('./time'); let lastRid = '';
+    setInterval(async () => {
+      if (parts(Date.now(), 'America/New_York').mins < 7 * 60) return;
+      try { const rid = await OR.pollRequest(); if (rid && rid !== lastRid && !queue.has('offer-routes:DII5')) { lastRid = rid; log(`offer-routes: Refresh requested (${rid})`); enqueue('offer-routes', 'DII5', 'button', null, { requestId: rid }); } }
+      catch (e) { log('offer-routes poll: ' + e.message.slice(0, 120)); }
+    }, 60000);
   }
   // Site buttons (Late RTS Update, EDV Refresh charge / Refresh map): checked once a minute, 7 AM to midnight ET.
   if (env('REQUEST_POLL', '1') !== '0') {

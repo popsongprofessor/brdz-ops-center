@@ -62,6 +62,9 @@ const TIMETABLE = [
   // Van Affinity history: append today's DVIC driver-van rows (Grok: 3:05 PM ET). No browser.
   { job: 'van-history', stations: ['DII5'], at: ['15:05'] },
   { job: 'love-letter', stations: ['DII5', 'DII4'], at: ['22:30', '1:00'] },
+  // Offer Forecast / Van Planning Cortex route pull (both stations in one run, ET clock): Wed 9 PM, Thu + Fri 7 AM. Refresh button polled in main.js.
+  { job: 'offer-routes', stations: ['DII5'], at: ['21:00'], dow: [3] },
+  { job: 'offer-routes', stations: ['DII5'], at: ['7:00'], dow: [4, 5] },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },
