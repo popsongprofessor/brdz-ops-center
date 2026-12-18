@@ -11,7 +11,11 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeups-exec': require('./jobs/hr-writeups-exec'), 'hr-writeup-texts': { run: o => require('./jobs/hr-writeups-exec').texts(o) }, 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'love-letter': require('./jobs/love-letter'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
+
+// HR jobs (moved from Grok's Emeth), kept here so other job additions don't collide with them.
+Object.assign(JOBS, { 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeups-exec': require('./jobs/hr-writeups-exec'),
+  'hr-writeup-texts': { run: o => require('./jobs/hr-writeups-exec').texts(o) } });
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,7 +45,8 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'dvic-phones': 4 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'dvic-phones': 4 };
+Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5 });
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
@@ -161,6 +166,18 @@ async function main() {
       try { await DT.tick({ dataDir: DATA_DIR, sink, log, enqueuePhones: () => enqueue('dvic-phones', 'DII5', 'texts') }); }
       catch (e) { log('dvic-texts: ' + e.message); } finally { busyTexts = false; }
     }, 60000);
+  }
+  // Pace Check texts (dispatch's Send on the Pace Check page): once a minute 12:00-11:55 PM ET, only with PACE_TEXTS=live.
+  if (env('PACE_TEXTS') === 'live') {
+    const PT = require('./pace-texts'), { parts } = require('./time'), Lr = require('./requests').L; let busyPace = false;
+    log('pace-texts: LIVE (texts go to drivers from the Quo Operations line)');
+    setInterval(async () => {
+      const m = parts(Date.now(), 'America/New_York').mins; if (m < 12 * 60 || busyPace) return;
+      busyPace = true;
+      try { await PT.tick({ dataDir: DATA_DIR, read: Lr.fetchTab, sink, log, enqueuePhones: () => enqueue('dvic-phones', 'DII5', 'texts') }); }
+      catch (e) { log('pace-texts: ' + e.message); } finally { busyPace = false; }
+    }, 60000);
+    setInterval(() => PT.prune(DATA_DIR), 6 * 3600000);
   }
   pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
   const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };

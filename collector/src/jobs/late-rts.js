@@ -135,7 +135,7 @@ function rowOp(prevRows, snap) {
   return { op: 'upsertRow', tab: 'Snapshots', keyCols: [0, 1, 2], keys: [snap.station, snap.date, snap.mode], row };
 }
 
-async function run({ browser, sink, station, trigger = 'auto', log = () => {}, archive, origin }) {
+async function run({ browser, sink, station, trigger = 'auto', log = () => {}, archive, origin, dataDir }) {
   let prevRows = [S.SNAP_HEAD.slice()];
   try { prevRows = await sink.read(S.SHEET_ID, 'Snapshots'); } catch (e) { log(`late-rts ${station}: could not read Snapshots (${e.message}); treating as empty`); }
   const r = await capture(browser, station, { log, origin });
@@ -152,6 +152,7 @@ async function run({ browser, sink, station, trigger = 'auto', log = () => {}, a
     log(`late-rts ${station}: update at ${L.clockTxt(result.capEnd, tz)}: CX ${s.cxRoutes}, high ${s.high}, watch ${s.watch}, pace routes ${s.paceRoutes} (pull ${r.secs} s${r.partial ? ', partial' : ''})`);
     if (env('PACE_CHECK', '1') !== '0') {   // never lets a Pace Check problem touch the Late RTS update (Grok: step 6a always exits 0)
       try { const pc = paceRow(station, r.capture, result.snap, ctx, result.capEnd);
+        if (dataDir) require('../pace-texts').saveData(dataDir, station, pc.out);
         await sink.write(PACE_SHEET, [{ op: 'upsertRow', tab: 'PaceCheck', keyCol: 0, key: station, row: pc.row }], `pace-check-${station}`);
         log(`pace-check ${station}: ${pc.out.count.behind} behind > 60 min, ${pc.out.count.near} within 0-60 min, ${pc.out.rows.length} routes`);
       } catch (e) { log(`pace-check ${station}: not written: ${e.message}`); }
