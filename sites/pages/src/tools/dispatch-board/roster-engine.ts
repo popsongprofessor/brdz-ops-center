@@ -120,7 +120,8 @@ export const NREngine: any = (function () {
     drivers.forEach(function (d) {
       if (d.block === 'C0') put(d, 'C0', 'Cortex Cycle 0 shift');
       else if (d.block === 'LD') put(d, 'LD', 'Cortex Lead DA shift');
-      else if (d.block === 'ORE') put(d, 'ORE Driver', 'Cortex Training / ORE shift (driving)');
+      else if (d.block === 'TRAINER') put(d, 'ORE Trainer', 'Cortex Training shift: rides along with a first-route driver (Rider block after 7 PM), no route block');
+      else if (d.block === 'ORE') put(d, 'ORE Driver', 'Cortex ORE shift (driving)');
       else if (d.block === 'BUD') put(d, 'BUD', 'Cortex BUD shift');
     });
     // 2) Nursery: most recent route was a Nursery route

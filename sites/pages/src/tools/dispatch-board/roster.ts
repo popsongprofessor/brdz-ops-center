@@ -44,6 +44,7 @@ export interface RosterRow {
   newDriver: boolean
   lifetime: number | null
   nursery: boolean
+  firstRoute?: boolean
   callOut7: number
   ncns7: boolean
   paceEdv: string
@@ -121,7 +122,18 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const lt = (n: string) => (lifetime ? lifetime['tid:' + (tidOf[n] || '').toUpperCase()] ?? lifetime[nameKey(n)] ?? null : null)
   /* Sweeper (Clifford Dec 17 2026): picked by dispatch, never given a route or work block, but still gets a van. */
   const benched = inp.drivers.filter((d) => picks.type[d.name] === 'BUD' || picks.type[d.name] === 'Not needed' || picks.type[d.name] === 'Sweeper')
-  const drivers = inp.drivers.filter((d) => !benched.includes(d)).map((d) => ({ ...d, newDriver: lifetime ? (lt(d.name) ?? 0) < 30 : false }))
+  /* Clifford Dec 18 2026: a driver's very first route becomes an On-Road Experience route at 7 PM, and their trainer (HR puts a "Training" shift on
+     the trainer a day or more ahead) gets a Rider block on the same route. Before 7 PM a first-timer = 0 lifetime routes and no recent route.
+     First-timers are handled like nursery drivers (gas first, Large / Extra large only); trainers get no route block of their own. */
+  const isTrainer = (d: RDriver) => d.block === 'ORE' && /^\s*training\b/i.test(d.shift || '')
+  const firstRoute = (d: RDriver) => d.block === 'Driver' && !!lifetime && (lt(d.name) ?? 0) === 0 && !d.last && !d.nursery
+  const drivers = inp.drivers.filter((d) => !benched.includes(d)).map((d) => ({
+    ...d,
+    block: isTrainer(d) ? 'TRAINER' : d.block,
+    nursery: d.nursery || (firstRoute(d) ? { date: '', svc: 'First route' } : d.nursery),
+    firstRoute: firstRoute(d),
+    newDriver: lifetime ? (lt(d.name) ?? 0) < 30 : false,
+  }))
   const forced: Record<string, string> = {}
   for (const d of drivers) { const p = picks.type[d.name]; if (p === 'EDV') forced[d.name] = 'EDV'; else if (p && (GAS as string[]).includes(p)) forced[d.name] = 'Gas' }
   /* No Nursery blocks at night (Clifford Dec 17 2026): nursery drivers get a regular gas block and Cortex turns it into a Nursery route at 7:00 PM,
@@ -133,8 +145,10 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   const c1 = cycle1Counts(inp)
   if (c1) { counts.edv = c1.EDV; counts.gas = c1.XL + c1.L + c1.CDV }
   const typeCounts = c1 ?? inp.countsByType
-  const built = NREngine.build({ drivers }, counts, { forced }, {}) as { rows: { name: string; role: string; why: string; d: RDriver & { newDriver: boolean } }[]; warn: string[] }
-  const warn = built.warn.filter((w) => !/sweeper/i.test(w))
+  const built = NREngine.build({ drivers }, counts, { forced }, {}) as { rows: { name: string; role: string; why: string; d: RDriver & { newDriver: boolean; firstRoute: boolean } }[]; warn: string[] }
+  const warn = built.warn.filter((w) => !/sweeper|ORE trainer/i.test(w))
+  const nFirst = drivers.filter((d) => d.firstRoute).length, nTrainers = drivers.filter((d) => d.block === 'TRAINER').length
+  if (nFirst > nTrainers) warn.push(`${nFirst} first-route driver${nFirst === 1 ? '' : 's'} (ORE after 7 PM) but ${nTrainers} trainer${nTrainers === 1 ? '' : 's'} with a Training shift: check with HR.`)
   const caps = { XL: typeCounts?.XL ?? 0, L: typeCounts?.L ?? 0, CDV: typeCounts?.CDV ?? 0 }
   const days = typeDays(history, fleet, day)
   const gasNames = built.rows.filter((r) => r.role === 'Gas').map((r) => r.name)
@@ -148,7 +162,8 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
     const g = gas[r.name]
     const kind = (r.role === 'Gas' ? (g ? g.type : 'Gas') : r.role) as RouteKind
     return {
-      name: r.name, kind, why: g ? `${r.why} · ${g.why}` : r.why, newDriver: !!r.d.newDriver, lifetime: lt(r.name), nursery: !!r.d.nursery,
+      name: r.name, kind, why: (r.d.firstRoute ? 'First route: Cortex makes it an ORE route at 7 PM, trainer rides along · ' : '') + (g ? `${r.why} · ${g.why}` : r.why).replace(/Most recent route was First route/, 'First route'),
+      newDriver: !!r.d.newDriver, lifetime: lt(r.name), nursery: !!r.d.nursery && !r.d.firstRoute, firstRoute: !!r.d.firstRoute,
       callOut7: (r.d.co7 || []).length, ncns7: !!r.d.ncns7, paceEdv: paceText(r.d.pace?.EDV), paceGas: paceText(r.d.pace?.Gas),
       vin4: '', vanWhy: '', vanFlag: '', code: '', picked: !!picks.type[r.name],
     }
