@@ -4,7 +4,8 @@ import type { StationId } from '../../config/stations'
 import { btn, btnPrimary } from '../../components/ui'
 import { fetchSheetObjects } from '../../lib/gviz'
 import { nameKey } from './roster'
-import { awardsKey, cortexTodo, EMPTY_AWARDS, planSwaps, scheduleToday, type Awards, type SchedPerson } from './swaps'
+import { awardsKey, cortexTodo, EMPTY_AWARDS, planSwaps, scheduleToday, swapPayload, type Awards, type SchedPerson } from './swaps'
+import { CortexBookmark } from './CortexBookmark'
 
 function readJson<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback } catch { return fallback }
@@ -30,6 +31,7 @@ export function SwapsStep(props: {
   const [schedNote, setSchedNote] = useState('')
   const [addName, setAddName] = useState('')
   const [copied, setCopied] = useState(false)
+  const [sent, setSent] = useState('')
 
   useEffect(() => {
     setAwards(readJson(awardsKey(station, today), EMPTY_AWARDS))
@@ -78,6 +80,11 @@ export function SwapsStep(props: {
   }, [sched, routes])
 
   function applySuggestions() { plan?.needs.forEach((n) => { if (n.suggested && n.to) setDriver(n.code, n.to) }) }
+  async function copySwaps() {
+    if (!plan) return
+    const p = swapPayload(plan, station, today)
+    try { await navigator.clipboard.writeText(JSON.stringify(p)); setSent(`Copied ${p.rows.length} swap${p.rows.length === 1 ? '' : 's'}. In Cortex Edit Route Assignments for today, press the BRDZ Roster bookmark.`) } catch { setSent('Could not copy. Allow clipboard access and try again.') }
+  }
   async function copyTodo() {
     if (!plan) return
     try { await navigator.clipboard.writeText(cortexTodo(plan)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* blocked */ }
@@ -169,6 +176,12 @@ export function SwapsStep(props: {
           <h4 className="font-extrabold">Cortex to-do (Edit Route Assignments)</h4>
           <button type="button" className={btn} onClick={() => { void copyTodo() }}>{copied ? 'Copied' : 'Copy list'}</button>
         </div>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <button type="button" className={btnPrimary} disabled={!plan.needs.some((n) => n.to)} onClick={() => { void copySwaps() }}>Approve & copy swaps for Cortex</button>
+          <span className="text-[13px] text-[var(--br-muted)]" role="status">{sent}</span>
+        </div>
+        <p className="mb-2 text-[12px] text-[var(--br-muted)]">The bookmark puts each new driver on the route in Cortex and turns the row green. It never clicks Save. VTO and BUD shifts are still set on the Cortex Schedule page.</p>
+        <div className="mb-3"><CortexBookmark /></div>
         <pre className="whitespace-pre-wrap rounded border border-[var(--br-line)] bg-[#fafafa] p-2 text-[13px]">{cortexTodo(plan) || 'Nothing to change yet.'}</pre>
         <p className="mt-1 text-[12px] text-[var(--br-muted)]">VTO and BUD drivers keep their block: change it to a VTO or BUD block, never delete it.</p>
       </>) : null}

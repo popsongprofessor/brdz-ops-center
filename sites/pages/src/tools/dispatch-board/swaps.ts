@@ -115,3 +115,8 @@ export function cortexTodo(plan: SwapPlan): string {
   if (plan.leftover.length) { lines.push('No route yet (sweeper or stand-up VTO):'); for (const n of plan.leftover) lines.push(`  ${n}`) }
   return lines.join('\n')
 }
+
+export interface SwapPayload { app: 'brdz-swaps'; v: 1; station: string; date: string; approvedAt: string; rows: { route: string; from: string; to: string }[] }
+export function swapPayload(plan: SwapPlan, station: string, date: string, now = new Date()): SwapPayload {
+  return { app: 'brdz-swaps', v: 1, station, date, approvedAt: now.toISOString(), rows: plan.needs.filter((n) => n.to).map((n) => ({ route: n.code, from: n.from, to: n.to })) }
+}
