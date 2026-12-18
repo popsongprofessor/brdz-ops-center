@@ -62,7 +62,7 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
 |---|---|---|
 | `hr-swaps` (Job A) | 4:00 PM ET daily + the Shift Swaps "Check Discord" button (polled every minute) | built, HR dry run |
 | `hr-callouts` (Job C, Cortex part) | Mon & Thu 8:52 AM ET | built, HR dry run; 9mo part still to do |
-| Swap executor (Job B: Cortex shift moves + tagged Discord posts) | on Approve / Deny | next |
+| `hr-swap-exec` (Job B: Cortex shift moves + tagged Discord posts) | decisions polled every 2 min, 6 AM-11:30 PM ET | built; Cortex moves only with `HR_CORTEX_WRITES=1` |
 | Write-up executor (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:00 AM ET | next (needs 9mo sign-in) |
 | Termination rationale PDF (Job E) | on request | later |
 
@@ -76,3 +76,7 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
   Script Properties. Set `SWAP_SCAN_WEBHOOK_URL` (and later `SWAP_DECIDE_WEBHOOK_URL`) to `poll` only at switch-over, when
   Emeth's webhook routines are turned off.
 - Try one run: `node src/main.js --once hr-swaps DII5` (both stations) or `--once hr-callouts DII4`.
+- Cortex shift moves (`src/hr/cortex-shifts.js`) use the week page's own calls (POST / PUT `/scheduling/home/api/v2/provisionalASMs`),
+  add first then delete, re-reading the roster after each. Repeating shifts, work blocks, unavailable shift types and unclear
+  drivers are refused for a person. Open question: the page adds shifts as DRAFT; check after the first real swap whether
+  the new shift shows as published to AtoZ.

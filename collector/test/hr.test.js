@@ -177,3 +177,31 @@ test('hr-swap-exec: a Done swap whose post failed earlier is posted on the next 
   const r = await EX.run({ browser: fakeBrowser(), log: () => {}, now: NOW, ctx: { hr: api, discord: d } });
   assert.strictEqual(r.posted, 1); assert.ok(/APPROVED/.test(d.posts[0][1]));
 });
+
+test('cortex-shifts: add to receiver, re-read, delete from giver, re-read (same calls as the week page)', async () => {
+  const CS = require('../src/hr/cortex-shifts');
+  const D = '2026-12-21';
+  const state = { P1: [{ shiftName: 'Driver', mappingStatus: 'ACTIVE', mappingId: 'M1', shiftId: 'S1', shiftVersion: 3, assignmentType: 'PRIMARY', associateQualification: 'STANDARD', state: 'PUBLISH', type: 'REGULAR', associateId: 'A1' }], P2: [] };
+  const calls = [];
+  const browser = { async openTab() { return { async goto() {}, signInWall: () => false, async close() {},
+    async evaluate(expr) {
+      const path = JSON.parse(expr.match(/fetch\(("[^"]+")/)[1]), m = expr.match(/method: ("[A-Z]+")/), method = m ? JSON.parse(m[1]) : 'GET';
+      const bm = expr.match(/body: ("(?:[^"\\]|\\.)*") \}\)/), body = bm ? JSON.parse(JSON.parse(bm[1])) : null;
+      calls.push({ method, path: path.split('?')[0], body });
+      if (/\/shifts\?/.test(path)) return { status: 200, url: 'https://logistics.amazon.com' + path, body: JSON.stringify({ data: [{ id: 'S1', version: 3, shiftPosition: 'Driver • 10:05 AM • 10h', startTimeMin: 605, durationMax: 600, bufferTimeInMinutes: 0, type: 'REGULAR' }] }) };
+      if (/rosters/.test(path)) return { status: 200, url: 'https://logistics.amazon.com' + path, body: JSON.stringify({ data: [{ driverPersonId: 'P1', shiftAssignmentsMap: { [D]: state.P1 } }, { driverPersonId: 'P2', shiftAssignmentsMap: { [D]: state.P2 } }] }) };
+      if (method === 'POST') { state.P2.push({ shiftId: body.shiftId, mappingStatus: 'ACTIVE' }); return { status: 200, type: 'basic', body: '{"data":{"mappingId":"M2"}}' }; }
+      if (method === 'PUT') { state.P1 = []; return { status: 200, type: 'basic', body: '{"data":null}' }; }
+    } }; } };
+  const people = { P1: { name: 'Ana Able', personId: 'P1', providerId: 'A1', employeeId: null, sh: { [D]: state.P1 } }, P2: { name: 'Ben Bold', personId: 'P2', providerId: 'A2', employeeId: null, sh: {} } };
+  const r = await CS.moveSwap({ browser, station: 'DII5', legs: [{ from: 'Ana Able', to: 'Ben Bold', date: D }], people });
+  assert.deepStrictEqual(r, { ok: true });
+  const w = calls.filter(c => c.method !== 'GET');
+  assert.deepStrictEqual(w.map(c => c.method + ' ' + c.path), ['POST /scheduling/home/api/v2/provisionalASMs', 'PUT /scheduling/home/api/v2/provisionalASMs']);
+  assert.strictEqual(w[0].body.personId, 'P2'); assert.strictEqual(w[0].body.state, 'DRAFT'); assert.strictEqual(w[0].body.shiftId, 'S1');
+  assert.strictEqual(w[1].body.mappingId, 'M1'); assert.strictEqual(w[1].body.oldShiftId, 'S1'); assert.ok(!('newShiftId' in w[1].body), 'delete never carries newShift fields');
+  // repeating shift -> refused before any write
+  calls.length = 0; people.P1.sh[D] = [{ ...state.P1[0] || { shiftName: 'Driver', mappingStatus: 'ACTIVE', mappingId: 'M1', shiftId: 'S1' }, recurringASMMappingId: 'R1' }];
+  const r2 = await CS.moveSwap({ browser, station: 'DII5', legs: [{ from: 'Ana Able', to: 'Ben Bold', date: D }], people });
+  assert.strictEqual(r2.ok, false); assert.ok(/repeating|already has/.test(r2.reason)); assert.ok(!calls.some(c => c.method !== 'GET'));
+});

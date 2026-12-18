@@ -19,9 +19,13 @@ async function fetchRoster(browser, st, from, to, { origin } = {}) {
       const j = await getJson(tab, rosterPath(st, d, end));
       for (const p of (j && j.data) || []) {
         const id = p.driverPersonId || p.driverName; if (!id) continue;
-        const m = people[id] || (people[id] = { name: String(p.driverName || '').replace(/\s+/g, ' ').trim(), tid: p.transporterId || '', res: {}, sh: {} });
+        const m = people[id] || (people[id] = { name: String(p.driverName || '').replace(/\s+/g, ' ').trim(), tid: p.transporterId || '', res: {}, sh: {},
+          personId: p.driverPersonId, providerId: p.driverProviderId, employeeId: p.employeeId == null ? null : p.employeeId });
+        // ids kept only in memory, for the swap executor's Cortex change (hr/cortex-shifts.js); never written anywhere
         const keep = a => (a || []).map(s => ({ shiftName: s.shiftName, shiftPosition: s.shiftPosition || s.shiftName, mappingStatus: s.mappingStatus, comment: s.comment || '',
-          durationInMinutes: s.durationInMinutes, serviceTypeName: s.serviceTypeName, startTime: s.startTime, endTime: s.endTime }));
+          durationInMinutes: s.durationInMinutes, serviceTypeName: s.serviceTypeName, startTime: s.startTime, endTime: s.endTime,
+          mappingId: s.mappingId, shiftId: s.shiftId, shiftVersion: s.shiftVersion, assignmentType: s.assignmentType, associateQualification: s.associateQualification,
+          recurringASMMappingId: s.recurringASMMappingId == null ? null : s.recurringASMMappingId, state: s.state, type: s.type, associateId: s.associateId }));
         for (const [k, v] of Object.entries(p.reservationsMap || {})) m.res[k] = keep(v);
         for (const [k, v] of Object.entries(p.shiftAssignmentsMap || {})) m.sh[k] = keep(v);
       }
