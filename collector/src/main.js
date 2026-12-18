@@ -15,7 +15,8 @@ const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rt
 
 // HR jobs (moved from Grok's Emeth), kept here so other job additions don't collide with them.
 Object.assign(JOBS, { 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeups-exec': require('./jobs/hr-writeups-exec'),
-  'hr-writeup-texts': { run: o => require('./jobs/hr-writeups-exec').texts(o) } });
+  'hr-writeup-texts': { run: o => require('./jobs/hr-writeups-exec').texts(o) },
+  'hr-term': require('./jobs/hr-term'), 'hr-drivers': { run: o => require('./jobs/hr-term').drivers(o) } });
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -46,7 +47,7 @@ const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env(
 const queue = new Queue({ log });
 
 const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'dvic-phones': 4 };
-Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5 });
+Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'hr-term': 40, 'hr-drivers': 4 });
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
@@ -143,6 +144,12 @@ async function main() {
         catch (e) { log('hr text poll: ' + e.message); }
       }
     }, 120000);
+    // Termination Rationale requests (replaces Grok's TERM webhook): look every 5 minutes, 6 AM - 11:30 PM ET; one request per run.
+    setInterval(async () => {
+      const p = parts(Date.now(), STATIONS.DII5.tz); if (p.mins < 360 || p.mins > 1410 || queue.has('hr-term:DII5')) return;
+      try { const t = await hr.call('robotTermList', { statuses: ['Queued'] }); if ((t.items || []).length) enqueue('hr-term', 'DII5', 'queued'); }
+      catch (e) { log('hr term poll: ' + e.message); }
+    }, 300000);
   }
   // Site buttons (Late RTS Update, EDV Refresh charge / Refresh map): checked once a minute, 7 AM to midnight ET.
   if (env('REQUEST_POLL', '1') !== '0') {

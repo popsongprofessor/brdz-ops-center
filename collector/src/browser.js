@@ -31,6 +31,7 @@ class Tab {
   async goto(url) { await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => { this.lastError = e.message; }); }
   url() { return this.page.url(); }
   async evaluate(expr) { return this.page.evaluate(expr); }
+  async screenshot(path) { await this.page.screenshot({ path, fullPage: false }); }
   signInWall() {
     let u; try { u = new URL(this.url()); } catch (e) { return false; }
     if (!/^https?:$/.test(u.protocol)) return false;
