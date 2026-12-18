@@ -11,6 +11,7 @@ import { dropOverride, loadOverrides, pruneOldOverrides, setOverride } from '../
 import { BoardStamp } from './stamp'
 import { loadOcr } from './ocr'
 import { NightRoster } from './NightRoster'
+import { ToolFrame } from '../mount/ToolFrame'
 import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
 
 /* Daily Dispatch Board. One page per station and day for the whole dispatch flow:
@@ -57,7 +58,7 @@ function download(blob: Blob, name: string) {
 
 const STEPS = [
   { n: 1, name: 'Night-before roster', when: '5:30–7:00 PM', to: '', note: 'On this page' },
-  { n: 2, name: 'VTO and BUD', when: 'by 8:45 AM', to: '/dispatch/vto', note: 'Use VTO for now' },
+  { n: 2, name: 'VTO and BUD', when: 'by 8:45 AM', to: '', note: 'On this page' },
   { n: 3, name: 'Swaps and vans', when: 'after awards', to: '/dispatch/van-affinity', note: 'Use Van Affinity for now' },
   { n: 4, name: 'Route sheets and stand-up', when: 'by 9:30 AM', to: '', note: 'On this page' },
 ]
@@ -79,7 +80,7 @@ export function DispatchBoardPage() {
   const [stamp, setStamp] = useState<StampMatch | null>(null)
   const [stampBusy, setStampBusy] = useState('')
   const [copied, setCopied] = useState(false)
-  const [step, setStep] = useState<1 | 4>(() => (Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())) >= 12 ? 1 : 4))
+  const [step, setStep] = useState<1 | 2 | 4>(() => { const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h >= 12 ? 1 : h < 9 ? 2 : 4 })
 
   useEffect(() => { pruneOldOverrides() }, [])
   useEffect(() => {
@@ -200,12 +201,19 @@ export function DispatchBoardPage() {
             <div className="text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">Step {s.n} · {s.when}</div>
             <div className="font-extrabold">{s.name}</div>
             {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link>
-              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
+              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 2 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
           </li>
         ))}
       </ol>
 
       {step === 1 ? <NightRoster station={station} /> : null}
+      {step === 2 ? (
+        <section className="mb-6">
+          <h3 className="mb-1 text-lg font-extrabold">Step 2 · VTO and BUD</h3>
+          <p className="mb-2 text-[13px] text-[var(--br-muted)]">Morning count, VTO and BUD spots, the #VTO announcement, and ranked replies. The awards you confirm here are used in Step 3.</p>
+          <div className="overflow-hidden rounded-[14px] border border-[var(--br-line)]"><div className="mx-8 max-sm:mx-4"><ToolFrame tool={{ file: 'vto.html', hash: '/dispatch/vto', title: 'VTO' }} /></div></div>
+        </section>
+      ) : null}
       {step === 4 ? (<>
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
