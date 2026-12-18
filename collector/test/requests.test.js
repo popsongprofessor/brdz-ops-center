@@ -130,3 +130,22 @@ test('dvic-texts: off unless DVIC_TEXTS=live; output file parsing', async () => 
   assert.deepStrictEqual(await DT.tick({ dataDir: '/tmp/x', sink: {}, live: false }), { off: true });
   assert.deepStrictEqual(DT.fileOf('SHEET ROWS: /p/rows-1.json (2 RequestStatus row(s): append these FIRST)\nSEND WAVE: /p/wave-1.json (1 text(s) from Quo)', 'SEND WAVE'), ['/p/wave-1.json']);
 });
+
+test('pace-texts: plans with Grok rules, claims before sending, never texts twice', async () => {
+  const PT = require('../src/pace-texts'), fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-')), T = Date.parse('2026-12-16T21:00:00Z');
+  fs.mkdirSync(path.join(dir, 'dvic-private')); fs.writeFileSync(path.join(dir, 'dvic-private', 'personal-phones-2026-12-16.json'), JSON.stringify({ associates: [{ tid: 'A1', phone: '+16165550123', name: 'Ann B' }] }));
+  const PCS = require(require('path').join(require('../src/config').LEGACY, 'pace-check', 'src', 'pc-shared.js'));
+  const row = { code: 'CX1', drivers: [{ role: 'Primary', tid: 'A1', name: 'Ann B' }], status: 'flag' };
+  const key = PCS.driverKey(Object.assign({ station: 'DII5' }, row));
+  PT.saveData(dir, 'DII5', { rows: [row] });
+  const msg = 'Hi Ann, BRDZ Dispatch pace check on CX1: please let us know if you need help. - BRDZ Dispatch';
+  const tabs = { Requests: [S.REQ_HEAD, ['x', 'P1', 'pctext', 'DII5', 'CX1', msg, key, 'personal', 'd', String(T - 60000)]], PaceTexts: [['request_id', 'station', 'date', 'route', 'driver_key', 'status', 'status_at_iso', 'detail']] };
+  const f = fakeSheets(tabs), sent = [];
+  const r = await PT.tick({ dataDir: dir, read: f.read, sink: f, now: T, live: true, send: async m => { sent.push(m.to); return 'ok'; } });
+  assert.strictEqual(r.sent, 1, JSON.stringify(f.writes.map(w => w.ops[0].values)));
+  assert.deepStrictEqual(sent, ['+16165550123']);
+  await PT.tick({ dataDir: dir, read: f.read, sink: f, now: T + 60000, live: true, send: async m => { sent.push(m.to); return 'ok'; } });
+  assert.strictEqual(sent.length, 1);
+  assert.ok(!JSON.stringify(f.writes).includes('5550123'), 'no phone number in the sheet rows');
+});

@@ -149,6 +149,18 @@ async function main() {
       catch (e) { log('dvic-texts: ' + e.message); } finally { busyTexts = false; }
     }, 60000);
   }
+  // Pace Check texts (dispatch's Send on the Pace Check page): once a minute 12:00-11:55 PM ET, only with PACE_TEXTS=live.
+  if (env('PACE_TEXTS') === 'live') {
+    const PT = require('./pace-texts'), { parts } = require('./time'), Lr = require('./requests').L; let busyPace = false;
+    log('pace-texts: LIVE (texts go to drivers from the Quo Operations line)');
+    setInterval(async () => {
+      const m = parts(Date.now(), 'America/New_York').mins; if (m < 12 * 60 || busyPace) return;
+      busyPace = true;
+      try { await PT.tick({ dataDir: DATA_DIR, read: Lr.fetchTab, sink, log, enqueuePhones: () => enqueue('dvic-phones', 'DII5', 'texts') }); }
+      catch (e) { log('pace-texts: ' + e.message); } finally { busyPace = false; }
+    }, 60000);
+    setInterval(() => PT.prune(DATA_DIR), 6 * 3600000);
+  }
   pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
   const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
