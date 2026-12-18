@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts') };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,7 +41,7 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6 };
 function enqueue(job, station, trigger, slot) {
   return queue.add(`${job}:${station}`, async () => {
     const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot, dataDir: DATA_DIR });
@@ -108,7 +108,19 @@ async function main() {
     for (const s of dueSlots(TIMETABLE, STATIONS, Date.now(), fired)) { fired.add(s.key); enqueue(s.job, s.station, 'auto', s.slot); log(`due: ${s.key}`); }
     saveFired(fired);
   };
-  tick(); setInterval(tick, 30000); pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
+  tick(); setInterval(tick, 30000);
+  // HR: the Shift Swaps "Check Discord" button. The HR web app (1.7.0, SWAP_SCAN_WEBHOOK_URL=poll) marks the scan 'running';
+  // we look once a minute and queue hr-swaps. Only when HR_URL / HR_ROBOT_KEY are set.
+  const { hrContext } = require('./hr/context'); const { hr } = hrContext({ dataDir: DATA_DIR, log });
+  if (hr.configured() && env('HR_POLL', '1') !== '0') {
+    let lastScan = '';
+    const poll = async () => {
+      try { const w = await hr.call('robotWork'); const s = w.scan || {};
+        if (s.state === 'running' && s.startedAt && s.startedAt !== lastScan) { lastScan = s.startedAt; log(`hr: scan requested by ${s.triggeredBy || 'Shift Swaps page'}`); enqueue('hr-swaps', 'DII5', 'button'); }
+      } catch (e) { if (!/Unknown action/.test(e.message)) log('hr poll: ' + e.message); }
+    };
+    setInterval(poll, 60000);
+  } pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
   const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }

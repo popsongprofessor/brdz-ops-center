@@ -1,0 +1,131 @@
+'use strict';
+// HR jobs (moved from Grok's Emeth) on fakes: a fake Cortex roster API behind a stub browser, the HR web app and Discord as
+// in-memory fakes, and a fake Claude client. Made-up people only.
+const test = require('node:test'), assert = require('node:assert'), os = require('os'), fs = require('fs'), path = require('path');
+const { HrApi } = require('../src/hr/api');
+const { Discord } = require('../src/discord');
+const { schedulesFrom, callouts } = require('../src/hr/roster');
+const SW = require('../src/jobs/hr-swaps'), CO = require('../src/jobs/hr-callouts');
+const { matchSwaps, validate } = require('../src/hr/swap-match');
+const R = require('../src/hr/rules');
+const NOW = Date.parse('2026-12-18T21:00:00Z');   // Fri 4:00 PM ET
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hr-'));
+
+// Roster: Ana works Mon-Fri 10h, Ben works Tue/Wed, Cal called out late on Wed 12/16.
+function rosterJson(from, to) {
+  const data = [['P1', 'Ana Able'], ['P2', 'Ben Bold'], ['P3', 'Cal Calm']].map(([id, n]) => ({ driverPersonId: id, driverName: n, driverPhoneNumber: '5551234', shiftAssignmentsMap: {}, reservationsMap: {} }));
+  for (let d = from; d <= to; d = R.addDays(d, 1)) {
+    const dw = new Date(d + 'T12:00:00Z').getUTCDay();
+    if (dw >= 1 && dw <= 5) data[0].shiftAssignmentsMap[d] = [{ shiftName: 'Driver', shiftPosition: 'Driver • 10:05 AM • 10h', mappingStatus: 'ACTIVE' }];
+    if (dw === 2 || dw === 3) data[1].shiftAssignmentsMap[d] = [{ shiftName: 'Driver', shiftPosition: 'Driver • 10:20 AM • 10h', mappingStatus: 'ACTIVE' }];
+    if (d === '2026-12-16') data[2].shiftAssignmentsMap[d] = [{ shiftName: 'CALL OUT', mappingStatus: 'ACTIVE', comment: 'late call out' }];
+    if (d === '2026-12-17') data[2].shiftAssignmentsMap[d] = [{ shiftName: 'CALL OUT', mappingStatus: 'ACTIVE', comment: '' }];
+  }
+  return { data };
+}
+function fakeBrowser({ signIn = false } = {}) {
+  const calls = [];
+  return { calls, async openTab() { return {
+    async goto() {}, signInWall: () => signIn, async close() {}, url: () => 'https://logistics.amazon.com/x',
+    async evaluate(expr) { const m = expr.match(/fetch\("([^"]+)"/); const u = new URL('https://x' + m[1]); calls.push(u.pathname);
+      return { status: 200, url: 'https://logistics.amazon.com' + m[1], body: JSON.stringify(rosterJson(u.searchParams.get('fromDate'), u.searchParams.get('toDate'))) }; }
+  }; } };
+}
+function fakeHr(items = []) {
+  const sent = [];
+  const api = new HrApi({ url: 'https://hr.test/exec', key: 'k', dryRun: false, dataDir: tmp(), fetchImpl: async (u, o) => {
+    const b = JSON.parse(o.body); sent.push(b);
+    const out = b.action === 'robotList' ? { ok: true, items, ids: items.map(i => i['Item ID'] || i['Log ID']) } : { ok: true, added: (b.items || []).length, updated: 0 };
+    return { status: 200, text: async () => JSON.stringify(out) };
+  } });
+  return { api, sent };
+}
+const msgs = [
+  { id: '101', authorId: '9001', author: 'ana', nick: 'Ana A', at: '2026-12-17T14:00:00.000Z', content: 'can anyone take my Mon 12/21?', replyTo: '' },
+  { id: '102', authorId: '9002', author: 'benny', nick: 'Ben', at: '2026-12-17T15:00:00.000Z', content: 'I got it', replyTo: '101' }
+];
+const fakeDiscord = () => ({ async messagesSince() { return msgs; }, posts: [], async post(...a) { this.posts.push(a); } });
+const matcher = async ({ station, messages }) => validate({ matches: station === 'DII5' ? [{ type: 'Pickup', requestMessageId: '101', acceptMessageId: '102', giver: 'Ana Able', receiver: 'Ben Bold', swapDate: '2026-12-21', tradeDate: '', status: 'open', unclear: '' }] : [], announcements: [] }, { today: '2026-12-18', roster: ['Ana Able', 'Ben Bold', 'Cal Calm'], messages });
+
+test('roster helpers: schedules + call-outs, phone numbers dropped', () => {
+  const people = {}; for (const p of rosterJson('2026-12-13', '2026-12-19').data) people[p.driverPersonId] = { name: p.driverName, res: p.reservationsMap, sh: p.shiftAssignmentsMap };
+  const s = schedulesFrom(people); assert.strictEqual(s['Ana Able']['2026-12-14'].hours, 10); assert.strictEqual(s['Ben Bold']['2026-12-14'], undefined);
+  assert.deepStrictEqual(callouts(people, '2026-12-11', '2026-12-17').map(c => c.date), ['2026-12-16', '2026-12-17']);
+});
+
+test('hr-swaps: matched pickup -> evaluated SwapQueue row, scan report, Sam text only when new', async () => {
+  const { api, sent } = fakeHr(); const texts = [];
+  const r = await SW.run({ browser: fakeBrowser(), log: () => {}, now: NOW, match: matcher, ctx: { hr: api, discord: fakeDiscord(), textHr: async (to, t) => texts.push(t), dryRun: false } });
+  const up = sent.find(b => b.action === 'robotUpsert'); assert.ok(up, 'upserted');
+  const row = up.items[0];
+  assert.strictEqual(row['Item ID'], 'DII5-2026-12-21-Ana Able-Ben Bold-PU');
+  assert.strictEqual(row.Shift, 'Driver 10:05 AM 10h'); assert.strictEqual(row.giverDiscordId, '9001'); assert.strictEqual(row.receiverDiscordId, '9002');
+  assert.ok(/^APPROVE/.test(row.Recommendation), row.Recommendation + ' ' + row.Reasons); assert.strictEqual(row['Hard Stop'], false);
+  assert.ok(Array.isArray(row.weekStrip) && row.weekStrip[0].days.length === 7);
+  assert.ok(!JSON.stringify(sent).includes('5551234'), 'no phone numbers sent');
+  const rep = sent.find(b => b.action === 'reportSwapScan'); assert.strictEqual(rep.newCount, 1); assert.deepStrictEqual(rep.stations, ['DII4', 'DII5']);
+  assert.strictEqual(r.newCount, 1); assert.strictEqual(texts.length, 1); assert.ok(!/Ana|Ben/.test(texts[0]), 'no driver names in Sam text');
+});
+
+test('hr-swaps: already decided items are left alone; past Pending Sam expire; nothing new -> no text', async () => {
+  const { api, sent } = fakeHr([{ 'Item ID': 'DII5-2026-12-21-Ana Able-Ben Bold-PU', Status: 'Approved' }, { 'Item ID': 'DII4-2026-12-10-X-Y-PU', Status: 'Pending Sam', 'Swap Date': '2026-12-10' }]);
+  const texts = [];
+  await SW.run({ browser: fakeBrowser(), log: () => {}, now: NOW, match: matcher, ctx: { hr: api, discord: fakeDiscord(), textHr: async (to, t) => texts.push(t), dryRun: false } });
+  assert.ok(!sent.some(b => b.action === 'robotUpsert'), 'decided swap not re-sent');
+  assert.ok(sent.some(b => b.action === 'robotMark' && b.status === 'Expired' && b.id === 'DII4-2026-12-10-X-Y-PU'));
+  assert.strictEqual(texts.length, 0);
+});
+
+test('hr-swaps: Cortex sign-in -> still reports back with the error', async () => {
+  const { api, sent } = fakeHr();
+  await SW.run({ browser: fakeBrowser({ signIn: true }), log: () => {}, now: NOW, match: matcher, ctx: { hr: api, discord: fakeDiscord(), textHr: async () => {}, dryRun: false } });
+  const rep = sent.find(b => b.action === 'reportSwapScan'); assert.ok(/sign-in/.test(rep.error)); assert.deepStrictEqual(rep.stations, []);
+});
+
+test('swap-match validate: invented message ids, past dates and off-roster names are caught', () => {
+  const v = validate({ matches: [
+    { type: 'Pickup', requestMessageId: '999', acceptMessageId: '102', giver: 'Ana Able', receiver: 'Ben Bold', swapDate: '2026-12-21', tradeDate: '', status: 'open', unclear: '' },
+    { type: 'Pickup', requestMessageId: '101', acceptMessageId: '102', giver: 'Ana Able', receiver: 'Ben Bold', swapDate: '2026-12-01', tradeDate: '', status: 'open', unclear: '' },
+    { type: 'Pickup', requestMessageId: '101', acceptMessageId: '102', giver: 'Ana Able', receiver: 'Benjamin', swapDate: '2026-12-21', tradeDate: '', status: 'open', unclear: '' }
+  ], announcements: [] }, { today: '2026-12-18', roster: ['Ana Able', 'Ben Bold'], messages: msgs });
+  assert.strictEqual(v.matches.length, 1); assert.strictEqual(v.matches[0].receiver, ''); assert.ok(/not on the roster/.test(v.matches[0].unclear));
+});
+
+test('swap-match: Claude call shape (structured output, fallbacks) and refusal handling', async () => {
+  let req;
+  const client = { beta: { messages: { create: async r => { req = r; return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ matches: [], announcements: [] }) }] }; } } } };
+  await matchSwaps({ station: 'DII5', today: '2026-12-18', tz: 'America/New_York', roster: ['Ana Able'], messages: msgs, client });
+  assert.strictEqual(req.output_config.format.type, 'json_schema'); assert.strictEqual(req.fallbacks, 'default');
+  assert.ok(req.messages[0].content.includes('[101]') && req.messages[0].content.includes('Ana Able'));
+  const refuse = { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [] }) } } };
+  await assert.rejects(matchSwaps({ station: 'DII5', today: '2026-12-18', tz: 'x', roster: [], messages: msgs, client: refuse }), /declined/);
+});
+
+test('hr-callouts: late + blank call-outs -> LCO and unclear ECO rows; known Log IDs skipped', async () => {
+  const { api, sent } = fakeHr([{ 'Log ID': 'DII5-2026-12-17-Cal Calm-ECO' }]);
+  const r = await CO.run({ browser: fakeBrowser(), station: 'DII5', log: () => {}, now: NOW, ctx: { hr: api, dryRun: false } });
+  assert.strictEqual(r.callouts, 2); assert.strictEqual(r.added, 1);
+  const row = sent.find(b => b.action === 'robotUpsert').items[0];
+  assert.strictEqual(row['Log ID'], 'DII5-2026-12-16-Cal Calm-LCO'); assert.strictEqual(row['9mo Level'], '2-Point Infraction');
+  const rows = CO.rowsFor('DII5', [{ driver: 'Cal Calm', date: '2026-12-17', comment: '' }]); assert.ok(/unclear/.test(rows[0].Notes));
+});
+
+test('HR dry run: writes and Discord posts are kept on disk, reads still go out', async () => {
+  const dir = tmp(); let calls = 0;
+  const api = new HrApi({ url: 'https://hr.test/exec', key: 'k', dryRun: true, dataDir: dir, fetchImpl: async () => { calls++; return { status: 200, text: async () => '{"ok":true,"items":[],"ids":[]}' }; } });
+  await api.list('swaps'); await api.upsert('swaps', [{ a: 1 }]);
+  const d = new Discord({ token: 't', dryRun: true, dataDir: dir, fetchImpl: async () => { throw new Error('must not post'); } });
+  await d.post('DII5', 'hi <@123456>', { mentionIds: ['123456', '@everyone'] });
+  assert.strictEqual(calls, 1);
+  const files = fs.readdirSync(path.join(dir, 'hr-dry-run')); assert.strictEqual(files.length, 2);
+  const post = JSON.parse(fs.readFileSync(path.join(dir, 'hr-dry-run', files.find(f => /discord/.test(f))), 'utf8'));
+  assert.deepStrictEqual(post.allowed_mentions, { parse: [], users: ['123456'] });
+});
+
+test('timetable: hr-callouts only Mon & Thu; hr jobs still run on no-route days', () => {
+  const { dueSlots } = require('../src/schedule'); const { TIMETABLE, STATIONS } = require('../src/config');
+  const at = iso => dueSlots(TIMETABLE, STATIONS, Date.parse(iso), new Set()).map(s => s.job);
+  assert.ok(at('2026-12-17T13:53:00Z').includes('hr-callouts'));    // Thu 8:53 AM ET
+  assert.ok(!at('2026-12-18T13:53:00Z').includes('hr-callouts'));   // Fri
+  assert.ok(at('2026-12-25T21:01:00Z').includes('hr-swaps'));       // Christmas, 4:01 PM ET
+});

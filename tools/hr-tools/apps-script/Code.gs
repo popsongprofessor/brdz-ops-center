@@ -107,7 +107,7 @@
  *     Deleted | Failed; Processing -> Deleted | Failed (Processing -> Processing is a no-op); Failed -> Deleted | Failed. Failed needs a note.
  * ===================================================================== */
 
-var HR_VERSION = '1.6.2';
+var HR_VERSION = '1.7.0';
 var HR_SWAP_SCAN_COOLDOWN_S = 180;    // 1.4.0: 3-minute cooldown on the "Check Discord for new swaps" button
 var HR_SWAP_SCAN_STALE_S = 900;       // a "running" scan with no report after 15 min is shown as an error
 var HR_SWAP_SOFT_DENY = ['week_40h', 'pay_period'];   // 1.4.0: recommend-deny checks Sam may override (never hard stops)
@@ -205,7 +205,9 @@ var HR_ACTIONS = {
   dismissUnsigned:     ['session', hrDismissUnsigned_, true],
   undoDismissUnsigned: ['session', hrUndoDismissUnsigned_, true],
   robotListDismissals: ['robot',   hrRobotListDismissals_, false],
-  robotMarkDismissal:  ['robot',   hrRobotMarkDismissal_, true]
+  robotMarkDismissal:  ['robot',   hrRobotMarkDismissal_, true],
+  // 1.7.0 Collector polling: what the robot has to do now (read only)
+  robotWork:           ['robot',   hrRobotWork_, false]
 };
 function hrHandle_(body) {
   var spec = HR_ACTIONS[body && body.action];
@@ -991,6 +993,8 @@ function hrSetProp_(k, v) { PropertiesService.getScriptProperties().setProperty(
 function hrHook_(urlKey, secretKey, payload) {
   var url = hrProp_(urlKey);
   if (!url) return { ok: false, notSet: true, result: urlKey + ' not set ' + hrNow_() };
+  // 1.7.0: 'poll' = the Mac mini collector asks for work every minute (robotWork / robotList) instead of being woken by a webhook.
+  if (url === 'poll') return { ok: true, polled: true, result: 'collector will pick it up ' + hrNow_() };
   try {
     if (!/^https:\/\//.test(url)) throw new Error(urlKey + ' must start with https://');
     var opts = { method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: true, payload: JSON.stringify(payload) };
@@ -1243,3 +1247,8 @@ function hrRobotMarkDismissal_(ctx) {
   hrLog_(ctx.who, 'robotMarkDismissal', 'writeups', id, status + (note ? ': ' + note : ''));
   return { ok: true, id: id, item: hrUnsignedPublic_(r) };
 }
+
+
+/* ---------- 1.7.0 Collector polling (Claude collector on the Mac mini replaces Grok's webhook routines) ---------- */
+/** POST { action:'robotWork', robotKey } -> { ok, scan } : the Shift Swaps scan state (state 'running' = a person pressed the button). */
+function hrRobotWork_(ctx) { return { ok: true, version: HR_VERSION, scan: hrSwapScanStatus_() }; }
