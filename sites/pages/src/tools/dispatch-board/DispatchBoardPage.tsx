@@ -11,12 +11,13 @@ import { dropOverride, loadOverrides, pruneOldOverrides, setOverride } from '../
 import { BoardStamp } from './stamp'
 import { loadOcr } from './ocr'
 import { NightRoster } from './NightRoster'
+import { SwapsStep } from './SwapsStep'
 import { ToolFrame } from '../mount/ToolFrame'
 import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
 
 /* Daily Dispatch Board. One page per station and day for the whole dispatch flow:
    1 night-before roster, 2 morning VTO/BUD, 3 swaps and vans, 4 route sheets and stand-up.
-   Part 1 (Dec 17 2026) builds step 4; steps 1-3 link to the current tools until they move in. */
+   Steps 1-4 all live on this page (Step 3 swaps added Dec 18 2026). */
 
 interface StampMatch {
   summary: string
@@ -59,7 +60,7 @@ function download(blob: Blob, name: string) {
 const STEPS = [
   { n: 1, name: 'Night-before roster', when: '5:30–7:00 PM', to: '', note: 'On this page' },
   { n: 2, name: 'VTO and BUD', when: 'by 8:45 AM', to: '', note: 'On this page' },
-  { n: 3, name: 'Swaps and vans', when: 'after awards', to: '/dispatch/van-affinity', note: 'Use Van Affinity for now' },
+  { n: 3, name: 'Swaps and vans', when: 'after awards', to: '', note: 'On this page' },
   { n: 4, name: 'Route sheets and stand-up', when: 'by 9:30 AM', to: '', note: 'On this page' },
 ]
 
@@ -80,7 +81,7 @@ export function DispatchBoardPage() {
   const [stamp, setStamp] = useState<StampMatch | null>(null)
   const [stampBusy, setStampBusy] = useState('')
   const [copied, setCopied] = useState(false)
-  const [step, setStep] = useState<1 | 2 | 4>(() => { const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h >= 12 ? 1 : h < 9 ? 2 : 4 })
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(() => { const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h >= 12 ? 1 : h < 9 ? 2 : 4 })
 
   useEffect(() => { pruneOldOverrides() }, [])
   useEffect(() => {
@@ -189,35 +190,10 @@ export function DispatchBoardPage() {
   const dateLabel = shortDate(today)
   const issues = stamp ? stampIssues(stamp, today, station) : []
 
-  return (
-    <>
-      <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Dispatch', to: '/dispatch' }, { label: 'Daily Dispatch Board' }]} />
-      <h2 className="text-[22px] font-extrabold">Daily Dispatch Board · {station} · {dateLabel}</h2>
-      <p className="mb-4 max-w-4xl text-[var(--br-muted)]">One place for the day: who is on which route, in which van, on which wave and pad. Every pick can be changed by dispatch. Nothing on this page changes Cortex.</p>
-
-      <ol className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-        {STEPS.map((s) => (
-          <li key={s.n} className={`rounded-[14px] border p-3 ${step === s.n ? 'border-[var(--br-red)] bg-[#fff5f5]' : 'border-[var(--br-line)] bg-white'}`}>
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">Step {s.n} · {s.when}</div>
-            <div className="font-extrabold">{s.name}</div>
-            {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link>
-              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 2 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
-          </li>
-        ))}
-      </ol>
-
-      {step === 1 ? <NightRoster station={station} /> : null}
-      {step === 2 ? (
-        <section className="mb-6">
-          <h3 className="mb-1 text-lg font-extrabold">Step 2 · VTO and BUD</h3>
-          <p className="mb-2 text-[13px] text-[var(--br-muted)]">Morning count, VTO and BUD spots, the #VTO announcement, and ranked replies. The awards you confirm here are used in Step 3.</p>
-          <div className="overflow-hidden rounded-[14px] border border-[var(--br-line)]"><div className="mx-8 max-sm:mx-4"><ToolFrame tool={{ file: 'vto.html', hash: '/dispatch/vto', title: 'VTO' }} /></div></div>
-        </section>
-      ) : null}
-      {step === 4 ? (<>
+  const listSection = (title: string) => (
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-extrabold">Step 4a · Today's list</h3>
+          <h3 className="text-lg font-extrabold">{title}</h3>
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : result ? '↻ Reload' : '▶ Load today'}</button>
         </div>
         <p className="mb-2 text-[13px] text-[var(--br-muted)]">Routes and drivers come from Cortex. Each driver gets their most-driven van of the route's type. Change a driver or van here and it goes on the stamped sheets and the stand-up list. Changes are kept in this browser for today.</p>
@@ -259,6 +235,39 @@ export function DispatchBoardPage() {
           </div>
         ) : null}
       </section>
+  )
+
+  return (
+    <>
+      <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Dispatch', to: '/dispatch' }, { label: 'Daily Dispatch Board' }]} />
+      <h2 className="text-[22px] font-extrabold">Daily Dispatch Board · {station} · {dateLabel}</h2>
+      <p className="mb-4 max-w-4xl text-[var(--br-muted)]">One place for the day: who is on which route, in which van, on which wave and pad. Every pick can be changed by dispatch. Nothing on this page changes Cortex.</p>
+
+      <ol className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+        {STEPS.map((s) => (
+          <li key={s.n} className={`rounded-[14px] border p-3 ${step === s.n ? 'border-[var(--br-red)] bg-[#fff5f5]' : 'border-[var(--br-line)] bg-white'}`}>
+            <div className="text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">Step {s.n} · {s.when}</div>
+            <div className="font-extrabold">{s.name}</div>
+            {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link>
+              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 2 | 3 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
+          </li>
+        ))}
+      </ol>
+
+      {step === 1 ? <NightRoster station={station} /> : null}
+      {step === 2 ? (
+        <section className="mb-6">
+          <h3 className="mb-1 text-lg font-extrabold">Step 2 · VTO and BUD</h3>
+          <p className="mb-2 text-[13px] text-[var(--br-muted)]">Morning count, VTO and BUD spots, the #VTO announcement, and ranked replies. The awards you confirm here are used in Step 3.</p>
+          <div className="overflow-hidden rounded-[14px] border border-[var(--br-line)]"><div className="mx-8 max-sm:mx-4"><ToolFrame tool={{ file: 'vto.html', hash: '/dispatch/vto', title: 'VTO' }} /></div></div>
+        </section>
+      ) : null}
+      {step === 3 ? (<>
+        <SwapsStep station={station} today={today} routes={result ? result.rows.map((r) => ({ code: r.code, driver: r.driver })) : null} picks={drivers} setDriver={(code, name) => { const orig = result?.rows.find((r) => r.code === code)?.driver ?? ''; setDriver(code, name === orig ? '' : name) }} onLoad={() => { void load() }} busy={busy} />
+        {listSection('Step 3b · Vans')}
+      </>) : null}
+      {step === 4 ? (<>
+      {listSection("Step 4a · Today's list")}
 
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <h3 className="mb-1 text-lg font-extrabold">Step 4b · Stamp the route sheets</h3>

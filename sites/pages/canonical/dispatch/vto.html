@@ -809,20 +809,22 @@
         var snap = null; for (var i = 0; i < snapRows.length && !snap; i++) { try { var n = +snapRows[i].parts || 1, js = ''; for (var k = 1; k <= n; k++) js += snapRows[i]['json' + k] || ''; var p = JSON.parse(js); if (p.routes && p.routes.length) snap = p; } catch (e) {} }
         var drivers = [], seen = {};
         ((snap && snap.routes) || []).forEach(function (r) { if (!r.driver || seen[nkey(r.driver)]) return; seen[nkey(r.driver)] = 1; drivers.push({ name: r.driver, tid: (r.transporterIds || [])[0] || '', nursery: /nursery/i.test(r.svc || r.serviceTypeName || '') || +r.nurseryLevel > 0, code: r.code, svc: r.svc || r.serviceTypeName || '' }); });
+        /* Drivers with a block today but no route yet (extras) are on the Cortex schedule, not in the route snapshot. */
+        sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st || r.date !== day || !r.driver) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (/^\s*(vto|bud)\s*$/i.test(r.label || '')) return; var k = nkey(r.driver); if (seen[k]) return; seen[k] = 1; drivers.push({ name: r.driver, tid: r.tid || '', nursery: false, code: '', svc: '' }); });
         var life = {}; lt.forEach(function (r) { if (r.station && String(r.station).toUpperCase() !== st) return; var v = +r.lifetime_routes; if (!isFinite(v)) return; if (r.transporter_id) life['t:' + String(r.transporter_id).toUpperCase()] = v; if (r.driver_name) life['n:' + nkey(r.driver_name)] = v; });
         var parsed = VTOCore.parseReplies(msgs);
         var people = [], unmatched = [];
         parsed.replies.forEach(function (p) {
           var d = matchName(p.nick || p.author, drivers) || (p.username ? matchName(p.username.replace(/[._\d]+/g, ' '), drivers) : null);
           var time = hhmm(p.ms, cfg.tz);
-          if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes with this name' : 'Today\'s routes are not loaded yet' }); return; }
+          if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes or schedule with this name' : 'Today\'s routes are not loaded yet' }); return; }
           var lifetime = d.tid && life['t:' + d.tid.toUpperCase()] != null ? life['t:' + d.tid.toUpperCase()] : life['n:' + nkey(d.name)] != null ? life['n:' + nkey(d.name)] : (lt.length ? 0 : null);
-          people.push({ key: nkey(d.name), name: d.name, discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
+          people.push({ key: nkey(d.name), name: d.name, tid: d.tid || '', code: d.code || '', discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
         });
         var ranked = VTOCore.rank(people, { vto: effVto(), bud: c.budOffer });
         ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });
         var a = parsed.announcement, cl = parsed.closed;
-        renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, sources: lt.length ? { tenureWeek: (lt[0].week_end || '') } : {} });
+        renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, st: st, day: day, sources: lt.length ? { tenureWeek: (lt[0].week_end || '') } : {} });
         VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
       }).catch(function (e) { VP.pstatus.textContent = 'Could not read #VTO: ' + (e && e.message || e); })
         .then(function () { VP.process.disabled = false; });
@@ -831,17 +833,33 @@
       var w = mk('div'); w.appendChild(mk('h3', 'mc-h3', title));
       if (!rows.length) { w.appendChild(mk('p', 'mc-note', 'No requests.')); return w; }
       var tw = mk('div', 'mc-tw'), t = mk('table', 'mc-rt'), th = mk('tr'); cols.forEach(function (c) { th.appendChild(mk('th', '', c[0])); }); t.appendChild(mk('thead')).appendChild(th);
-      var tb = mk('tbody'); rows.forEach(function (r) { var tr = mk('tr', /^Give/.test(r.rec || '') ? 'give' : ''); cols.forEach(function (c) { tr.appendChild(mk('td', c[2] || '', c[1](r))); }); tb.appendChild(tr); });
+      var tb = mk('tbody'); rows.forEach(function (r) { var tr = mk('tr', /^Give/.test(r.rec || '') ? 'give' : ''); cols.forEach(function (c) { var v = c[1](r), td = mk('td', c[2] || ''); if (v && v.nodeType) td.appendChild(v); else td.textContent = v == null ? '' : String(v); tr.appendChild(td); }); tb.appendChild(tr); });
       t.appendChild(tb); tw.appendChild(t); w.appendChild(tw); return w;
     }
     function renderResults(res) {
       clear(VP.results); VP.results.hidden = false;
       var a = res.announcement;
       VP.results.appendChild(mk('p', 'mc-note', (a ? 'Announcement by ' + a.author + ' at ' + a.time : 'No announcement found today; every VTO / BUD reply today was used') + (res.closed ? ' · closed at ' + res.closed.time : '') + ' · spots: ' + res.spots.vto + ' VTO, ' + res.spots.bud + ' BUD.'));
-      var cols = [['#', function (r) { return String(r.rank); }], ['Recommendation', function (r) { return r.rec; }], ['Driver (Cortex)', function (r) { return r.name; }], ['Discord', function (r) { return r.discord; }], ['Replied', function (r) { return r.time; }],
+      /* Awards (Clifford Dec 18 2026: Step 3 uses the awards confirmed here). Ticked = award; defaults to the recommendation. */
+      var award = { VTO: {}, BUD: {} };
+      (res.vto || []).forEach(function (r) { if (/^Give/.test(r.rec || '')) award.VTO[r.key] = r; });
+      (res.bud || []).forEach(function (r) { if (/^Give/.test(r.rec || '')) award.BUD[r.key] = r; });
+      function box(kind) { return function (r) { var b = mk('input'); b.type = 'checkbox'; b.checked = !!award[kind][r.key]; b.setAttribute('aria-label', 'Award ' + kind + ' to ' + r.name); b.addEventListener('change', function () { if (b.checked) award[kind][r.key] = r; else delete award[kind][r.key]; sent.textContent = ''; }); return b; }; }
+      var cols0 = [['#', function (r) { return String(r.rank); }], ['Recommendation', function (r) { return r.rec; }], ['Driver (Cortex)', function (r) { return r.name; }], ['Discord', function (r) { return r.discord; }], ['Replied', function (r) { return r.time; }],
         ['Priority', function (r) { return r.tierName; }], ['Why', function (r) { return (r.why || []).concat(r.notes || []).join('; '); }, 'why']];
-      VP.results.appendChild(table('VTO requests', res.vto || [], cols));
-      VP.results.appendChild(table('BUD requests', res.bud || [], cols));
+      var cols = cols0;
+      VP.results.appendChild(table('VTO requests', res.vto || [], [['Award', box('VTO')]].concat(cols)));
+      VP.results.appendChild(table('BUD requests', res.bud || [], [['Award', box('BUD')]].concat(cols)));
+      var row = mk('div', 'mc-row'), send = mk('button', 'mc-btn primary', 'Confirm awards for Step 3'), sent = mk('span', 'mc-note');
+      send.type = 'button';
+      send.addEventListener('click', function () {
+        var pick = function (m) { return Object.keys(m).map(function (k) { var r = m[k]; return { name: r.name, tid: r.tid || '', code: r.code || '', discord: r.discord || '', time: r.time || '' }; }); };
+        var out = { at: Date.now(), vto: pick(award.VTO), bud: pick(award.BUD) };
+        lsSet('brdz-board:awards:' + res.st + ':' + res.day, JSON.stringify(out));
+        try { window.parent.postMessage({ type: 'brdz-awards', station: res.st, day: res.day }, location.origin); } catch (e) {}
+        sent.textContent = 'Sent to Step 3: ' + out.vto.length + ' VTO, ' + out.bud.length + ' BUD. Confirm them with a ❤️ in #VTO as usual.';
+      });
+      row.appendChild(send); row.appendChild(sent); VP.results.appendChild(row);
       if ((res.unmatched || []).length) VP.results.appendChild(table('Not matched to a scheduled driver', res.unmatched, [['Discord', function (r) { return r.discord; }], ['Asked', function (r) { return (r.asks || []).join(' then '); }], ['Replied', function (r) { return r.time; }], ['Reason', function (r) { return r.reason; }, 'why']]));
       var s = res.sources || {};
       VP.results.appendChild(mk('p', 'mc-note', 'Priority, top first: Eligible, Recent VTO (last 7 days), Under 30 routes, Nursery. Fastest reply wins inside a tier. Tenure: ' + (s.tenureWeek || s.tenureImportedAt ? 'report ' + (s.tenureWeek || s.tenureImportedAt.slice(0, 10)) : 'no report yet (unknown)') + '. Recommendations only: confirm with a ❤️ in #VTO as usual.'));
