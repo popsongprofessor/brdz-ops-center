@@ -124,3 +124,9 @@ test('van-history: appends today\'s DVIC rows and keeps the existing history', a
   const ops = f.writes[0].ops; assert.strictEqual(ops[0].values.length, 3);
   assert.deepStrictEqual(ops[1].row.slice(3, 7), ['2026-12-15', '2026-12-16', '2', '2']);
 });
+
+test('dvic-texts: off unless DVIC_TEXTS=live; output file parsing', async () => {
+  const DT = require('../src/dvic-texts');
+  assert.deepStrictEqual(await DT.tick({ dataDir: '/tmp/x', sink: {}, live: false }), { off: true });
+  assert.deepStrictEqual(DT.fileOf('SHEET ROWS: /p/rows-1.json (2 RequestStatus row(s): append these FIRST)\nSEND WAVE: /p/wave-1.json (1 text(s) from Quo)', 'SEND WAVE'), ['/p/wave-1.json']);
+});

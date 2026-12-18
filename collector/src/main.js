@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,7 +41,7 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3 };
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'dvic-phones': 4 };
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
@@ -136,6 +136,17 @@ async function main() {
     setInterval(async () => {
       const h = parts(Date.now(), 'America/New_York').mins; if (h < 7 * 60 || polling) return;
       polling = true; try { await poller.tick(); } catch (e) { log('requests: ' + e.message); } finally { polling = false; }
+    }, 60000);
+  }
+  // DVIC under-90 texts (dispatch's "Send text" button): once a minute 10:00 AM-3:30 PM ET, only with DVIC_TEXTS=live.
+  if (env('DVIC_TEXTS') === 'live') {
+    const DT = require('./dvic-texts'), { parts } = require('./time'); let busyTexts = false;
+    log('dvic-texts: LIVE (texts go to drivers from the Quo Operations line)');
+    setInterval(async () => {
+      const m = parts(Date.now(), 'America/New_York').mins; if (m < 10 * 60 || m > 15 * 60 + 30 || busyTexts) return;
+      busyTexts = true;
+      try { await DT.tick({ dataDir: DATA_DIR, sink, log, enqueuePhones: () => enqueue('dvic-phones', 'DII5', 'texts') }); }
+      catch (e) { log('dvic-texts: ' + e.message); } finally { busyTexts = false; }
     }, 60000);
   }
   pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
