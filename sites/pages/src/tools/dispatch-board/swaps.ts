@@ -38,6 +38,22 @@ export function scheduleToday(rows: Record<string, string>[], station: string, d
 
 const isLabel = (p: SchedPerson, l: string) => String(p.label).trim().toUpperCase() === l
 
+/* Minutes after midnight of the first clock time in a shift name ("Driver - 10:05 AM" -> 605), or null. */
+export function labelMinutes(label: string): number | null {
+  const m = /(\d{1,2}):(\d{2})\s*([AP])\.?M/i.exec(label)
+  if (!m) return null
+  let h = Number(m[1]) % 12
+  if (/p/i.test(m[3])) h += 12
+  return h * 60 + Number(m[2])
+}
+const NOT_DRIVER = /manag|dispatch|assistant|cycle\s*0|\bc0\b|lead|training|trainer|on-?road|bud|vto|call\s*out|unavailable|maintenance|ride\s*along|office|admin|helper/i
+/* A person counts as a route driver when one of today's shifts is the standard Driver shift (not before 9:00 AM) and none is another kind. */
+export function isRouteDriver(labels: string[]): boolean {
+  const named = labels.map((l) => String(l || '').trim()).filter(Boolean)
+  if (named.some((l) => NOT_DRIVER.test(l))) return false
+  return named.some((l) => /^driver\b/i.test(l) && !((labelMinutes(l) ?? 600) < 9 * 60))
+}
+
 export function planSwaps(routes: RouteSeat[], sched: SchedPerson[], awards: Awards, picks: Record<string, string>, sweepers: string[] = []): SwapPlan {
   const why = new Map<string, 'VTO' | 'BUD'>()
   for (const a of awards.bud) why.set(nameKey(a.name), 'BUD')
@@ -49,11 +65,16 @@ export function planSwaps(routes: RouteSeat[], sched: SchedPerson[], awards: Awa
   const ore = (p: SchedPerson) => /^\s*training\b|on-?road experience/i.test(p.label)
   const already = new Set(sched.filter((p) => isLabel(p, 'BUD') || isLabel(p, 'VTO') || ore(p)).map((p) => nameKey(p.name)))
 
+  /* Clifford Dec 18 2026: "drivers without a route" = only people whose shift today is the standard Driver shift (Cycle 1, e.g. 10:05 AM).
+     Anyone with another shift (Management, Dispatch, Assistant Dispatcher, Cycle 0, Lead DA, Training, ...) is left out. */
+  const labels = new Map<string, string[]>()
+  for (const p of sched) { const k = nameKey(p.name); labels.set(k, (labels.get(k) || []).concat(p.label)) }
   const free: string[] = []
   const seen = new Set<string>()
   for (const p of sched) {
     const k = nameKey(p.name)
     if (seen.has(k) || onRoute.has(k) || why.has(k) || already.has(k) || sweep.has(k)) continue
+    if (!isRouteDriver(labels.get(k) || [])) continue
     seen.add(k)
     free.push(p.name)
   }
