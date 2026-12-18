@@ -18,7 +18,11 @@ async function discord(env, path) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(API + path, { headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, 'User-Agent': 'BRDZ-Ops-Center (vto, 1.0)' } })
     if (res.status === 429) { const b = await res.json().catch(() => ({})); await new Promise((r) => setTimeout(r, Math.min(5000, (b.retry_after || 1) * 1000))); continue }
-    if (!res.ok) throw new Error(`Discord ${res.status}`)
+    if (!res.ok) {
+      const b = await res.json().catch(() => ({}))
+      const hint = { 401: 'the bot token is wrong or was reset (re-paste DISCORD_BOT_TOKEN)', 403: 'the bot cannot see this channel (give BRDZ Robot View Channel + Read Message History)', 404: 'channel not found (wrong channel id, or the bot is not in that server)' }[res.status] || ''
+      throw new Error(`Discord ${res.status}${b.code ? ' (code ' + b.code + ')' : ''}${hint ? ': ' + hint : ''}`)
+    }
     return res.json()
   }
   throw new Error('Discord rate limit')
