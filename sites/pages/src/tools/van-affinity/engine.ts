@@ -4,7 +4,7 @@ export const TYPE_NAME: Record<VanType, string> = { EDV: 'EDV', XL: 'Extra large
 export const VA_DEFAULTS = { windowDays: 30, minRuns: 1, nurseryTypes: ['XL', 'L'] as VanType[] }
 
 export interface VaRouteInput { code: string; driver: string; tid: string; svc: string; nurseryLevel: number }
-export interface VaFleetVan { vin4: string; name: string; type: VanType | ''; grounded: boolean; lastResort: boolean; unavailable: boolean; status: string; vin: string }
+export interface VaFleetVan { vin4: string; name: string; type: VanType | ''; grounded: boolean; lastResort: boolean; unavailable: boolean; status: string; vin: string; vanNo?: string }
 export interface VaHistory { date: string; tid: string; name: string; vin4: string }
 export interface VaOverride { code: string; vin4: string; at: number }
 export interface VaRule { kind: string; allowed: VanType[]; label: string }
@@ -341,7 +341,7 @@ export function fleetFromRows(rows: Record<string, string>[], station: string): 
       : truthy(row.unavailable) ? (row.unavailable_reason || 'Unavailable') : truthy(row.last_resort) ? 'Last Resort' : (row.signout_status || 'Operational')
     const rawVin = String(row.vin || '').trim()
     const fullVin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(rawVin) && rawVin.slice(-4).toUpperCase() === String(row.vin4).toUpperCase() ? rawVin.toUpperCase() : ''
-    return { vin4: String(row.vin4), name: row.van_name || `#${row.vin4}`, type: vanType(row.van_type), grounded: truthy(row.grounded), lastResort: truthy(row.last_resort), unavailable: truthy(row.unavailable), status, vin: fullVin }
+    return { vin4: String(row.vin4), name: row.van_name || `#${row.vin4}`, type: vanType(row.van_type), grounded: truthy(row.grounded), lastResort: truthy(row.last_resort), unavailable: truthy(row.unavailable), status, vin: fullVin, vanNo: /^\d{1,4}$/.test(String(row.van_no || '').trim()) ? String(Number(String(row.van_no).trim())) : '' }
   })
 }
 

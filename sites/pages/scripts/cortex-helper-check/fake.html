@@ -1,0 +1,30 @@
+<!doctype html><html><body>
+<div role="dialog" aria-label="Welcome to Daily Dispatch"><button>Skip for now</button></div>
+<button id="edit">Edit assignments</button><button>Save changes</button>
+<div role="button" aria-controls="w0"><p>8:00 AM</p><p></p><p>1 routes</p></div><div id="w0"><table><tbody id="tb0"></tbody></table></div><div role="button" aria-controls="w1"><p>12:05 PM</p><p></p><p>10 routes</p></div><div id="w1"><table><tbody id="tb"></tbody></table></div>
+<script>
+const DRIVERS=[['Ana Alpha','Available'],['Ben Beta','Available'],['Cy Gamma','Available'],['Dee Delta','Assigned to an overlapping block'],['Eve Eps','Available'],['Frederick Griffin III','Available'],['Terrell Harris','Available'],['Anthony Randle','Available'],['Sergio Jarvis','Available'],['Sam Harris','Available'],['Old Driver','Available']];
+const VANS=['#12 BIGRED - 1234 - M','#4 LITTLERED - 9876 - M','#30 RIVI - 5555 - M'];
+const ROWS=[['','Standard Parcel - Large Van',''],['','Standard Parcel - Large Van',''],['','Standard Parcel - Large Van',''],['','Standard Parcel - Extra Large Van - US',''],['TX1','Standard Parcel - Extra Large Van - US',''],['','Standard Parcel - Large Van',''],['','Standard Parcel Electric - Rivian MEDIUM',''],['','Standard Parcel Electric - Rivian MEDIUM','Old Driver'],['','Standard Parcel - Large Van','Eve Eps'],['','Custom Delivery Van','']];
+document.querySelector('[role=dialog] button').onclick=()=>document.querySelector('[role=dialog]').remove();
+let n=0;
+function select(label,items,initial){
+  const id='s'+(n++); const wrap=document.createElement('div');
+  wrap.innerHTML=`<div mdn-input-box><input aria-label="${label}" aria-labelledby="${id}-value ${id}-label" placeholder="${label}" role="combobox" aria-controls="${id}-lb"><div id="${id}-value" mdn-select-value>${initial||label}</div></div>`;
+  const input=wrap.querySelector('input');
+  let lb=null;
+  input.addEventListener('input',()=>{ if(lb) lb.remove(); lb=document.createElement('div'); lb.id=id+'-lb'; lb.setAttribute('role','listbox'); document.body.appendChild(lb);
+    const q=input.value.toLowerCase(); const groups={};
+    items.filter(it=>it[0].toLowerCase().includes(q)).forEach(it=>{ (groups[it[1]]=groups[it[1]]||[]).push(it[0]); });
+    for(const g in groups){ const gd=document.createElement('div'); gd.setAttribute('role','group'); gd.innerHTML=`<span role="presentation">${g}</span>`;
+      groups[g].forEach(nm=>{ const b=document.createElement('button'); b.setAttribute('role','option'); b.setAttribute('aria-label',nm); b.innerHTML= label==='Select DA'?`<p><strong>${nm}</strong></p><p>10h/60h</p>`:`<div><p>${nm}</p><span>Last used</span></div><p>Large Cargo Van</p>`;
+        b.onclick=()=>{ const old=document.getElementById(id+'-value'); const nv=old.cloneNode(); nv.textContent=nm; old.replaceWith(nv); input.value=''; lb.remove(); lb=null; }; gd.appendChild(b); }); lb.appendChild(gd); }
+  });
+  input.addEventListener('keydown',e=>{ if(e.key==='Escape'&&lb){lb.remove();lb=null;} });
+  return wrap;
+}
+document.getElementById('edit').onclick=()=>{ { const tr=document.createElement('tr'); tr.innerHTML='<td>TX9</td><td>Standard Parcel - Extra Large Van - US</td><td>10h</td><td></td>'; tr.children[3].appendChild(select('Select DA',DRIVERS,'')); document.getElementById('tb0').appendChild(tr); } for(const r of ROWS){ const tr=document.createElement('tr'); tr.setAttribute('role','row');
+  const c=t=>{const td=document.createElement('td'); td.textContent=t; tr.appendChild(td); return td;};
+  c(r[0]); c(r[1]); c('10h'); const da=c(''); da.appendChild(select('Select DA',DRIVERS,r[2])); c(''); const vv=c(''); vv.appendChild(select('Select vehicle',VANS.map(v=>[v,'Available'])));
+  document.getElementById('tb').appendChild(tr);} };
+</script></body></html>

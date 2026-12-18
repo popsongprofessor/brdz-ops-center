@@ -19,6 +19,7 @@ export const DEPARTMENTS: Dept[] = [
 ]
 
 export const DISPATCH_TOOLS: Dept[] = [
+  { id: 'board', name: 'Daily Dispatch Board', desc: 'The whole day in one place: roster, time off and backups, swaps, stamped route sheets and stand-up times', to: '/dispatch/board', live: true, icon: <DispatchIcon /> },
   { id: 'morning-count', name: 'VTO', desc: 'Route count, VTO spots and #VTO requests', to: '/dispatch/vto', live: true, icon: <MorningIcon /> },
   { id: 'dvic', name: 'DVIC 90-Second Compliance', desc: "Today's pre-trip inspections", to: '/dispatch/dvic', live: true, icon: <DvicIcon /> },
   { id: 'late-rts', name: 'Late RTS Risk', desc: "Possible sweeper areas, and who's at risk on the road", to: '/dispatch/late-rts', live: true, icon: <LateIcon /> },

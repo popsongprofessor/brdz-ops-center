@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { STATIONS, type StationId } from '../../config/stations'
+import { useStation } from '../../context/StationContext'
+import { btn, btnPrimary, Crumbs, EmptyState, Note } from '../../components/ui'
+import { clock, dayIn, shortDate } from '../../lib/time'
+import { loadVanAffinity } from '../van-affinity/api'
+import { applyOverride, choicesFor, TYPE_NAME, type VaResult, type VanType } from '../van-affinity/engine'
+import { dropOverride, loadOverrides, pruneOldOverrides, setOverride } from '../van-affinity/storage'
+import { BoardStamp } from './stamp'
+import { loadOcr } from './ocr'
+import { NightRoster } from './NightRoster'
+import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
+
+/* Daily Dispatch Board. One page per station and day for the whole dispatch flow:
+   1 night-before roster, 2 morning VTO/BUD, 3 swaps and vans, 4 route sheets and stand-up.
+   Part 1 (Dec 17 2026) builds step 4; steps 1-3 link to the current tools until they move in. */
+
+interface StampMatch {
+  summary: string
+  fileName: string
+  bytes: Uint8Array | null
+  stationMismatch: string
+  dateSeen: string
+  waveOf: Record<string, string>
+  pads: Record<string, { pad: string; guess: string; inferred: boolean; unknown: boolean }>
+  unmatched: { page: number; code: string }[]
+  check: { page: number; guess: string; why: string }[]
+  noVan: string[]
+  missingVin: { code: string; van: string }[]
+  noDriver: string[]
+  noSheet: string[]
+  noRoute: number[]
+  covered?: number[]
+  blanks: number[]
+}
+
+const PADS: Record<StationId, string[]> = { DII4: ['GREEN', 'ORANGE', 'BLUE'], DII5: ['X', 'Y', 'Z'] }
+
+function readJson<T>(key: string, fallback: T): T {
+  try { const v = JSON.parse(localStorage.getItem(key) || 'null') as T | null; return v ?? fallback } catch { return fallback }
+}
+function writeJson(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* full or blocked */ } }
+const driverKey = (st: string, d: string) => `brdzBoard:drivers:${st}:${d}`
+const padKey = (st: string, d: string) => `brdzBoard:pads:${st}:${d}`
+const standupKey = (st: string) => `brdzBoard:standup:${st}`
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+const STEPS = [
+  { n: 1, name: 'Night-before roster', when: '5:30–7:00 PM', to: '', note: 'On this page' },
+  { n: 2, name: 'VTO and BUD', when: 'by 8:45 AM', to: '/dispatch/vto', note: 'Use VTO for now' },
+  { n: 3, name: 'Swaps and vans', when: 'after awards', to: '/dispatch/van-affinity', note: 'Use Van Affinity for now' },
+  { n: 4, name: 'Route sheets and stand-up', when: 'by 9:30 AM', to: '', note: 'On this page' },
+]
+
+export function DispatchBoardPage() {
+  const { station } = useStation()
+  const cfg = STATIONS[station]
+  const [today, setToday] = useState(() => dayIn(Date.now(), cfg.tz))
+  const [result, setResult] = useState<VaResult | null>(null)
+  const [loadedAt, setLoadedAt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ title: string; detail?: string; bad?: boolean } | null>(null)
+  const [status, setStatus] = useState('')
+  const [statusBad, setStatusBad] = useState(false)
+  const [drivers, setDrivers] = useState<Record<string, string>>({})
+  const [pads, setPads] = useState<Record<string, string>>({})
+  const [table, setTable] = useState<StandupTable>(STANDUP_DEFAULTS[station])
+  const [pdf, setPdf] = useState<{ name: string; bytes: Uint8Array } | null>(null)
+  const [stamp, setStamp] = useState<StampMatch | null>(null)
+  const [stampBusy, setStampBusy] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [step, setStep] = useState<1 | 4>(() => (Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())) >= 12 ? 1 : 4))
+
+  useEffect(() => { pruneOldOverrides() }, [])
+  useEffect(() => {
+    const d = dayIn(Date.now(), STATIONS[station].tz)
+    setToday(d)
+    setResult(null); setMessage(null); setStatus(''); setPdf(null); setStamp(null)
+    setDrivers(readJson(driverKey(station, d), {}))
+    setPads(readJson(padKey(station, d), {}))
+    setTable(readJson(standupKey(station), STANDUP_DEFAULTS[station]))
+  }, [station])
+
+  async function load() {
+    if (busy) return
+    setBusy(true); setMessage(null); setStatus('Reading routes, drivers and vans…'); setStatusBad(false)
+    try {
+      const model = await loadVanAffinity(station, today, loadOverrides(station, today))
+      setResult(model.result)
+      setLoadedAt(model.builtAt)
+      setStatus(`Loaded ${clock(model.builtAt, cfg.tz)} ${cfg.zone} · routes and drivers from the ${clock(model.snapAt, cfg.tz)} Cortex read · vans by affinity (last 30 days)`)
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err)
+      setStatus('')
+      if (text === 'NO_ROUTES') setMessage({ title: "Today's routes aren't loaded yet.", detail: 'They come from the morning Cortex read. Try again after it runs.' })
+      else if (text === 'NO_FLEET') setMessage({ title: `No van list for ${station} yet.`, detail: 'The Fleet tab is filled from the sign-out sheet each morning.', bad: true })
+      else setMessage({ title: 'Could not read the data.', detail: text, bad: true })
+    } finally { setBusy(false) }
+  }
+
+  function pickVan(code: string, vin4: string) {
+    if (!result) return
+    const out = applyOverride(result, code, vin4)
+    if (out.error) { setStatus(out.error); setStatusBad(true); return }
+    if (vin4) setOverride(station, today, code, vin4); else dropOverride(station, today, code)
+    if (out.blanked) dropOverride(station, today, out.blanked.code)
+    setStatus(out.blanked ? `${out.blanked.van} moved from ${out.blanked.driver} (${out.blanked.code}). Pick another van for ${out.blanked.code}.` : 'Van changed. Stamp the sheets again to print it.')
+    setStatusBad(!!out.blanked)
+    setResult({ ...out.result, rows: out.result.rows.slice() })
+  }
+
+  function setDriver(code: string, name: string) {
+    const next = { ...drivers }
+    if (name.trim()) next[code] = name; else delete next[code]
+    setDrivers(next)
+    writeJson(driverKey(station, today), next)
+  }
+
+  function setPad(wave: string, pad: string) {
+    const next = { ...pads }
+    if (pad) next[wave] = pad; else delete next[wave]
+    setPads(next)
+    writeJson(padKey(station, today), next)
+  }
+
+  function setStandup(wave: string, value: string) {
+    const next = { ...table, [wave]: value }
+    setTable(next)
+    writeJson(standupKey(station), next)
+  }
+
+  const assignments = useMemo(() => {
+    if (!result) return {}
+    const rows = result.rows.map((r) => ({ ...r, driver: drivers[r.code] ?? r.driver }))
+    return BoardStamp.assignmentsFromRows(rows, result.byVin, {}) as Record<string, unknown>
+  }, [result, drivers])
+
+  async function runStamp(file: { name: string; bytes: Uint8Array }) {
+    setStampBusy('Reading the PDF…'); setStamp(null)
+    try {
+      const [pdfjs, pdfLib] = await Promise.all([import('pdfjs-dist'), import('pdf-lib')])
+      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
+      const m = await BoardStamp.run({ pdfjsLib: pdfjs, PDFLib: pdfLib }, file.bytes, assignments, {
+        selected: station, today, padOverrides: pads, getOcr: loadOcr,
+        onProgress: (i: number, n: number, kind?: string) => setStampBusy(kind === 'ocr-load' ? 'This PDF is a scan. Loading text recognition…' : kind === 'ocr' ? `Reading page ${i} of ${n}…` : `Opening page ${i} of ${n}…`),
+      }) as StampMatch
+      setStamp(m)
+      if (m.bytes) download(new Blob([m.bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' }), m.fileName)
+    } catch (err) {
+      setStamp(null)
+      setStatus(err instanceof Error ? err.message : 'Could not stamp the PDF.')
+      setStatusBad(true)
+    } finally { setStampBusy('') }
+  }
+
+  async function onFile(f: File) {
+    const file = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }
+    setPdf(file)
+    await runStamp(file)
+  }
+
+  const waves = useMemo(() => {
+    const set = new Set<string>(Object.values(stamp?.waveOf ?? {}).map(normTime))
+    return [...set].sort((a, b) => (a < b ? -1 : 1)).sort((a, b) => (Date.parse(`2000/01/01 ${a}`) - Date.parse(`2000/01/01 ${b}`)))
+  }, [stamp])
+
+  const standup = useMemo(() => {
+    if (!result || !stamp) return null
+    const routes = result.rows.map((r) => {
+      const wave = stamp.waveOf[r.code.toUpperCase()] || ''
+      const w = wave ? normTime(wave) : ''
+      const van = result.byVin[r.vin4]
+      return { code: r.code, wave: w, pad: (w && (pads[w] || stamp.pads[w]?.pad)) || '', driver: drivers[r.code] ?? r.driver, van: van ? (van.vanNo ? `#${van.vanNo}` : van.name) : '' }   // stand-up list: van number only (Clifford Dec 17); name only when the number is unknown
+    })
+    return buildStandup(routes, table)
+  }, [result, stamp, pads, drivers, table])
+
+  const dateLabel = shortDate(today)
+  const issues = stamp ? stampIssues(stamp, today, station) : []
+
+  return (
+    <>
+      <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Dispatch', to: '/dispatch' }, { label: 'Daily Dispatch Board' }]} />
+      <h2 className="text-[22px] font-extrabold">Daily Dispatch Board · {station} · {dateLabel}</h2>
+      <p className="mb-4 max-w-4xl text-[var(--br-muted)]">One place for the day: who is on which route, in which van, on which wave and pad. Every pick can be changed by dispatch. Nothing on this page changes Cortex.</p>
+
+      <ol className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+        {STEPS.map((s) => (
+          <li key={s.n} className={`rounded-[14px] border p-3 ${step === s.n ? 'border-[var(--br-red)] bg-[#fff5f5]' : 'border-[var(--br-line)] bg-white'}`}>
+            <div className="text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">Step {s.n} · {s.when}</div>
+            <div className="font-extrabold">{s.name}</div>
+            {s.to ? <Link className="text-sm text-[var(--br-red)] underline" to={s.to}>{s.note}</Link>
+              : <button type="button" className="text-sm text-[var(--br-red)] underline" onClick={() => setStep(s.n as 1 | 4)}>{step === s.n ? 'Showing below' : 'Open'}</button>}
+          </li>
+        ))}
+      </ol>
+
+      {step === 1 ? <NightRoster station={station} /> : null}
+      {step === 4 ? (<>
+      <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-extrabold">Step 4a · Today's list</h3>
+          <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : result ? '↻ Reload' : '▶ Load today'}</button>
+        </div>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Routes and drivers come from Cortex. Each driver gets their most-driven van of the route's type. Change a driver or van here and it goes on the stamped sheets and the stand-up list. Changes are kept in this browser for today.</p>
+        <div className={`mb-2 min-h-[18px] text-[13px] ${statusBad ? 'font-bold text-[var(--br-bad)]' : 'text-[var(--br-muted)]'}`} role="status">{status}</div>
+        {message ? <EmptyState title={message.title} detail={message.detail} bad={message.bad} /> : null}
+        {result ? (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr>{['Route', 'Driver', 'Van', 'VIN', 'Wave', 'Pad', 'Stand-up'].map((h) => <th key={h} className="whitespace-nowrap border-b border-[var(--br-line)] bg-[#fafafa] px-2 py-2 text-left text-xs font-bold uppercase tracking-wide text-[var(--br-muted)]">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {result.rows.map((r) => {
+                  const van = result.byVin[r.vin4]
+                  const wave = stamp?.waveOf[r.code.toUpperCase()] ? normTime(stamp.waveOf[r.code.toUpperCase()]) : ''
+                  const pad = wave ? (pads[wave] || stamp?.pads[wave]?.pad || '') : ''
+                  const changed = drivers[r.code] !== undefined
+                  return (
+                    <tr key={r.code} className="border-b border-[var(--br-line)] last:border-0">
+                      <td className="px-2 py-1.5 font-bold">{r.code}<div className="text-[11px] font-normal text-[var(--br-muted)]">{r.rule.label}</div></td>
+                      <td className="px-2 py-1.5"><input aria-label={`Driver on ${r.code}`} className={`w-44 rounded border px-1.5 py-1 ${changed ? 'border-[var(--br-red)]' : 'border-[var(--br-line)]'}`} value={drivers[r.code] ?? r.driver} onChange={(e) => setDriver(r.code, e.target.value === r.driver ? '' : e.target.value)} /></td>
+                      <td className="px-2 py-1.5">
+                        <select aria-label={`Van on ${r.code}`} className={`max-w-56 rounded border px-1 py-1 ${r.override ? 'border-[var(--br-red)]' : 'border-[var(--br-line)]'} ${r.vin4 ? '' : 'font-bold text-[var(--br-bad)]'}`} value={r.vin4} onChange={(e) => pickVan(r.code, e.target.value)}>
+                          <option value="">{r.vin4 ? 'No van' : 'No van: pick one'}</option>
+                          {choicesFor(result, r.code).map((c) => <option key={c.vin4} value={c.vin4} disabled={c.disabled}>{`${result.byVin[c.vin4]?.vanNo ? `#${result.byVin[c.vin4]?.vanNo} ` : ''}${c.name} · ${TYPE_NAME[c.type as VanType] ?? c.type}${c.runs ? ` · ${c.runs} runs` : ''}${c.holder && c.holder !== r.code ? ` · on ${c.holder}` : ''}${c.state ? ` · ${c.state}` : ''}`}</option>)}
+                        </select>
+                        {r.flag ? <div className="text-[11px] font-bold text-[var(--br-bad)]">{r.flag}</div> : null}
+                      </td>
+                      <td className="px-2 py-1.5 font-mono">{van?.vin ? van.vin.slice(-4) : r.vin4 ? 'not on file' : '—'}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5">{wave || '—'}</td>
+                      <td className="px-2 py-1.5">{pad || (wave ? <span className="font-bold text-[var(--br-bad)]">?</span> : '—')}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5">{wave ? (standupFor(wave, table) || <span className="font-bold text-[var(--br-bad)]">not set</span>) : '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 text-[12px] text-[var(--br-muted)]">Wave, pad and stand-up fill in after you stamp the route sheets below (the wave is read off each route's page). Loaded {loadedAt ? clock(loadedAt, cfg.tz) : ''}.</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
+        <h3 className="mb-1 text-lg font-extrabold">Step 4b · Stamp the route sheets</h3>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Choose today's route sheets PDF. Each route's page gets the Big Red box: driver, wave, pad, van number and name, last 4 of the VIN, and a Big Red Says line. The PDF is read in this browser and never uploaded.</p>
+        {!result ? <Note kind="warn">Load today's list first.</Note> : (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className={`${btnPrimary} ${stampBusy ? 'opacity-60' : ''}`}>
+              {stampBusy ? 'Stamping…' : 'Choose the route sheets PDF'}
+              <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={!!stampBusy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void onFile(f) }} />
+            </label>
+            {pdf && !stampBusy ? <button type="button" className={btn} onClick={() => { void runStamp(pdf) }}>Stamp again with my changes</button> : null}
+          </div>
+        )}
+        {stampBusy ? <p className="mt-2 text-sm text-[var(--br-muted)]" role="status">{stampBusy}</p> : null}
+        {stamp ? (
+          <div className="mt-3">
+            <p className={`font-bold ${issues.some((i) => i.kind === 'bad') ? 'text-[var(--br-bad)]' : ''}`}>{stamp.stationMismatch ? 'Not stamped.' : stamp.summary}</p>
+            {issues.length ? <ul className="mt-1 list-disc pl-5 text-sm">{issues.map((i) => <li key={i.text} className={i.kind === 'bad' ? 'text-[var(--br-bad)]' : ''}>{i.text}</li>)}</ul> : null}
+            {stamp.bytes ? <button type="button" className={`${btn} mt-2`} onClick={() => stamp.bytes && download(new Blob([stamp.bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' }), stamp.fileName)}>Download {stamp.fileName}</button> : null}
+          </div>
+        ) : null}
+        {waves.length ? (
+          <div className="mt-4">
+            <h4 className="font-bold">Pads by wave</h4>
+            <p className="mb-1 text-[12px] text-[var(--br-muted)]">Set from the usual pad for each wave time. Change one if the day-of-ops sheet says otherwise, then press Stamp again.</p>
+            <div className="flex flex-wrap gap-3">
+              {waves.map((w) => (
+                <label key={w} className="text-sm">{w}{' '}
+                  <select className="rounded border border-[var(--br-line)] px-1 py-1" value={pads[w] || stamp?.pads[w]?.pad || ''} onChange={(e) => setPad(w, e.target.value)}>
+                    <option value="">Unknown (leave blank)</option>
+                    {PADS[station].map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
+        <h3 className="mb-1 text-lg font-extrabold">Step 4c · Stand-up summary for Discord</h3>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Every driver A to Z with their stand-up time (worked out from their wave) and van number. No routes, wave times or pads. This preview, the image and the copied text all match. Post it by 9:30 AM.</p>
+        <details className="mb-3">
+          <summary className="cursor-pointer text-sm font-bold">Stand-up times by wave ({station})</summary>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {[...new Set([...Object.keys(table), ...waves])].sort((a, b) => Date.parse(`2000/01/01 ${normTime(a)}`) - Date.parse(`2000/01/01 ${normTime(b)}`)).map((w) => (
+              <label key={w} className="text-sm">{normTime(w)} wave →{' '}
+                <input className="w-24 rounded border border-[var(--br-line)] px-1 py-0.5" value={table[w] || ''} placeholder="h:mm AM" onChange={(e) => setStandup(w, e.target.value)} />
+              </label>
+            ))}
+          </div>
+          <button type="button" className={`${btn} mt-2`} onClick={() => { setTable(STANDUP_DEFAULTS[station]); writeJson(standupKey(station), STANDUP_DEFAULTS[station]) }}>Reset to the standard times</button>
+        </details>
+        {!standup ? <Note>Stamp the route sheets first; the waves come from them.</Note> : (
+          <>
+            {standup.noTable.length ? <Note kind="bad">No stand-up time for wave {standup.noTable.join(', ')}. Add it above.</Note> : null}
+            {standup.noWave.length ? <Note kind="warn">No wave found for {standup.noWave.join(', ')} (no page in the PDF).</Note> : null}
+            <div className="mb-3 overflow-x-auto rounded-[12px] border border-[var(--br-line)] bg-[#fafafa] p-3">
+              <table className="text-sm">
+                <tbody>
+                  {standupLines(standup).map((l, k) => (
+                    <tr key={`${l.driver}-${k}`}><td className="pr-6 font-bold">{l.driver}</td><td className="pr-6 font-bold text-[var(--br-red)]">{l.standup}</td><td>{l.van}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary} onClick={() => { void standupPng(station, dateLabel, standup).then((b) => download(b, `${station}-standup-${today}.png`)) }}>Download image</button>
+              <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(standupText(station, dateLabel, standup)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy text for Discord'}</button>
+            </div>
+          </>
+        )}
+      </section>
+      </>) : null}
+    </>
+  )
+}
+
+function stampIssues(m: StampMatch, today: string, station: string): { kind: 'bad' | 'warn' | ''; text: string }[] {
+  const out: { kind: 'bad' | 'warn' | ''; text: string }[] = []
+  const pages = (a: number[]) => `${a.length === 1 ? 'page' : 'pages'} ${a.join(', ')}`
+  if (m.stationMismatch) return [{ kind: 'bad', text: `This PDF is for ${m.stationMismatch} but the board is on ${station}. Switch station or pick the right PDF.` }]
+  if (m.dateSeen && m.dateSeen !== today) out.push({ kind: 'bad', text: `This PDF is dated ${m.dateSeen}, not today (${today}).` })
+  if (m.check?.length) out.push({ kind: 'bad', text: `Check by hand (route not readable, no box): ${m.check.map((c) => `page ${c.page}${c.guess ? ` (looks like ${c.guess})` : ''}`).join('; ')}.` })
+  if (m.unmatched.length) out.push({ kind: 'bad', text: `Not on today's list, so no box: ${m.unmatched.map((u) => `${u.code} (page ${u.page})`).join(', ')}.` })
+  if (m.noVan.length) out.push({ kind: 'bad', text: `No van on ${m.noVan.join(', ')}: the box says NO VAN ASSIGNED.` })
+  if (m.missingVin.length) out.push({ kind: 'bad', text: `No VIN on file for ${m.missingVin.map((x) => `${x.code} (${x.van})`).join(', ')}.` })
+  const padGaps = Object.entries(m.pads).filter(([, p]) => !p.pad).map(([w]) => w)
+  if (padGaps.length) out.push({ kind: 'warn', text: `Pad unknown for ${padGaps.join(', ')}: the PAD line is blank. Set it under Pads by wave and stamp again.` })
+  if (m.noDriver.length) out.push({ kind: 'warn', text: `No driver on ${m.noDriver.join(', ')}.` })
+  if (m.noSheet.length) out.push({ kind: 'warn', text: `On the list but no page in this PDF: ${m.noSheet.join(', ')}.` })
+  if (m.noRoute.length) out.push({ kind: 'warn', text: `No route found on ${pages(m.noRoute)}: left as is.` })
+  if (m.covered?.length) out.push({ kind: 'warn', text: `No empty space on ${pages(m.covered)}: the box covers part of the page.` })
+  if (m.blanks.length) out.push({ kind: '', text: `Blank ${pages(m.blanks)} skipped.` })
+  return out
+}
