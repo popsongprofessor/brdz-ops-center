@@ -105,3 +105,22 @@ test('reminders: Slack webhook text is read from attachments; packed row has no 
   const row = RM.packRow({ station: 'DII5', date: '2026-12-16', compiledAt: T, status: 'ok', entries: [] });
   assert.strictEqual(row.length, 9); assert.strictEqual(row[4], '1');
 });
+
+test('van-history: appends today\'s DVIC rows and keeps the existing history', async () => {
+  const VH = require('../src/jobs/van-history'), L = require(require('path').join(require('../src/config').VAN_AFFINITY, 'pipeline', 'lib.js'));
+  const T = Date.parse('2026-12-16T20:05:00Z'), H = L.HISTORY_HEADER;
+  const snap = JSON.stringify({ routes: [{ code: 'CX1', driver: 'Ann B', transporterIds: ['A1'], serviceType: 'Standard Parcel' }] });
+  const tabs = {
+    Snapshots: [S.SNAP_HEAD, ['DII5', '2026-12-16', 'live', 'x', 'ok', '1', snap]],
+    Fleet: [['station', 'vin4', 'van_name', 'van_type'], ['DII5', '1234', 'Van 7', 'EDV']],
+    VanHistory: [H, ['2026-12-15', 'DII5', 'A1', 'Ann B', '1234', 'Van 7', 'EDV', 'CX1', '', 'dvic', '']],
+    Status: [['station', 'date', 'built_at_iso', 'history_from', 'history_to', 'history_rows', 'history_days'], ['DII5', '2026-12-16', 'x', '', '', '', '']],
+    Rows_DII5: [['station', 'date', 'check_id', 'list', 'name', 'vin4', 'seconds', 'route_code', 'route_id', 'sweeper', 'started_local'], ['DII5', '2026-12-16', 'c', 'passed', 'Ann B', '1234', '120', 'CX1', 'r', 'FALSE', '']],
+    Rows_DII4: [['station', 'date']], Drivers: []
+  };
+  const f = fakeSheets(tabs);
+  const r = await VH.run({ sink: f, now: T });
+  assert.strictEqual(r.rows, 2);
+  const ops = f.writes[0].ops; assert.strictEqual(ops[0].values.length, 3);
+  assert.deepStrictEqual(ops[1].row.slice(3, 7), ['2026-12-15', '2026-12-16', '2', '2']);
+});
