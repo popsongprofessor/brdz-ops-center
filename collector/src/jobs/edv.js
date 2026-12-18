@@ -34,7 +34,8 @@ function readMiles(st, files, day, { python = env('PYTHON', 'python3') } = {}) {
   catch (e) { const o = String(e.stdout || ''); try { return JSON.parse(o); } catch (x) { return { ok: false, reason: 'read_miles.py failed: ' + (String(e.stderr || e.message).trim().split('\n').pop() || '').slice(0, 200) }; } }
 }
 
-async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, fleetosOpts = {}, now = Date.now(), python, alert = alertOnce }) {
+// force (the page's "Refresh map" button): rebuild from today's newest usable file even if it was already used.
+async function run({ browser, sink, station: st, slot, log = () => {}, dataDir = env('DATA_DIR', '/tmp'), slack, routeOpts = {}, fleetosOpts = {}, now = Date.now(), python, alert = alertOnce, force = false }) {
   const tz = STATIONS[st].tz, p = parts(now, tz), day = p.date, sf = stateFile(dataDir, st, day), state = readState(sf);
   slack = slack || new Slack({ token: env('SLACK_BOT_TOKEN') });
   const pastGiveUp = p.mins >= hm(GIVE_UP);
@@ -42,8 +43,9 @@ async function run({ browser, sink, station: st, slot, log = () => {}, dataDir =
   let files;
   try { files = (await slack.filesSince(CHANNEL[st], localMidnightMs(now, tz))).filter(f => f.filetype === 'xlsx' || /\.xlsx$/i.test(f.name)); }
   catch (e) { log(`edv ${st}: Slack read failed: ${e.message}`); return { error: e.message }; }
-  const fresh = files.filter(f => !state.postedMs || f.postedMs > state.postedMs);
+  const fresh = force ? files : files.filter(f => !state.postedMs || f.postedMs > state.postedMs);
   if (!fresh.length) {
+    if (force) { log(`edv ${st}: refresh asked but no miles file in Slack today`); return { error: 'no miles file in Slack today' }; }
     if (!state.fileId && pastGiveUp && !state.gaveUp) { state.gaveUp = true; save(sf, state); log(`edv ${st}: NO MILES FILE in Slack by ${GIVE_UP} — map not built`); return { gaveUp: true }; }
     log(`edv ${st} ${slot || ''}: ${state.fileId ? 'no newer miles file' : 'no miles file yet'} (${files.length} xlsx today)`); return { waiting: !state.fileId };
   }
@@ -115,6 +117,42 @@ function signoutVans(rows) {
   }
   return vans;
 }
+// The page's "Refresh charge" button: new FleetOS read for today's published map; everything else on the row is kept
+// (Grok's edv-charge-post.js rules: same van mapping, refuse if fewer than 70% of the morning's vans match).
+const KEEP = ['v', 'station', 'date', 'status', 'builtAt', 'revision', 'miles', 'cortexReadAt', 'routes', 'stats', 'longRoutes', 'mismatches', 'rules', 'example'];
+async function chargeRefresh({ browser, sink, station: st, log = () => {}, fleetosOpts = {}, now = Date.now(), dataDir = env('DATA_DIR', '/tmp'), alert = alertOnce }) {
+  const R = require(path.join(PIPE, 'edv-refresh-lib.js'));
+  const day = parts(now, STATIONS[st].tz).date, rows = await sink.read(SHEETS.edv, st);
+  const top = R.topRow(rows, day), snap = R.okSnap(top, st, day);
+  if (!snap) return { error: 'no map yet for today (use Refresh map)' };
+  const old = snap.charge;
+  if (!old || old.status !== 'ok' || !(old.vans || []).length) return { error: "today's map has no charge data to refresh (use Refresh map)" };
+  const f = await F.readCharge(browser, fleetosOpts);
+  if (!f.ok) {
+    if (/sign-in/.test(f.reason)) await alert('fleetos-signin', `Rivian FleetOS signed out, so the ${st} charge refresh failed. Please sign in again on the Mac mini.`, { dataDir, log });
+    return { error: f.reason };
+  }
+  const readAtMs = Date.parse(f.readAt || '') || Date.now();
+  const prior = {}; old.vans.forEach(v => { prior[v.last4] = v; });
+  const vehicles = old.vans.map(v => ({ name: v.name, vin6: v.last4, status: v.inMaintenance ? 'MAINTENANCE' : String(v.cortexStatus || '').toUpperCase(), station: st }));
+  const signout = old.vans.map(v => ({ vanName: v.name, last4: v.last4 }));
+  const ch = B.chargeCheck(st, snap.stats, { fleetos: f.rows, vehicles, signout }, readAtMs);
+  if (ch.status !== 'ok') return { error: 'no ' + st + ' vans matched in the new FleetOS read' };
+  ch.vans.forEach(v => { const p = prior[v.last4]; if (p) { v.name = p.name; v.matchedBy = p.matchedBy; v.cortexStatus = p.cortexStatus || ''; v.inMaintenance = !!p.inMaintenance; } });
+  if (old.ambiguous && !ch.ambiguous) ch.ambiguous = old.ambiguous;
+  if (ch.vans.length < Math.ceil(old.vans.length * 0.7)) return { error: `FleetOS matched only ${ch.vans.length} of ${old.vans.length} vans` };
+  const next = JSON.parse(JSON.stringify(snap));
+  next.charge = ch; next.recommend = B.recommend(snap.longRoutes || [], ch);
+  next.chargeRefresh = { n: ((snap.chargeRefresh && snap.chargeRefresh.n) || 0) + 1, at: new Date(now).toISOString(), mode: 'charge' };
+  const lost = KEEP.filter(k => JSON.stringify(next[k]) !== JSON.stringify(snap[k]));
+  if (lost.length) return { error: 'internal check: ' + lost.join(', ') + ' changed' };
+  const json = JSON.stringify(next);
+  if (json.length > MAX_JSON) return { error: 'snapshot too big' };
+  const row = [top.r[0], top.r[1], top.r[2], json];
+  await sink.write(SHEETS.edv, [{ op: 'upsertRow', tab: st, keyCols: [0, 2], keys: [top.r[0], top.r[2]], row }], `edv-charge-${st}`);
+  log(`edv ${st}: charge refresh #${next.chargeRefresh.n}: ${JSON.stringify(old.counts)} -> ${JSON.stringify(ch.counts)}, ${ch.vans.length} vans`);
+  return { row, snapshot: next };
+}
 function save(f, s) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.writeFileSync(f, JSON.stringify(s), { mode: 0o600 }); }
 
-module.exports = { run, readMiles, CHANNEL, localMidnightMs, signoutVans };
+module.exports = { run, chargeRefresh, readMiles, CHANNEL, localMidnightMs, signoutVans };

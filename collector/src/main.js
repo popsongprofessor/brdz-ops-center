@@ -11,7 +11,7 @@ const { Queue } = require('./queue');
 const { dueSlots } = require('./schedule');
 const { Browser } = require('./browser');
 const { Sink } = require('./sink');
-const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts') };
+const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history') };
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -41,10 +41,15 @@ const browser = new Browser({ profileDir: home(env('CHROME_PROFILE_DIR', '~/brdz
 const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env('DRY_RUN', '1') !== '0', dataDir: DATA_DIR, log });
 const queue = new Queue({ log });
 
-const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6 };
-function enqueue(job, station, trigger, slot) {
+const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6 };
+// opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
+function enqueue(job, station, trigger, slot, opts = {}) {
+  const { onResult, ...extra } = opts;
   return queue.add(`${job}:${station}`, async () => {
-    const r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot, dataDir: DATA_DIR });
+    let r;
+    try { r = await JOBS[job].run({ browser, sink, station, trigger, log, archive, slot, dataDir: DATA_DIR, ...extra }); }
+    catch (e) { r = { error: e.message }; throw e; }
+    finally { if (onResult) await Promise.resolve(onResult(r || {})).catch(e => log('request status: ' + e.message)); }
     if (r && r.signIn) log('*** CORTEX SIGN-IN NEEDED: open the collector Chrome window on the Mac mini and sign in. ***');
   }, { timeoutMs: (TIME_LIMIT_MIN[job] || 8) * 60000 });
 }
@@ -120,7 +125,20 @@ async function main() {
       } catch (e) { if (!/Unknown action/.test(e.message)) log('hr poll: ' + e.message); }
     };
     setInterval(poll, 60000);
-  } pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
+  }
+  // Site buttons (Late RTS Update, EDV Refresh charge / Refresh map): checked once a minute, 7 AM to midnight ET.
+  if (env('REQUEST_POLL', '1') !== '0') {
+    const { RequestPoller } = require('./requests'); const { parts } = require('./time');
+    const poller = new RequestPoller({ write: (id, ops, label) => sink.write(id, ops, label), dryRun: sink.dryRun, log,
+      busy: (job, st) => queue.has(`${job}:${st}`),
+      enqueue: (job, st, trigger, o = {}) => enqueue(job, st, trigger, null, { ...o, onResult: r => poller.answer(job, st, r) }) });
+    let polling = false;
+    setInterval(async () => {
+      const h = parts(Date.now(), 'America/New_York').mins; if (h < 7 * 60 || polling) return;
+      polling = true; try { await poller.tick(); } catch (e) { log('requests: ' + e.message); } finally { polling = false; }
+    }, 60000);
+  }
+  pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
   const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }

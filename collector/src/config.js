@@ -52,6 +52,9 @@ const TIMETABLE = [
   { job: 'lifetime-routes', stations: ['DII5'], at: ['6:15'] },
   { job: 'pace-history', stations: ['DII5'], at: ['16:45'] },
   { job: 'roster', stations: ['DII5', 'DII4'], at: fiveMin('17:15', '19:00') },
+  // Schedule history for the Dispatch Board's VTO ranking (last 7 days + today, both stations in one run, ET clock):
+  // 7:30 AM, then every 15 min 8:00-10:30 AM ET (covers 8:00-9:30 local at both stations).
+  { job: 'schedule-history', stations: ['DII5'], at: ['7:30', '8:00', '8:15', '8:30', '8:45', '9:00', '9:15', '9:30', '9:45', '10:00', '10:15', '10:30'] },
   { job: 'dvic', stations: ['DII5', 'DII4'], at: ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00'] },
   // Late RTS on the road (Grok's windows): DII5 12:15 PM to 10:30 PM ET, DII4 12:15 PM to 11:00 PM CT
   { job: 'late-rts', stations: ['DII5'], at: halfHours('12:15', '22:15') },

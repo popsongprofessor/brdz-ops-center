@@ -9,6 +9,7 @@ class Queue {
     this._pump();
     return true;
   }
+  has(key) { return !!(this.running && this.running.key === key) || this.items.some(j => j.key === key); }
   size() { return this.items.length + (this.running ? 1 : 0); }
   _pump() {
     if (this.running || !this.items.length) return;

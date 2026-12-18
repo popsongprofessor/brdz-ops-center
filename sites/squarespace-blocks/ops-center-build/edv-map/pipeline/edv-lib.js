@@ -1,7 +1,7 @@
 /* Shared helpers for edv-prep.js / edv-post.js. No sheet writes here. */
 'use strict';
 const fs = require('fs'), path = require('path');
-const L = require('/workspace/ops-center-build/late-rts/pipeline/onroad-lib.js');
+const L = require(path.join(__dirname, '..', '..', 'late-rts', 'pipeline', 'onroad-lib.js'));
 const ROOT = path.resolve(__dirname, '..');
 const RUNS = process.env.EDV_RUNS ? path.resolve(process.env.EDV_RUNS) : path.join(ROOT, 'runs');
 const DOWNLOADS = process.env.EDV_DOWNLOADS || L.DOWNLOADS;
