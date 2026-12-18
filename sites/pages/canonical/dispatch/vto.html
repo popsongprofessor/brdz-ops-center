@@ -776,7 +776,7 @@
     function objs(rows) { if (!rows.length) return []; var h = rows[0].map(function (x) { return String(x).trim().toLowerCase(); }); return rows.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i] === undefined ? '' : String(r[i]); }); return o; }); }
     /* Process (Clifford Dec 17 2026: no more Grok). The site reads #VTO through /api/vto-replies (BRDZ Robot bot, read-only),
        then ranks here with VTOCore: reply time inside tiers Eligible > Recent VTO > Under 30 routes > Nursery.
-       Signals: today's Late RTS snapshot (route drivers + nursery routes), LifetimeRoutes (tenure). Recent VTO is not read yet. */
+       Signals: today's Late RTS snapshot (route drivers + nursery routes), LifetimeRoutes (tenure), ScheduleHistory (VTO in the 7 days before today). */
     function dayStartMs(tz) { var now = new Date(), loc = new Date(now.toLocaleString('en-US', { timeZone: tz })); var off = loc.getTime() - now.getTime(); var mid = new Date(loc); mid.setHours(0, 0, 0, 0); return mid.getTime() - off; }
     function nkey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
     var SUF = /^(jr|sr|ii|iii|iv)$/;
@@ -797,9 +797,14 @@
       Promise.all([
         fetch('/api/vto-replies?station=' + st + '&after=' + dayStartMs(cfg.tz), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }),
         gviz(LRTS_ID, 'Snapshots').catch(function () { return []; }),
-        gviz(LRTS_ID, 'LifetimeRoutes').catch(function () { return []; })
+        gviz(LRTS_ID, 'LifetimeRoutes').catch(function () { return []; }),
+        gviz(LRTS_ID, 'ScheduleHistory').catch(function () { return []; })
       ]).then(function (x) {
-        var msgs = x[0].messages || [], snaps = objs(x[1]), lt = objs(x[2]);
+        var msgs = x[0].messages || [], snaps = objs(x[1]), lt = objs(x[2]), sh = objs(x[3]);
+        /* ScheduleHistory (collector, Cortex Scheduling rosters): station,date,driver,tid,kind,label,status,pulledAt. VTO = active shift labelled VTO. */
+        var sched = {}; sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (!r.date || !r.label) return;
+          [r.tid ? 't:' + String(r.tid).toUpperCase() : null, r.driver ? 'n:' + nkey(r.driver) : null].forEach(function (k) { if (!k) return; var m = sched[k] || (sched[k] = {}); (m[r.date] || (m[r.date] = { shifts: [] })).shifts.push(String(r.label)); }); });
+        var haveSched = sh.some(function (r) { return String(r.station).toUpperCase() === st; });
         var snapRows = snaps.filter(function (r) { return String(r.station).toUpperCase() === st && r.date === day && String(r.status).toLowerCase() === 'ok'; }).sort(function (a, b) { return (+b.pulledat || 0) - (+a.pulledat || 0); });
         var snap = null; for (var i = 0; i < snapRows.length && !snap; i++) { try { var n = +snapRows[i].parts || 1, js = ''; for (var k = 1; k <= n; k++) js += snapRows[i]['json' + k] || ''; var p = JSON.parse(js); if (p.routes && p.routes.length) snap = p; } catch (e) {} }
         var drivers = [], seen = {};
@@ -812,13 +817,13 @@
           var time = hhmm(p.ms, cfg.tz);
           if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes with this name' : 'Today\'s routes are not loaded yet' }); return; }
           var lifetime = d.tid && life['t:' + d.tid.toUpperCase()] != null ? life['t:' + d.tid.toUpperCase()] : life['n:' + nkey(d.name)] != null ? life['n:' + nkey(d.name)] : (lt.length ? 0 : null);
-          people.push({ key: nkey(d.name), name: d.name, discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: [], last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
+          people.push({ key: nkey(d.name), name: d.name, discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
         });
         var ranked = VTOCore.rank(people, { vto: effVto(), bud: c.budOffer });
         ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });
         var a = parsed.announcement, cl = parsed.closed;
         renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, sources: lt.length ? { tenureWeek: (lt[0].week_end || '') } : {} });
-        VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + '. Recent VTO (last 7 days) is not checked yet.';
+        VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
       }).catch(function (e) { VP.pstatus.textContent = 'Could not read #VTO: ' + (e && e.message || e); })
         .then(function () { VP.process.disabled = false; });
     });
