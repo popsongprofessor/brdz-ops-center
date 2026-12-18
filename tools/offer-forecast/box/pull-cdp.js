@@ -305,7 +305,7 @@ async function pullPast(br, port) {
   } finally { await close(h); }
   return res;
 }
-module.exports = { merge, isPublished, publishedCount, parseDashText, fleetRows, fleetChecks, pastSundays, pullPast };
+module.exports = { merge, isPublished, publishedCount, parseDashText, fleetRows, fleetChecks, pastSundays, pullPast, firstSundayIso, PAGE_FN, DOM_FN, FLEET_FN, PAST_FN, AFS_FN, IDS };
 
 async function main() {
   const found = await ports();
