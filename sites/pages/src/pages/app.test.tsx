@@ -28,10 +28,11 @@ describe('app shell', () => {
     const user = userEvent.setup()
     renderAt('/')
     await user.click(screen.getByRole('link', { name: /Dispatch/ }))
-    for (const name of ['VTO', 'DVIC 90-Second Compliance', 'Late RTS Risk', 'EDV Mileage Map', 'Van Affinity', 'Love Letter Builder', 'Driver Reminders', 'Rostering', 'Pace Check']) {
+    for (const name of ['DVIC 90-Second Compliance', 'Late RTS Risk', 'EDV Mileage Map', 'Love Letter Builder', 'Driver Reminders', 'Pace Check']) {
       expect(screen.getByRole('link', { name: new RegExp(name) })).toBeInTheDocument()
     }
-    expect(screen.getByRole('link', { name: /Route count, VTO spots/ })).toHaveAttribute('href', '/dispatch/vto')
+    expect(screen.getByRole('link', { name: /Daily Dispatch Board/ })).toHaveAttribute('href', '/dispatch/board')
+    for (const gone of [/^VTO/, /Van Affinity/, /Rostering/]) expect(screen.queryByRole('link', { name: gone })).not.toBeInTheDocument()
   })
 
   it('labels Attendance Write Ups on the HR hub and keeps the writeups route', () => {
