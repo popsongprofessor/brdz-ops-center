@@ -205,3 +205,77 @@ test('cortex-shifts: add to receiver, re-read, delete from giver, re-read (same 
   const r2 = await CS.moveSwap({ browser, station: 'DII5', legs: [{ from: 'Ana Able', to: 'Ben Bold', date: D }], people });
   assert.strictEqual(r2.ok, false); assert.ok(/repeating|already has/.test(r2.reason)); assert.ok(!calls.some(c => c.method !== 'GET'));
 });
+
+// ---- 9mo (fake) ----
+function fakeNine({ rows = [], people } = {}) {
+  const calls = [];
+  people = people || { U1: { id: 'U1', name: 'Cal Calm', station: 'DII5', transporterId: '', phone: '(555) 010-0001' }, U2: { id: 'U2', name: 'Ana Able', station: 'DII5', phone: '' } };
+  const n = { calls, rows, async close() {}, async people() { return people; },
+    async disciplines(p = {}) { calls.push(['list', p]); return rows.filter(r => (!p.status || r.status === p.status) && (!p.driverId || r.driverId === p.driverId)); },
+    async users() { return [{ id: 'C1', firstName: 'Samantha', lastName: 'Hill', active: true }]; },
+    async areas() { return [{ name: 'Attendance', subAreas: [{ name: 'Late Call-out', impact: 'I', correctiveActionPlan: 'C', consequencesForFurtherInfractions: 'X' }] }]; },
+    async signature() { return { name: 'Sig Owner', method: 'typed' }; },
+    async prior() { return [{ incidentDate: '2026-11-02', disciplineSubAreas: ['Early Call-out'], disciplineType: '1-Point Infraction' }, { incidentDate: '2026-03-01', disciplineSubAreas: ['Early Call-out'] }]; },
+    async createDraft(b) { calls.push(['create', b]); return { id: 'NEW1' }; },
+    async send(id) { calls.push(['send', id]); }, async detail(id) { return id === 'NEW1' ? { status: 'sent' } : rows.find(r => r.id === id); },
+    async remove(id) { calls.push(['delete', id]); const i = rows.findIndex(r => r.id === id); rows.splice(i, 1); } };
+  return n;
+}
+
+test('hr-callouts with 9mo: window from latest 9mo date, already-in-9mo skip, prior count, unsigned mirror', async () => {
+  const rows = [{ id: 'R1', driverId: 'U1', driverName: 'Cal Calm', incidentDate: '2026-12-15', status: 'sent', disciplineSubAreas: ['Early Call-out'], disciplineType: '1-Point Infraction', sentAt: '2026-12-16T09:00:00' },
+    { id: 'R2', driverId: 'U1', driverName: 'Cal Calm', incidentDate: '2026-12-17', status: 'signed', disciplineSubAreas: ['Early Call-out'] }];
+  const { api, sent } = fakeHr();
+  const r = await CO.run({ browser: fakeBrowser(), station: 'DII5', log: () => {}, now: NOW, ctx: { hr: api, dryRun: false }, nineOpen: async () => fakeNine({ rows }) });
+  assert.strictEqual(r.from, '2026-12-18'); assert.strictEqual(r.to, '2026-12-17');   // latest 9mo date 12/17 -> nothing left to review
+  const sync = sent.find(b => b.action === 'robotSyncUnsigned'); assert.deepStrictEqual(sync.items.map(i => i.id), ['R1']);
+  // with an older latest date, the 12/16 late call-out is reviewed and counted
+  const rows2 = [rows[0]]; const h2 = fakeHr();
+  await CO.run({ browser: fakeBrowser(), station: 'DII5', log: () => {}, now: NOW, ctx: { hr: h2.api, dryRun: false }, nineOpen: async () => fakeNine({ rows: rows2 }) });
+  const up = h2.sent.find(b => b.action === 'robotUpsert').items;
+  assert.deepStrictEqual(up.map(i => i['Log ID']), ['DII5-2026-12-16-Cal Calm-LCO', 'DII5-2026-12-17-Cal Calm-ECO']);
+  assert.strictEqual(up[0]['Prior Attendance Writeups (9mo)'], '1'); assert.strictEqual(up[0].Status, undefined);
+});
+
+test('hr-callouts: 9mo unreadable -> 7-day window, no unsigned mirror (never clears the tab)', async () => {
+  const { api, sent } = fakeHr();
+  const r = await CO.run({ browser: fakeBrowser(), station: 'DII5', log: () => {}, now: NOW, ctx: { hr: api, dryRun: false }, nineOpen: async () => { throw new Error('9MO_SIGNIN'); } });
+  assert.strictEqual(r.from, '2026-12-11'); assert.ok(!sent.some(b => b.action === 'robotSyncUnsigned'));
+});
+
+const WX = require('../src/jobs/hr-writeups-exec');
+test('hr-writeups-exec: approved write-up -> 9mo draft with Emeth fields -> send -> Issued; already in 9mo -> Skipped; unknown driver -> Needs Cliff', async () => {
+  const items = [{ 'Log ID': 'L1', Station: 'DII5', Driver: 'Cal Calm', 'Incident Date': '2026-12-16', 'Final Violation': 'Late Call-out', 'Final Level': '' },
+    { 'Log ID': 'L2', Station: 'DII5', Driver: 'Ana Able', 'Incident Date': '2026-12-10', 'Final Violation': 'Early Call-out' },
+    { 'Log ID': 'L3', Station: 'DII5', Driver: 'Zed Nobody', 'Incident Date': '2026-12-16', 'Final Violation': 'Early Call-out' }];
+  const sent = []; const api = new HrApi({ url: 'u', key: 'k', dryRun: false, dataDir: tmp(), fetchImpl: async (u, o) => { const b = JSON.parse(o.body); sent.push(b);
+    const out = b.action === 'robotList' ? { ok: true, items } : b.action === 'robotListUnsigned' || b.action === 'robotListDismissals' ? { ok: true, items: [] } : { ok: true };
+    return { status: 200, text: async () => JSON.stringify(out) }; } });
+  const n = fakeNine({ rows: [{ id: 'R9', driverId: 'U2', driverName: 'Ana Able', incidentDate: '2026-12-10', status: 'signed', disciplineSubAreas: ['Early Call-out'] }] });
+  const r = await WX.run({ browser: null, log: () => {}, now: NOW, ctx: { hr: api, textHr: async () => ({}) }, nineOpen: async () => n });
+  assert.strictEqual(r.issued, 1); assert.strictEqual(r.skipped, 1); assert.strictEqual(r.needsCliff, 1);
+  const body = n.calls.find(c => c[0] === 'create')[1];
+  assert.strictEqual(body.statementOfProblem, 'Called out late for the scheduled shift on Wednesday, December 16, 2026 (DII5).');
+  assert.strictEqual(body.disciplineType, '2-Point Infraction'); assert.strictEqual(body.coachedById, 'C1'); assert.strictEqual(body.deliveryMethod, 'send');
+  assert.strictEqual(body.priorCoaching, '11/2/26 — Early Call-out (1-Point Infraction)');   // March is older than 6 months
+  assert.ok(/Late call-out/.test(body.policiesViolated)); assert.strictEqual(body.impact, 'I');
+  assert.ok(n.calls.some(c => c[0] === 'send' && c[1] === 'NEW1'));
+  assert.ok(sent.some(b => b.action === 'robotMark' && b.id === 'L1' && b.status === 'Issued'));
+  assert.ok(sent.some(b => b.action === 'robotMark' && b.id === 'L3' && b.status === 'Needs Cliff'));
+});
+
+test('hr-writeups-exec: dismissal deletes exactly the one record and verifies; queued text goes to the 9mo phone', async () => {
+  const rows = [{ id: 'R1', driverId: 'U1', driverName: 'Cal Calm', incidentDate: '2026-12-15', status: 'sent', disciplineSubAreas: ['Early Call-out'] },
+    { id: 'R2', driverId: 'U1', driverName: 'Cal Calm', incidentDate: '2026-12-01', status: 'signed', disciplineSubAreas: ['Early Call-out'] }];
+  const sent = []; const texts = [];
+  const api = new HrApi({ url: 'u', key: 'k', dryRun: false, dataDir: tmp(), fetchImpl: async (u, o) => { const b = JSON.parse(o.body); sent.push(b);
+    const out = b.action === 'robotList' ? { ok: true, items: [] }
+      : b.action === 'robotListDismissals' ? { ok: true, items: [{ id: 'R1', station: 'DII5', driver: 'Cal Calm', violation: 'Early Call-out', incidentDate: '2026-12-15' }] }
+      : b.action === 'robotListUnsigned' ? { ok: true, items: [{ id: 'R1', textMessage: 'Please sign', textStatus: 'Queued', dismissed: false }] } : { ok: true };
+    return { status: 200, text: async () => JSON.stringify(out) }; } });
+  const n = fakeNine({ rows });
+  const r = await WX.run({ browser: null, log: () => {}, now: NOW, ctx: { hr: api, textHr: async (to, t) => { texts.push([to, t]); return { sent: true }; } }, nineOpen: async () => n });
+  assert.deepStrictEqual(n.calls.filter(c => c[0] === 'delete'), [['delete', 'R1']]);
+  assert.strictEqual(r.deleted, 1); assert.ok(sent.some(b => b.action === 'robotMarkDismissal' && b.status === 'Deleted'));
+  assert.deepStrictEqual(texts, [['+15550100001', 'Please sign']]); assert.ok(sent.some(b => b.action === 'robotMarkWriteupText' && b.status === 'Sent'));
+});

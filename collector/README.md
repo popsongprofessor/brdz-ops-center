@@ -61,9 +61,9 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
 | Job | When | Status |
 |---|---|---|
 | `hr-swaps` (Job A) | 4:00 PM ET daily + the Shift Swaps "Check Discord" button (polled every minute) | built, HR dry run |
-| `hr-callouts` (Job C, Cortex part) | Mon & Thu 8:52 AM ET | built, HR dry run; 9mo part still to do |
+| `hr-callouts` (Job C) | Mon & Thu 8:52 AM ET | built: 9mo window + already-in-9mo skip + prior count + Unsigned mirror |
 | `hr-swap-exec` (Job B: Cortex shift moves + tagged Discord posts) | decisions polled every 2 min, 6 AM-11:30 PM ET | built; Cortex moves only with `HR_CORTEX_WRITES=1` |
-| Write-up executor (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:00 AM ET | next (needs 9mo sign-in) |
+| `hr-writeups-exec` (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:05 AM ET; texts polled every 2 min 8 AM-9 PM ET | built; `HR_9MO_SEND=0` = drafts only |
 | Termination rationale PDF (Job E) | on request | later |
 
 - Reading #shift-swaps is the one AI step: `src/hr/swap-match.js` sends the last 7 days of messages and the station's roster
@@ -80,3 +80,6 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
   add first then delete, re-reading the roster after each. Repeating shifts, work blocks, unavailable shift types and unclear
   drivers are refused for a person. Open question: the page adds shifts as DRAFT; check after the first real swap whether
   the new shift shows as published to AtoZ.
+- 9mo (`src/hr/ninemo.js`): the page's own API (`https://api.9mo.ai/api`, cookie session of the collector's Chrome), opened via
+  `/scorecard/daily` (the homepage asks to log in). Write-ups carry no station: it comes from the driver in 9mo people.
+  Sent write-ups use the signed-in 9mo login's saved signature (Clifford's), Coached By Samantha Hill.

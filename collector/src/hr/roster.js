@@ -56,7 +56,7 @@ function callouts(people, from, to) {
     for (const s of shifts) {
       const up = String(s.shiftName || '').trim().toUpperCase();
       if ((up === 'CALL OUT' || up === 'NCNS') && (!s.mappingStatus || String(s.mappingStatus).toUpperCase() === 'ACTIVE'))
-        out.push({ driver: p.name, date: d, shiftName: s.shiftName, comment: up === 'NCNS' && !s.comment ? 'NCNS' : s.comment });
+        out.push({ driver: p.name, tid: p.tid, date: d, shiftName: s.shiftName, comment: up === 'NCNS' && !s.comment ? 'NCNS' : s.comment });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.driver.localeCompare(b.driver));
