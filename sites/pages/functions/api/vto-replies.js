@@ -4,7 +4,8 @@
  * GET /api/vto-replies?find=1                   -> text channels the bot can see whose name contains "vto" (for setup)
  *
  * Runs behind the site PIN (functions/_middleware.js). Read-only: it only lists messages, never posts.
- * Pages secrets: DISCORD_BOT_TOKEN (BRDZ Robot bot), VTO_CHANNEL_DII4, VTO_CHANNEL_DII5 (channel ids).
+ * Pages secret: DISCORD_BOT_TOKEN (BRDZ Robot bot). #VTO channel ids are built in (Clifford, 2026-12-17);
+ * VTO_CHANNEL_DII4 / VTO_CHANNEL_DII5 settings override them if ever set.
  */
 const API = 'https://discord.com/api/v10'
 const EPOCH = 1420070400000n
@@ -23,6 +24,8 @@ async function discord(env, path) {
   throw new Error('Discord rate limit')
 }
 
+const VTO_CHANNELS = { DII4: '1532467812306649232', DII5: '1510351839239864430' }
+
 export async function onRequestGet({ request, env }) {
   if (!env.DISCORD_BOT_TOKEN) return json({ error: 'DISCORD_BOT_TOKEN is not set in the site settings yet.' }, 503)
   const url = new URL(request.url)
@@ -38,7 +41,7 @@ export async function onRequestGet({ request, env }) {
     }
     const station = String(url.searchParams.get('station') || '').toUpperCase()
     if (!/^DII[45]$/.test(station)) return json({ error: 'station must be DII4 or DII5' }, 400)
-    const channel = env[`VTO_CHANNEL_${station}`]
+    const channel = env[`VTO_CHANNEL_${station}`] || VTO_CHANNELS[station]
     if (!channel) return json({ error: `VTO_CHANNEL_${station} is not set in the site settings yet.` }, 503)
     const afterMs = Number(url.searchParams.get('after')) || Date.now() - 18 * 3600e3
     let after = snowAt(afterMs)
