@@ -276,6 +276,7 @@
         <div class="mc-vgrid">
           <label class="mc-in">Planned sweepers<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="sweep" value="0"></label>
           <label class="mc-in">BUD spots wanted<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="budwant" value="2"></label>
+          <label class="mc-in" title="Drivers who come in and get VTO at stand-up instead of now">Planned extras<input type="number" min="0" max="50" step="1" inputmode="numeric" data-mc="extras" value="0"></label>
           <div class="mc-in mc-ovr"><label for="mc-vtospots">VTO spots to award</label><input id="mc-vtospots" type="number" min="0" max="99" step="1" inputmode="numeric" data-mc="vtospots">
             <span class="mc-ovrtag" data-mc="ovrtag" hidden></span><button type="button" class="mc-reset" data-mc="vreset" hidden>Use calculated</button></div>
           <div class="mc-calc" data-mc="calc"></div>
@@ -513,7 +514,8 @@
     var VTOCore = (function () { var module, self = {};
 /* VTO core (Dec 14 2026, Clifford pt164u + pt273u). Pure functions, no I/O. Used by the page (inlined by build.js) and by the box pipeline.
    Rules (Clifford):
-   - VTO spots = drivers + BUD shifts already scheduled - (routes + planned sweepers) - BUD spots wanted. BUD spots wanted default 2, editable.
+   - VTO spots = drivers + BUD shifts already scheduled - (routes + planned sweepers) - BUD spots wanted - planned extras. BUD spots wanted default 2, editable.
+     Planned extras (Clifford Dec 17 2026): drivers who come in anyway and get VTO at stand-up, so they are not offered now.
      BUD spots to offer = BUD wanted - BUD shifts already scheduled.
    - Priority tiers (VTO and BUD alike), highest first: 1 Eligible, 2 Recent VTO (a VTO shift on the Cortex schedule in the 7 days before today),
      3 Under 30 lifetime routes (weekly Tenured Workforce DAs report), 4 Nursery (most recent route was a nursery route). A driver who matches
@@ -530,10 +532,10 @@
 
   function nz(n) { n = Number(n); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
   function calc(o) {
-    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers);
+    var drivers = nz(o.drivers), sched = nz(o.schedBud), routes = nz(o.routes), sweep = nz(o.sweepers), extras = nz(o.extras);
     var want = o.budWant === '' || o.budWant == null ? DEFAULT_BUD : nz(o.budWant);
-    var need = routes + sweep, raw = drivers + sched - need - want;
-    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
+    var need = routes + sweep, raw = drivers + sched - need - want - extras;
+    return { drivers: drivers, schedBud: sched, routes: routes, sweepers: sweep, extras: extras, need: need, budWant: want, raw: raw, vto: Math.max(0, raw), budOffer: Math.max(0, want - sched) };
   }
 
   function announcement(o) {
@@ -704,10 +706,8 @@
     }
 
     /* ---------- VTO (Dec 14 2026) ---------- */
-    var FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeIeeHbMcmjc2lhjxXbq2MyFAUyp0jqce4I_hfysEZomhgomQ/formResponse';
-    var ENTRY = { request_id: '1354800079', type: '1652042874', station: '491494939', route_code: '899486395', status: '92776573', rescuer: '642649876', mode: '979747064', requested_by: '1068644355', client_epoch: '693955874' };
     var LRTS_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // BRDZ Late RTS Data: RequestStatus + VTO (results), link-shared Viewer
-    var VP = { sweep: q('sweep'), budwant: q('budwant'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
+    var VP = { sweep: q('sweep'), budwant: q('budwant'), extras: q('extras'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
     var vLast = null, annEdited = false, vPoll = null, vOvr = null;   // vOvr: dispatcher's manual VTO spots for this station + day, or null
     function parseOvr(v) { if (v === null || v === undefined || String(v).trim() === '' || !/^\d+$/.test(String(v).trim())) return null; return Math.min(99, parseInt(v, 10)); }
     function effVto() { return vOvr !== null ? vOvr : vLast && vLast.calc ? vLast.calc.vto : 0; }
@@ -719,6 +719,7 @@
       var cfg = STATIONS[st];
       if (!vLast || vLast.st !== st || vLast.day !== day) {
         VP.sweep.value = lsGet(lsKey(st, day, 'sweep')) || '0';
+        VP.extras.value = lsGet(lsKey(st, day, 'extras')) || '0';
         var bw = lsGet(lsKey(st, day, 'budwant')); VP.budwant.value = bw === null ? String(VTOCore.DEFAULT_BUD) : bw;
         vOvr = parseOvr(lsGet(lsKey(st, day, 'vtoovr')));   // override is kept per station + day only
         annEdited = false; VP.results.hidden = true; VP.pstatus.textContent = '';
@@ -732,11 +733,11 @@
     function vtoCalc() {
       if (!vLast) return;
       var recs = vLast.recs, st = vLast.st, rr = latestOf(recs, 'routes'), dr = latestOf(recs, 'drivers'), br = latestOf(recs, 'bud');
-      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value });
+      var c = VTOCore.calc({ routes: rr ? rr.routes : 0, drivers: dr ? dr.drivers : 0, schedBud: br ? br.bud : 0, sweepers: VP.sweep.value, budWant: VP.budwant.value, extras: VP.extras.value });
       vLast.calc = c; var eff = effVto(), over = vOvr !== null; clear(VP.calc);
       var l1 = mk('div'); l1.appendChild(mk('b', 'big', String(c.vto))); l1.appendChild(document.createTextNode(' VTO spots · ')); l1.appendChild(mk('b', 'big', String(c.budOffer))); l1.appendChild(document.createTextNode(' BUD spots to offer'));
       VP.calc.appendChild(l1);
-      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
+      VP.calc.appendChild(mk('div', '', c.drivers + ' drivers + ' + c.schedBud + ' BUD scheduled − (' + c.routes + ' routes + ' + c.sweepers + ' sweepers) − ' + c.budWant + ' BUD wanted' + (c.extras ? ' − ' + c.extras + ' planned extras (VTO at stand-up)' : '') + ' = ' + c.raw + (c.raw < 0 ? ' (short ' + (-c.raw) + ', so no VTO)' : '')));
       VP.calc.appendChild(mk('div', '', 'BUD to offer = ' + c.budWant + ' wanted − ' + c.schedBud + ' already scheduled.'));
       if (over) VP.calc.appendChild(mk('div', 'mc-ovl', 'Awarding ' + eff + ' VTO spots (manual override; calculated ' + c.vto + ').'));
       if (document.activeElement !== VP.vtospots || VP.vtospots.value === '') VP.vtospots.value = String(eff);
@@ -746,7 +747,7 @@
       if (!annEdited) VP.ann.value = VTOCore.announcement({ station: st, vto: eff, bud: c.budOffer, dayLabel: 'today' });
     }
     function onVIn(k, n) { n.addEventListener('input', function () { if (vLast) lsSet(lsKey(vLast.st, vLast.day, k), n.value); vtoCalc(); }); }
-    onVIn('sweep', VP.sweep); onVIn('budwant', VP.budwant);
+    onVIn('sweep', VP.sweep); onVIn('budwant', VP.budwant); onVIn('extras', VP.extras);
     VP.vtospots.addEventListener('input', function () {
       if (!vLast) return;
       var n = parseOvr(VP.vtospots.value);
@@ -773,32 +774,59 @@
         .then(function (t) { if (/^\s*<(!doctype|html)/i.test(t)) throw new Error('not csv'); return parseCsv(t); });
     }
     function objs(rows) { if (!rows.length) return []; var h = rows[0].map(function (x) { return String(x).trim().toLowerCase(); }); return rows.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i] === undefined ? '' : String(r[i]); }); return o; }); }
+    /* Process (Clifford Dec 17 2026: no more Grok). The site reads #VTO through /api/vto-replies (BRDZ Robot bot, read-only),
+       then ranks here with VTOCore: reply time inside tiers Eligible > Recent VTO > Under 30 routes > Nursery.
+       Signals: today's Late RTS snapshot (route drivers + nursery routes), LifetimeRoutes (tenure), ScheduleHistory (VTO in the 7 days before today). */
+    function dayStartMs(tz) { var now = new Date(), loc = new Date(now.toLocaleString('en-US', { timeZone: tz })); var off = loc.getTime() - now.getTime(); var mid = new Date(loc); mid.setHours(0, 0, 0, 0); return mid.getTime() - off; }
+    function nkey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+    var SUF = /^(jr|sr|ii|iii|iv)$/;
+    function parts(s) { var t = nkey(s).split(' ').filter(Boolean); while (t.length > 1 && SUF.test(t[t.length - 1])) t.pop(); return t; }
+    function matchName(discord, drivers) {
+      var d = parts(discord); if (!d.length) return null;
+      var exact = drivers.filter(function (x) { return nkey(x.name) === nkey(discord); }); if (exact.length === 1) return exact[0];
+      var fl = drivers.filter(function (x) { var p = parts(x.name); return p[0] === d[0] && (d.length < 2 || p[p.length - 1] === d[d.length - 1] || p[p.length - 1].charAt(0) === d[d.length - 1].charAt(0) && d[d.length - 1].length <= 2); });
+      if (fl.length === 1) return fl[0];
+      if (d.length >= 2) { var ln = drivers.filter(function (x) { var p = parts(x.name); return p[p.length - 1] === d[d.length - 1] && p[0].charAt(0) === d[0].charAt(0); }); if (ln.length === 1) return ln[0]; }
+      return null;
+    }
+    function hhmm(ms, tz) { return new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }); }
     VP.process.addEventListener('click', function () {
       if (!vLast || !vLast.calc) return;
-      var st = vLast.st, c = vLast.calc, now = Date.now(), id = 'T' + now.toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-      var f = { request_id: id, type: 'vto', station: st, route_code: 'vto=' + effVto() + ';bud=' + c.budOffer, status: '', rescuer: '', mode: 'process', requested_by: 'vto-page', client_epoch: now };
-      var body = new URLSearchParams(); Object.keys(ENTRY).forEach(function (k) { body.append('entry.' + ENTRY[k], String(f[k])); });
-      VP.process.disabled = true; VP.pstatus.textContent = 'Sending…'; VP.results.hidden = true;
-      fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-        .then(function () { VP.pstatus.textContent = 'Requested at ' + nowIn(STATIONS[st].tz) + '. Lucy reads #VTO and Cortex within about 5 minutes; this updates by itself.'; pollResult(id, st, now); })
-        .catch(function () { VP.pstatus.textContent = 'Could not send the request. Try again.'; })
+      var st = vLast.st, c = vLast.calc, cfg = STATIONS[st], day = vLast.day;
+      VP.process.disabled = true; VP.pstatus.textContent = 'Reading #VTO…'; VP.results.hidden = true;
+      Promise.all([
+        fetch('/api/vto-replies?station=' + st + '&after=' + dayStartMs(cfg.tz), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }),
+        gviz(LRTS_ID, 'Snapshots').catch(function () { return []; }),
+        gviz(LRTS_ID, 'LifetimeRoutes').catch(function () { return []; }),
+        gviz(LRTS_ID, 'ScheduleHistory').catch(function () { return []; })
+      ]).then(function (x) {
+        var msgs = x[0].messages || [], snaps = objs(x[1]), lt = objs(x[2]), sh = objs(x[3]);
+        /* ScheduleHistory (collector, Cortex Scheduling rosters): station,date,driver,tid,kind,label,status,pulledAt. VTO = active shift labelled VTO. */
+        var sched = {}; sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (!r.date || !r.label) return;
+          [r.tid ? 't:' + String(r.tid).toUpperCase() : null, r.driver ? 'n:' + nkey(r.driver) : null].forEach(function (k) { if (!k) return; var m = sched[k] || (sched[k] = {}); (m[r.date] || (m[r.date] = { shifts: [] })).shifts.push(String(r.label)); }); });
+        var haveSched = sh.some(function (r) { return String(r.station).toUpperCase() === st; });
+        var snapRows = snaps.filter(function (r) { return String(r.station).toUpperCase() === st && r.date === day && String(r.status).toLowerCase() === 'ok'; }).sort(function (a, b) { return (+b.pulledat || 0) - (+a.pulledat || 0); });
+        var snap = null; for (var i = 0; i < snapRows.length && !snap; i++) { try { var n = +snapRows[i].parts || 1, js = ''; for (var k = 1; k <= n; k++) js += snapRows[i]['json' + k] || ''; var p = JSON.parse(js); if (p.routes && p.routes.length) snap = p; } catch (e) {} }
+        var drivers = [], seen = {};
+        ((snap && snap.routes) || []).forEach(function (r) { if (!r.driver || seen[nkey(r.driver)]) return; seen[nkey(r.driver)] = 1; drivers.push({ name: r.driver, tid: (r.transporterIds || [])[0] || '', nursery: /nursery/i.test(r.svc || r.serviceTypeName || '') || +r.nurseryLevel > 0, code: r.code, svc: r.svc || r.serviceTypeName || '' }); });
+        var life = {}; lt.forEach(function (r) { if (r.station && String(r.station).toUpperCase() !== st) return; var v = +r.lifetime_routes; if (!isFinite(v)) return; if (r.transporter_id) life['t:' + String(r.transporter_id).toUpperCase()] = v; if (r.driver_name) life['n:' + nkey(r.driver_name)] = v; });
+        var parsed = VTOCore.parseReplies(msgs);
+        var people = [], unmatched = [];
+        parsed.replies.forEach(function (p) {
+          var d = matchName(p.nick || p.author, drivers) || (p.username ? matchName(p.username.replace(/[._\d]+/g, ' '), drivers) : null);
+          var time = hhmm(p.ms, cfg.tz);
+          if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes with this name' : 'Today\'s routes are not loaded yet' }); return; }
+          var lifetime = d.tid && life['t:' + d.tid.toUpperCase()] != null ? life['t:' + d.tid.toUpperCase()] : life['n:' + nkey(d.name)] != null ? life['n:' + nkey(d.name)] : (lt.length ? 0 : null);
+          people.push({ key: nkey(d.name), name: d.name, discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
+        });
+        var ranked = VTOCore.rank(people, { vto: effVto(), bud: c.budOffer });
+        ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });
+        var a = parsed.announcement, cl = parsed.closed;
+        renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, sources: lt.length ? { tenureWeek: (lt[0].week_end || '') } : {} });
+        VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
+      }).catch(function (e) { VP.pstatus.textContent = 'Could not read #VTO: ' + (e && e.message || e); })
         .then(function () { VP.process.disabled = false; });
     });
-    function pollResult(id, st, t0) {
-      if (vPoll) clearTimeout(vPoll);
-      var tick = function () {
-        if (Date.now() - t0 > 30 * 60000) { VP.pstatus.textContent = 'No answer after 30 minutes. Press Process again.'; return; }
-        Promise.all([gviz(LRTS_ID, 'RequestStatus'), gviz(LRTS_ID, 'VTO')]).then(function (x) {
-          var s = objs(x[0]).filter(function (r) { return r.request_id === id; }).pop(), v = objs(x[1]).filter(function (r) { return r.request_id === id; }).pop();
-          if (v && v.status === 'done') { var res = null; try { var n = +v.parts || 1, js = ''; for (var i = 1; i <= n; i++) js += v['json' + i] || ''; res = JSON.parse(js); } catch (e) {}
-            if (res) { VP.pstatus.textContent = 'Processed ' + nowIn(STATIONS[st].tz) + ' ' + STATIONS[st].zone + '.'; renderResults(res); return; } }
-          if (s && /failed|expired|merged/.test(s.status)) { VP.pstatus.textContent = 'Request ' + s.status + ': ' + s.detail; return; }
-          if (s && s.status === 'running') VP.pstatus.textContent = 'Working: ' + s.detail + '…';
-          vPoll = setTimeout(tick, 20000);
-        }).catch(function () { vPoll = setTimeout(tick, 20000); });
-      };
-      vPoll = setTimeout(tick, 15000);
-    }
     function table(title, rows, cols) {
       var w = mk('div'); w.appendChild(mk('h3', 'mc-h3', title));
       if (!rows.length) { w.appendChild(mk('p', 'mc-note', 'No requests.')); return w; }
