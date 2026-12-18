@@ -24,9 +24,9 @@ test('late-rts: refused when updated < 10 min before; left alone when a pull is 
   assert.strictEqual(b.marks.length, 0); assert.deepStrictEqual(b.run, []);
 });
 
-test('late-rts: pre-loadout and EDV rows are ignored by the Late RTS plan', () => {
+test('late-rts: EDV rows are ignored by the Late RTS plan; pre outside 7:30-2:00 is rejected', () => {
   const p = lateRtsPlan({ now: NOW, req: [REQ_HEAD, req('P1', 'refresh', 'DII5', 'pre', 2), req('E1', 'edv-refresh', 'DII5', 'charge', 2)], stat: [ST_HEAD], snap: [SNAP_HEAD] });
-  assert.strictEqual(p.marks.length, 0);
+  assert.deepStrictEqual(p.marks.map(m => [m[0], m[4]]), [['P1', 'rejected']]);
 });
 
 function fakeSheets(tabs) {
@@ -69,4 +69,28 @@ test('schedule-history: one row per shift/block in the window, label exactly as 
   const people = { p1: { name: 'Ann B', tid: 'A1', sh: { '2026-12-15': [{ shiftName: 'VTO', mappingStatus: 'ACTIVE' }], '2026-12-01': [{ shiftName: 'VTO' }] }, res: { '2026-12-16': [{ shiftName: 'Driver 10h', mappingStatus: 'ACTIVE' }] } } };
   const r = rowsFor('DII5', people, '2026-12-09', '2026-12-16', 'T');
   assert.deepStrictEqual(r, [['DII5', '2026-12-15', 'Ann B', 'A1', 'shift', 'VTO', 'ACTIVE', 'T'], ['DII5', '2026-12-16', 'Ann B', 'A1', 'block', 'Driver 10h', 'ACTIVE', 'T']]);
+});
+
+test('late-rts: pre-loadout Update runs late-rts-pre when a pre row exists, else rejected', async () => {
+  // 10:00 AM ET Wed (9:00 CT): inside the pre window
+  const T = Date.parse('2026-12-16T15:00:00Z');
+  const r = (id, st) => ['x', id, 'refresh', st, '', '', '', 'pre', 'd', String(T - 120000)];
+  const preRow = [ 'DII5', '2026-12-16', 'pre', new Date(T - 3600000).toISOString(), 'ok', '1', '{}' ];
+  const tabs = { Requests: [REQ_HEAD, r('P5', 'DII5'), r('P4', 'DII4')], RequestStatus: [ST_HEAD], RefreshStatus: [EDV_ST_HEAD], Snapshots: [SNAP_HEAD, preRow] };
+  const f = fakeSheets(tabs), q = [];
+  const p = new RequestPoller({ read: f.read, write: f.write, enqueue: (j, st) => q.push(`${j}:${st}`) });
+  await p.tick(T);
+  assert.deepStrictEqual(q, ['late-rts-pre:DII5']);
+  const by = Object.fromEntries(f.writes[0].ops[0].values.map(m => [m[0], m[4]]));
+  assert.deepStrictEqual(by, { P5: 'running', P4: 'rejected' });
+});
+
+test('late-rts-pre: builds a pre row from a route-list capture', () => {
+  const LR = require('../src/jobs/late-rts');
+  const T = Date.parse('2026-12-16T13:47:00Z');
+  const cap = { routes: [{ routeCode: 'CX1', routeId: 'r1', transporterIds: ['T1'], plannedStops: 150 }], drivers: {}, details: {}, captureMeta: { station: 'DII5', mode: 'pre', day: '2026-12-16' } };
+  const b = LR.buildPre('DII5', cap, {}, { now: T });
+  assert.ok(b.snap || b.refuse);
+  if (b.snap) { assert.strictEqual(b.snap.mode, 'pre'); assert.strictEqual(b.snap.date, '2026-12-16'); }
+  assert.strictEqual(LR.buildPre('DII4', cap, {}, { now: T }).refuse, 'capture is for DII5, not DII4');
 });

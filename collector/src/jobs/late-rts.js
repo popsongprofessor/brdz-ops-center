@@ -16,16 +16,22 @@ const fs = require('fs');
 const BUDGET_MIN = { DII5: 11, DII4: 7 };   // Grok's per-station browser budgets
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function captureScript(now) {
-  const p = parts(now, 'America/New_York'), runId = `${p.date}-${String(p.mins).padStart(4, '0')}`;
-  const src = fs.readFileSync(path.join(P, 'capture-onroad.js'), 'utf8').split('__LRTS_RUN_ID__').join(runId);
-  return `window.__lrNoDownload = true; window.__lrRouteCapMs = ${SL.ROUTE_CAP_MS};\n` + src;
+// Two captures share one loop: live (on the road, Grok's capture-onroad.js, window.__lrLive*) and pre (pre-loadout route list +
+// details within a time budget, Grok's efficiency capture-pre.js, window.__preLive*).
+const PRE_SRC = path.join(__dirname, '..', '..', '..', 'tools', 'efficiency', 'src', 'capture-pre.js');
+const KIND = { live: { src: path.join(P, 'capture-onroad.js'), g: '__lrLive', flags: () => `window.__lrNoDownload = true; window.__lrRouteCapMs = ${SL.ROUTE_CAP_MS};` },
+  pre: { src: PRE_SRC, g: '__preLive', flags: () => 'window.__preNoDownload = true; window.__preDetailBudgetMs = 300000;' } };
+function captureScript(now, mode = 'live') {
+  const p = parts(now, 'America/New_York'), runId = `${p.date}-${String(p.mins).padStart(4, '0')}`, k = KIND[mode];
+  const src = fs.readFileSync(k.src, 'utf8').split('__LRTS_RUN_ID__').join(runId);
+  return k.flags() + '\n' + src;
 }
 
-async function capture(browser, st, { now = Date.now(), budgetMs = BUDGET_MIN[st] * 60000, pollMs = 2000, noRoutesMs = 35000, stallMs = 90000, maxReloads = 2, log = () => {}, origin } = {}) {
+async function capture(browser, st, { mode = 'live', now = Date.now(), budgetMs = BUDGET_MIN[st] * 60000, pollMs = 2000, noRoutesMs = 35000, stallMs = 90000, maxReloads = 2, log = () => {}, origin } = {}) {
   const day = parts(now, STATIONS[st].tz).date;
   let url = routesUrl(st, day); if (origin) url = url.replace('https://logistics.amazon.com', origin);
-  const tab = await browser.openTab({ initScript: captureScript(now) });
+  const G = KIND[mode].g;
+  const tab = await browser.openTab({ initScript: captureScript(now, mode) });
   const t0 = Date.now(); let lastLoad = t0, lastProgress = t0, last = '', reloads = 0, retries = 0, reason = null;
   try {
     await tab.goto(url); lastLoad = lastProgress = Date.now();
@@ -38,7 +44,7 @@ async function capture(browser, st, { now = Date.now(), budgetMs = BUDGET_MIN[st
         if (reloads++ < maxReloads) { await tab.goto(url); lastLoad = lastProgress = Date.now(); continue; }
         reason = 'NET_ERROR'; break;
       }
-      let s = null; try { const v = await tab.evaluate('window.__lrLiveState ? JSON.stringify(window.__lrLiveState()) : null'); s = v ? JSON.parse(v) : null; } catch (e) {}
+      let s = null; try { const v = await tab.evaluate(`window.${G}State ? JSON.stringify(window.${G}State()) : null`); s = v ? JSON.parse(v) : null; } catch (e) {}
       if (!s) continue;
       const sig = `${s.routes}/${s.details}/${s.attempts || 0}`; if (sig !== last) { last = sig; lastProgress = nowMs; }
       if (s.routes === 0 && nowMs - lastLoad > noRoutesMs) {
@@ -46,8 +52,8 @@ async function capture(browser, st, { now = Date.now(), budgetMs = BUDGET_MIN[st
         reason = 'NOROUTES'; break;
       }
       if (s.routes > 0 && !s.running) {
-        if (s.cxTargets > 0 && (s.missing || []).length && retries < 2 && budgetMs - (nowMs - t0) > s.missing.length * (SL.ROUTE_CAP_MS + 3500) + 15000) {
-          retries++; log(`late-rts ${st}: ${s.missing.length} route(s) missing, retry ${retries}`); await tab.evaluate('window.__lrLiveRetry && window.__lrLiveRetry()').catch(() => {}); lastProgress = Date.now(); continue;
+        if (mode === 'live' && s.cxTargets > 0 && (s.missing || []).length && retries < 2 && budgetMs - (nowMs - t0) > s.missing.length * (SL.ROUTE_CAP_MS + 3500) + 15000) {
+          retries++; log(`late-rts ${st}: ${s.missing.length} route(s) missing, retry ${retries}`); await tab.evaluate(`window.${G}Retry && window.${G}Retry()`).catch(() => {}); lastProgress = Date.now(); continue;
         }
         if (!s.cxTargets) reason = 'NO_CX_ROUTES';
         break;
@@ -57,13 +63,14 @@ async function capture(browser, st, { now = Date.now(), budgetMs = BUDGET_MIN[st
         reason = 'STALLED'; break;
       }
     }
-    let json = null; try { json = await tab.evaluate('window.__lrLiveExport ? window.__lrLiveExport() : null'); } catch (e) {}
-    await tab.evaluate('window.__lrLiveCleanup ? window.__lrLiveCleanup() : null').catch(() => {});   // drops the route phones held in the tab
+    let json = null; try { json = await tab.evaluate(`window.${G}Export ? window.${G}Export() : null`); } catch (e) {}
+    await tab.evaluate(`window.${G}Cleanup ? window.${G}Cleanup() : null`).catch(() => {});   // drops the route phones held in the tab
     if (reason === 'SIGNIN' || reason === 'NET_ERROR' || reason === 'NOROUTES' || reason === 'NO_CX_ROUTES') return { ok: false, reason };
     if (!json) return { ok: false, reason: reason || 'NO_EXPORT' };
     const cap = JSON.parse(json);
     const have = Object.keys(cap.details || {}).length;
-    if (!have) return { ok: false, reason: reason || 'NO_DETAILS' };
+    if (!have && mode === 'live') return { ok: false, reason: reason || 'NO_DETAILS' };
+    if (mode === 'pre' && !(cap.routes || []).length) return { ok: false, reason: reason || 'NOROUTES' };
     return { ok: true, capture: cap, partial: !!reason, secs: Math.round((Date.now() - t0) / 1000) };
   } finally { await tab.close(); }
 }
@@ -133,4 +140,29 @@ async function run({ browser, sink, station, trigger = 'auto', log = () => {}, a
   return { refused: result.refuse, signIn: r.reason === 'SIGNIN' };
 }
 
-module.exports = { captureScript, capture, build, context, rowOp, run, REASONS, BUDGET_MIN };
+// Pre-loadout map (the page's pre-loadout view): today's route list + route details read before loadout, built with the same
+// late-rts-core as Grok's pre-build (scorecard pace, stand-ups from today's sign-out). Overwrites today's "pre" row only.
+// Grok ran it right after the 8:45 Morning Count reading, and on the pre-loadout Update button (7:30 AM-2:00 PM local).
+function buildPre(st, cap, ctx, { now = Date.now() } = {}) {
+  const tz = STATIONS[st].tz, today = parts(now, tz).date, meta = cap.captureMeta || {};
+  if (meta.station && meta.station !== st) return { refuse: `capture is for ${meta.station}, not ${st}` };
+  if (meta.day && meta.day !== today) return { refuse: 'capture is not from today' };
+  if (!(cap.routes || []).some(r => !/^TX/i.test(r.routeCode))) return { refuse: 'no CX routes in the capture' };
+  const snap = C.buildSnapshot({ station: st, day: today, mode: 'pre', pulledAt: now, routes: cap.routes, drivers: cap.drivers, details: cap.details || {}, positions: {} }, ctx || {}, now);
+  if (snap.mode !== 'pre' || snap.status !== 'ok' || snap.date !== today) return { refuse: `build check failed (${snap.status})` };
+  return { snap };
+}
+async function runPre({ browser, sink, station, log = () => {}, archive, origin }) {
+  let prevRows = [S.SNAP_HEAD.slice()];
+  try { prevRows = await sink.read(S.SHEET_ID, 'Snapshots'); } catch (e) { log(`late-rts-pre ${station}: could not read Snapshots (${e.message}); treating as empty`); }
+  const r = await capture(browser, station, { mode: 'pre', budgetMs: 9 * 60000, log, origin });
+  const result = r.ok ? buildPre(station, r.capture, await context(sink, station)) : { refuse: REASONS[r.reason] || r.reason };
+  if (r.ok && archive) archive(`lrts-${station}-pre.json`, r.capture);
+  if (!result.snap) { log(`late-rts-pre ${station}: no pre-loadout map: ${result.refuse}`); return { refused: result.refuse, signIn: r.reason === 'SIGNIN' }; }
+  await sink.write(S.SHEET_ID, [rowOp(prevRows, result.snap)], `late-rts-pre-${station}`);
+  const s = result.snap.summary || {};
+  log(`late-rts-pre ${station}: pre-loadout map: CX ${s.cxRoutes}, high ${s.high}, watch ${s.watch} (details ${Object.keys(r.capture.details || {}).length}, pull ${r.secs} s${r.partial ? ', partial' : ''})`);
+  return { snap: result.snap };
+}
+
+module.exports = { captureScript, capture, build, buildPre, context, rowOp, run, runPre, REASONS, BUDGET_MIN };
