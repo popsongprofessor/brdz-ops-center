@@ -32,9 +32,12 @@ class Sink {
     for (let i = 0; i < 4; i++) {
       try {
         const r = await this.fetchImpl(this.url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ key: this.key, sheetId, ops }), redirect: 'follow' });
-        const j = await r.json().catch(() => ({}));
+        const text = await r.text().catch(() => '');
+        let j = {}; try { j = JSON.parse(text); } catch (e) { j = {}; }
         if (r.ok && j.ok) { if (!/^read/.test(label)) this.log(`sink: ${label}: ${ops.length} op(s) written`); return j; }
-        last = new Error(j.error || `HTTP ${r.status}`);
+        // A non-JSON reply is Google's own error page (the script died outside its try). Keep its readable text.
+        const page = j.error ? '' : ' reply: ' + text.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+        last = new Error((j.error || `HTTP ${r.status}`) + page);
         if (/bad key|not allowed/i.test(last.message)) break;   // retrying won't help
       } catch (e) { last = e; }
       await new Promise(r => setTimeout(r, 2000 * 2 ** i));
