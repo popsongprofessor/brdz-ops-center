@@ -4,7 +4,7 @@
 // "Snapshots" row in "BRDZ Late RTS Data" that the site already reads.
 // Not ported yet (next steps): carrying stale routes from the previous update, the pace texts, the Update-button requests.
 const path = require('path');
-const { STATIONS, routesUrl, LEGACY } = require('../config');
+const { STATIONS, routesUrl, LEGACY, env } = require('../config');
 const { parts } = require('../time');
 const P = path.join(LEGACY, 'late-rts', 'pipeline');
 const C = require(path.join(P, 'late-rts-core.js'));
@@ -109,6 +109,26 @@ function build(st, cap, ctx, prevRows, { now = Date.now() } = {}) {
   return { snap, capEnd };
 }
 
+// Pace Check (Dispatch page "Pace Check"): Grok's step 6a v2 after every good on-road update. Same inputs: the update's history
+// record (built in memory, as onroad-history.js would save it) + today's stand-ups. One row per station on "BRDZ Pace Check Data".
+const PACE_SHEET = '1vL_RuEbMppLA07juO8ztXLbyMNjpzBHIYekg3dDneQo', PC_CHUNK = 45000, PC_COLS = 8;
+function paceRow(st, cap, snap, ctx, capEnd, now = Date.now()) {
+  const H = require(path.join(P, 'onroad-history.js')), PC = require(path.join(P, 'pace-check-core.js'));
+  const E = require(path.join(LEGACY, 'pace-check', 'pipeline', 'pc-enrich.js'));
+  const rec = { v: 1, meta: { station: st, etDate: parts(capEnd, 'America/New_York').date, stationDate: parts(capEnd, STATIONS[st].tz).date, capturedAt: new Date(capEnd).toISOString(), builtAt: new Date(now).toISOString(), manual: false },
+    summary: snap.summary || null, routes: snap.routes || [], capture: H.captureSubset(cap) };
+  const standups = ((ctx && ctx.standups) || []).map(x => ({ name: x.name, standup: x.standup, wave: x.wave }));
+  const out = E.enrich(PC.compute({ station: st, rec, standups, source: 'collector' }), rec);
+  out.builtAt = new Date(now).toISOString(); out.standupsFrom = standups.length ? 'sign-out TODAY' : null;
+  let j = JSON.stringify(out);
+  const shed = [x => x.rows.forEach(r => { if (r.status !== 'flag') { delete r.plan; delete r.act; } }), x => { x.rows = x.rows.filter(r => r.status === 'flag' || r.status === 'watch'); x.notes.push('Routes that are fine were left out to fit the sheet.'); }];
+  for (let i = 0; j.length > PC_CHUNK * PC_COLS && i < shed.length; i++) { shed[i](out); j = JSON.stringify(out); }
+  if (j.length > PC_CHUNK * PC_COLS) throw new Error('pace check output too large');
+  const ch = []; for (let i = 0; i < j.length; i += PC_CHUNK) ch.push(j.slice(i, i + PC_CHUNK));
+  const n = ch.length; while (ch.length < PC_COLS) ch.push('');
+  return { out, row: [st, out.date, out.pulledAt, out.builtAt, 'ok', String(n)].concat(ch) };
+}
+
 function rowOp(prevRows, snap) {
   const written = S.writeSnapshot(prevRows.length ? prevRows : [S.SNAP_HEAD.slice()], snap);
   const row = written.rows[S.findSnapIndex(written.rows, snap.station, snap.date, snap.mode)];
@@ -123,13 +143,19 @@ async function run({ browser, sink, station, trigger = 'auto', log = () => {}, a
   let result;
   if (r.ok) {
     if (archive) archive(`lrts-${station}-live.json`, r.capture);
-    const ctx = await context(sink, station);
+    var ctx = await context(sink, station);
     result = build(station, r.capture, ctx, prevRows, { now });
   } else result = { refuse: REASONS[r.reason] || r.reason };
   if (result.snap) {
     await sink.write(S.SHEET_ID, [rowOp(prevRows, result.snap)], `late-rts-${station}`);
     const s = result.snap.summary;
     log(`late-rts ${station}: update at ${L.clockTxt(result.capEnd, tz)}: CX ${s.cxRoutes}, high ${s.high}, watch ${s.watch}, pace routes ${s.paceRoutes} (pull ${r.secs} s${r.partial ? ', partial' : ''})`);
+    if (env('PACE_CHECK', '1') !== '0') {   // never lets a Pace Check problem touch the Late RTS update (Grok: step 6a always exits 0)
+      try { const pc = paceRow(station, r.capture, result.snap, ctx, result.capEnd);
+        await sink.write(PACE_SHEET, [{ op: 'upsertRow', tab: 'PaceCheck', keyCol: 0, key: station, row: pc.row }], `pace-check-${station}`);
+        log(`pace-check ${station}: ${pc.out.count.behind} behind > 60 min, ${pc.out.count.near} within 0-60 min, ${pc.out.rows.length} routes`);
+      } catch (e) { log(`pace-check ${station}: not written: ${e.message}`); }
+    }
     return { snap: result.snap };
   }
   // Failed: like Grok, only note the failure on today's good row (the page keeps showing the last good update).
@@ -167,4 +193,4 @@ async function runPre({ browser, sink, station, log = () => {}, archive, origin 
   return { snap: result.snap };
 }
 
-module.exports = { captureScript, capture, build, buildPre, context, rowOp, run, runPre, REASONS, BUDGET_MIN };
+module.exports = { paceRow, PACE_SHEET, captureScript, capture, build, buildPre, context, rowOp, run, runPre, REASONS, BUDGET_MIN };

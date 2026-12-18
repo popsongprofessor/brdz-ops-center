@@ -64,5 +64,8 @@ test('Late RTS: capture every CX route and build the Snapshots row', { skip: !ch
     assert.strictEqual(back.summary.cxRoutes, 4); assert.strictEqual(back.station, ST);
     // a second build from the same capture is refused (not newer than what is published)
     assert.match(LR.build(ST, r.capture, {}, [S.SNAP_HEAD, op.row], { now: Date.now() }).refuse || '', /not newer/);
+    // Pace Check row from the same update (Grok's step 6a v2)
+    const pc = LR.paceRow(ST, r.capture, out.snap, { standups: [] }, out.capEnd);
+    assert.strictEqual(pc.row[0], ST); assert.strictEqual(pc.row.length, 14); assert.ok(Array.isArray(pc.out.rows));
   } finally { await b.close(); }
 });
