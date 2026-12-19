@@ -73,7 +73,11 @@ const TIMETABLE = [
   // write-up collector Mon & Thu 8:52 AM ET (DII4 a few minutes later, same ET time = 7:52 CT).
   { job: 'hr-swaps', stations: ['DII5'], at: ['16:00'] },
   { job: 'hr-callouts', stations: ['DII5'], at: ['8:52'], dow: [1, 4] },
-  { job: 'hr-callouts', stations: ['DII4'], at: ['7:55'], dow: [1, 4] }
+  { job: 'hr-callouts', stations: ['DII4'], at: ['7:55'], dow: [1, 4] },
+  // Write-up executor: the Mon & Thu night batch, Tue & Fri 12:05 AM ET (issue approved write-ups in 9mo, texts, dismissals).
+  { job: 'hr-writeups-exec', stations: ['DII5'], at: ['0:05'], dow: [2, 5] },
+  // Driver list for the Termination Rationale driver search (Cortex Associates, both stations), once a day.
+  { job: 'hr-drivers', stations: ['DII5'], at: ['5:40'] }
 ];
 
 const home = p => String(p || '').replace(/^~(?=\/|$)/, os.homedir());

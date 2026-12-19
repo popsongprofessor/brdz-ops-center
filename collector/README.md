@@ -61,10 +61,11 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
 | Job | When | Status |
 |---|---|---|
 | `hr-swaps` (Job A) | 4:00 PM ET daily + the Shift Swaps "Check Discord" button (polled every minute) | built, HR dry run |
-| `hr-callouts` (Job C, Cortex part) | Mon & Thu 8:52 AM ET | built, HR dry run; 9mo part still to do |
-| Swap executor (Job B: Cortex shift moves + tagged Discord posts) | on Approve / Deny | next |
-| Write-up executor (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:00 AM ET | next (needs 9mo sign-in) |
-| Termination rationale PDF (Job E) | on request | later |
+| `hr-callouts` (Job C) | Mon & Thu 8:52 AM ET | built: 9mo window + already-in-9mo skip + prior count + Unsigned mirror |
+| `hr-swap-exec` (Job B: Cortex shift moves + tagged Discord posts) | decisions polled every 2 min, 6 AM-11:30 PM ET | built; Cortex moves only with `HR_CORTEX_WRITES=1` |
+| `hr-writeups-exec` (Job D: 9mo issue, reminder texts, Dismiss deletes) | Tue & Fri 12:05 AM ET; texts polled every 2 min 8 AM-9 PM ET | built; `HR_9MO_SEND=0` = drafts only |
+| `hr-term` (Job E: termination rationale PDF) | Queued requests polled every 5 min, 6 AM-11:30 PM ET; one per run, up to ~20 min | built; read only in Cortex and 9mo |
+| `hr-drivers` (driver search list for Job E) | 5:40 AM ET daily | built |
 
 - Reading #shift-swaps is the one AI step: `src/hr/swap-match.js` sends the last 7 days of messages and the station's roster
   names to the Claude API (Clifford's choice, 2026-12-18) and checks every answer in plain code. Sam still approves every swap.
@@ -76,3 +77,17 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
   Script Properties. Set `SWAP_SCAN_WEBHOOK_URL` (and later `SWAP_DECIDE_WEBHOOK_URL`) to `poll` only at switch-over, when
   Emeth's webhook routines are turned off.
 - Try one run: `node src/main.js --once hr-swaps DII5` (both stations) or `--once hr-callouts DII4`.
+- Cortex shift moves (`src/hr/cortex-shifts.js`) use the week page's own calls (POST / PUT `/scheduling/home/api/v2/provisionalASMs`),
+  add first then delete, re-reading the roster after each. Repeating shifts, work blocks, unavailable shift types and unclear
+  drivers are refused for a person. Open question: the page adds shifts as DRAFT; check after the first real swap whether
+  the new shift shows as published to AtoZ.
+- 9mo (`src/hr/ninemo.js`): the page's own API (`https://api.9mo.ai/api`, cookie session of the collector's Chrome), opened via
+  `/scorecard/daily` (the homepage asks to log in). Write-ups carry no station: it comes from the driver in 9mo people.
+  Sent write-ups use the signed-in 9mo login's saved signature (Clifford's), Coached By Samantha Hill.
+- Job E (`src/jobs/hr-term.js`, readers in `src/hr/term-data.js`): Associates -> transporter id (unique name match, else Failed),
+  weekly scorecard `da_dsp_station_weekly_performance` in 4-week blocks, rosters for reliability, pace from the page's own
+  `summaries` / `route-summaries` / `route-details` responses (those calls are signed; never fetched directly) on the driver's
+  worked days in the last 90 days, 9mo records. "Significantly behind" = Cortex recorded a rescue, or the driver's last
+  drop-off ended 60+ min after plan (`HR_TERM_RESCUE=multi` also counts a second driver on the route; `HR_TERM_ROUTES=0` = averages only).
+  PDF = Grok's `tools/hr-tools/robot/term-pdf/generate.js` HTML printed by a separate headless Chrome (JS off, no network).
+  The work folder (`DATA_DIR/term-run/<id>`, personnel data) is deleted after upload.

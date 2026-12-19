@@ -13,6 +13,11 @@ const { Browser } = require('./browser');
 const { Sink } = require('./sink');
 const JOBS = { dvic: require('./jobs/dvic'), 'late-rts': require('./jobs/late-rts'), 'late-rts-pre': { run: o => require('./jobs/late-rts').runPre(o) }, 'morning-count': require('./jobs/morning-count'), 'van-affinity': require('./jobs/van-affinity'), edv: require('./jobs/edv'), 'edv-charge': { run: o => require('./jobs/edv').chargeRefresh(o) }, 'fleetos-keepalive': require('./jobs/fleetos-keepalive'), roster: require('./jobs/roster'), 'pace-history': require('./jobs/pace-history'), 'lifetime-routes': require('./jobs/lifetime-routes'), 'hr-swaps': require('./jobs/hr-swaps'), 'hr-callouts': require('./jobs/hr-callouts'), 'schedule-history': require('./jobs/schedule-history'), reminders: require('./jobs/reminders'), 'van-history': require('./jobs/van-history'), 'love-letter': require('./jobs/love-letter'), 'offer-routes': require('./jobs/offer-routes'), 'dvic-phones': { run: o => require('./dvic-texts').readPhones(o) } };
 
+// HR jobs (moved from Grok's Emeth), kept here so other job additions don't collide with them.
+Object.assign(JOBS, { 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeups-exec': require('./jobs/hr-writeups-exec'),
+  'hr-writeup-texts': { run: o => require('./jobs/hr-writeups-exec').texts(o) },
+  'hr-term': require('./jobs/hr-term'), 'hr-drivers': { run: o => require('./jobs/hr-term').drivers(o) } });
+
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const logFile = path.join(DATA_DIR, 'collector.log');
@@ -42,6 +47,7 @@ const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env(
 const queue = new Queue({ log });
 
 const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'offer-routes': 20, 'dvic-phones': 4 };
+Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'hr-term': 40, 'hr-drivers': 4 });
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
@@ -125,6 +131,25 @@ async function main() {
       } catch (e) { if (!/Unknown action/.test(e.message)) log('hr poll: ' + e.message); }
     };
     setInterval(poll, 60000);
+    // Swap decisions (Approve / Deny on the dashboard): look every 2 minutes, 6 AM - 11:30 PM ET, and queue the executor when
+    // anything decided is still to do (replaces Grok's decide webhook and its 20-minute fallback).
+    const { parts } = require('./time');
+    setInterval(async () => {
+      const p = parts(Date.now(), STATIONS.DII5.tz); if (p.mins < 360 || p.mins > 1410) return;
+      try { const l = await hr.list('swaps'); if ((l.items || []).length) enqueue('hr-swap-exec', 'DII5', 'decided'); }
+      catch (e) { log('hr decide poll: ' + e.message); }
+      // Reminder texts queued on the Write-Ups Unsigned tab (replaces Grok's text-sender webhook), 8 AM - 9 PM ET only.
+      if (p.mins >= 480 && p.mins <= 1260) {
+        try { const u = await hr.call('robotListUnsigned', { textStatuses: ['Queued'] }); if ((u.items || []).some(i => !i.dismissed)) enqueue('hr-writeup-texts', 'DII5', 'queued'); }
+        catch (e) { log('hr text poll: ' + e.message); }
+      }
+    }, 120000);
+    // Termination Rationale requests (replaces Grok's TERM webhook): look every 5 minutes, 6 AM - 11:30 PM ET; one request per run.
+    setInterval(async () => {
+      const p = parts(Date.now(), STATIONS.DII5.tz); if (p.mins < 360 || p.mins > 1410 || queue.has('hr-term:DII5')) return;
+      try { const t = await hr.call('robotTermList', { statuses: ['Queued'] }); if ((t.items || []).length) enqueue('hr-term', 'DII5', 'queued'); }
+      catch (e) { log('hr term poll: ' + e.message); }
+    }, 300000);
   }
   // Offer Forecast Refresh button: the BRDZ Robot web app marks the Cortex route pull 'requested'; checked once a minute, 7 AM to midnight ET.
   if (require('./jobs/offer-routes').keys().ok && env('OFFER_POLL', '1') !== '0') {
