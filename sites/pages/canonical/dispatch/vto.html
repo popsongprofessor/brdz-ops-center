@@ -786,13 +786,50 @@
     function nkey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
     var SUF = /^(jr|sr|ii|iii|iv)$/;
     function parts(s) { var t = nkey(s).split(' ').filter(Boolean); while (t.length > 1 && SUF.test(t[t.length - 1])) t.pop(); return t; }
-    function matchName(discord, drivers) {
-      var d = parts(discord); if (!d.length) return null;
-      var exact = drivers.filter(function (x) { return nkey(x.name) === nkey(discord); }); if (exact.length === 1) return exact[0];
-      var fl = drivers.filter(function (x) { var p = parts(x.name); return p[0] === d[0] && (d.length < 2 || p[p.length - 1] === d[d.length - 1] || p[p.length - 1].charAt(0) === d[d.length - 1].charAt(0) && d[d.length - 1].length <= 2); });
-      if (fl.length === 1) return fl[0];
-      if (d.length >= 2) { var ln = drivers.filter(function (x) { var p = parts(x.name); return p[p.length - 1] === d[d.length - 1] && p[0].charAt(0) === d[0].charAt(0); }); if (ln.length === 1) return ln[0]; }
-      return null;
+    /* Discord names are often not the Cortex name (Clifford Dec 18 2026): nicknames, middle names, typos, first name only.
+       Score every driver, take the best one if it clearly beats the next; otherwise leave it for dispatch to pick (saved per Discord name). */
+    var NICK = (function () { var g = ['michael mike mikey mick', 'christopher chris', 'matthew matt', 'nicholas nick nico', 'anthony tony', 'robert rob bob bobby robbie', 'william will bill billy willie liam', 'james jim jimmy jamie', 'joseph joe joey', 'daniel dan danny', 'david dave davey', 'steven stephen steve', 'thomas tom tommy', 'katherine kathryn catherine kate katie kat cathy', 'elizabeth liz lizzy beth betty eliza', 'jennifer jen jenny', 'alexander alexandra alex alexis lex', 'samuel samantha sam sammy', 'benjamin ben benny', 'joshua josh', 'jonathan john johnny jon jack', 'richard rick ricky rich dick', 'andrew andy drew', 'timothy tim timmy', 'gregory greg', 'kenneth ken kenny', 'patrick patricia pat patty trish', 'ronald ron ronnie', 'donald don donnie', 'jeffrey jeff', 'zachary zach zack', 'gabriel gabe', 'nathaniel nathan nate', 'abigail abby', 'rebecca becky becca', 'amanda mandy', 'christina christine tina chrissy', 'jacob jake', 'edward ed eddie ted', 'charles charlie chuck', 'frederick fred freddy', 'lawrence larry', 'leonard leo len', 'jessica jess jessie', 'victoria vicky tori', 'deborah debra deb debbie', 'margaret maggie meg peggy', 'theodore teddy theo', 'raymond ray', 'gerald jerry', 'terrence terry', 'douglas doug', 'phillip philip phil', 'cameron cam', 'dominic dom', 'isaiah zay', 'demetrius meech', 'antonio tony', 'jose pepe', 'francisco frank pancho', 'francis frank', 'alejandro alex', 'guillermo memo', 'roberto beto', 'eduardo lalo eddie', 'jesus chuy']; var m = {}; g.forEach(function (row) { var w = row.split(' '); w.forEach(function (x) { (m[x] = m[x] || []).push(w[0]); }); }); return m; })();
+    function canon(t) { return NICK[t] || [t]; }
+    function lev(a, b) { if (Math.abs(a.length - b.length) > 2) return 9; var d = []; for (var i = 0; i <= a.length; i++) { d[i] = [i]; } for (var j = 1; j <= b.length; j++) d[0][j] = j; for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+    /* how close one Discord word is to one Cortex word: 3 same, 2 nickname / initial-free prefix, 1 typo, 0 no */
+    function tok(a, b) {
+      if (a === b) return 3;
+      var ca = canon(a), cb = canon(b); if (ca.some(function (x) { return cb.indexOf(x) >= 0; })) return 2;
+      if (a.length >= 3 && b.length >= 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return 2;
+      if (Math.min(a.length, b.length) >= 4 && lev(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1)) return 1;
+      return 0;
+    }
+    function nameScore(discord, name) {
+      var d = parts(discord), p = parts(name); if (!d.length || !p.length) return 0;
+      if (d.join(' ') === p.join(' ')) return 100;
+      var first = p[0], last = p[p.length - 1];
+      if (d.length === 1) {   // one word: a first name, a last name, or both run together ("johnsmith")
+        var w = d[0], f = Math.max.apply(null, p.slice(0, -1).concat(p.length === 1 ? [first] : []).map(function (x) { return tok(w, x); })), l = p.length > 1 ? tok(w, last) : 0;
+        if (w.length >= 6 && w === p.join('')) return 95;
+        return f === 3 ? 60 : l === 3 ? 55 : f === 2 ? 50 : l === 2 ? 45 : f === 1 ? 40 : 0;
+      }
+      var df = d[0], dl = d[d.length - 1];
+      var fs = Math.max.apply(null, p.slice(0, Math.max(1, p.length - 1)).map(function (x) { return tok(df, x); }));
+      var ls = dl.length <= 2 && dl.charAt(0) === last.charAt(0) ? 2 : Math.max.apply(null, p.slice(1).map(function (x) { return tok(dl, x); }).concat([0]));
+      if (fs && ls) return 60 + fs * 7 + ls * 5;   // 72-96
+      if (tok(df, last) >= 2 && tok(dl, first) >= 2) return 70;   // "Smith John"
+      if (ls === 3 && dl.length >= 4) return 45;                  // last name only, different first name
+      if (fs === 3) return 42;                                    // first name only, different last name
+      return 0;
+    }
+    var NAMEMAP_KEY = 'brdz-vto:names:';
+    function savedNames(st) { try { return JSON.parse(lsGet(NAMEMAP_KEY + st) || '{}') || {}; } catch (e) { return {}; } }
+    /* returns { d: driver, how: 'saved'|'exact'|'close' } or { d: null, guesses: [drivers] } */
+    function matchName(discordNames, drivers, st) {
+      var saved = savedNames(st);
+      for (var i = 0; i < discordNames.length; i++) { var s = saved[nkey(discordNames[i])]; if (s) { var hit = drivers.filter(function (x) { return nkey(x.name) === nkey(s); })[0]; if (hit) return { d: hit, how: 'saved' }; } }
+      var best = null, second = 0, scored = [];
+      discordNames.forEach(function (n) { if (!n) return; drivers.forEach(function (x) { var sc = nameScore(n, x.name); if (sc) scored.push({ d: x, sc: sc }); }); });
+      var byName = {}; scored.forEach(function (r) { var k = nkey(r.d.name); if (!byName[k] || byName[k].sc < r.sc) byName[k] = r; });
+      var list = Object.keys(byName).map(function (k) { return byName[k]; }).sort(function (a, b) { return b.sc - a.sc; });
+      best = list[0]; second = list[1] ? list[1].sc : 0;
+      if (best && best.sc >= 40 && best.sc - second >= 10) return { d: best.d, how: best.sc >= 100 ? 'exact' : 'close' };
+      return { d: null, guesses: list.slice(0, 5).map(function (r) { return r.d; }) };
     }
     function hhmm(ms, tz) { return new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }); }
     VP.process.addEventListener('click', function () {
@@ -826,9 +863,10 @@
         var parsed = VTOCore.parseReplies(msgs);
         var people = [], unmatched = [];
         parsed.replies.forEach(function (p) {
-          var d = matchName(p.nick || p.author, drivers) || (p.username ? matchName(p.username.replace(/[._\d]+/g, ' '), drivers) : null);
+          var mm = matchName([p.nick, p.author, p.username ? p.username.replace(/[._\d]+/g, ' ') : ''].filter(Boolean), drivers, st), d = mm.d;
           var time = hhmm(p.ms, cfg.tz);
-          if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, reason: drivers.length ? 'No driver on today\'s routes or schedule with this name' : 'Today\'s routes are not loaded yet' }); return; }
+          if (!d) { unmatched.push({ discord: p.author, asks: p.asks, time: time, guesses: mm.guesses || [], drivers: drivers, reason: !drivers.length ? 'Today\'s routes are not loaded yet' : (mm.guesses || []).length ? 'More than one driver could be this name: pick one' : 'No driver on today\'s routes or schedule with a name like this: pick one' }); return; }
+          if (mm.how === 'close') p.notes = (p.notes || []).concat(['Name matched from Discord "' + p.author + '": check it']);
           var lifetime = d.tid && life['t:' + d.tid.toUpperCase()] != null ? life['t:' + d.tid.toUpperCase()] : life['n:' + nkey(d.name)] != null ? life['n:' + nkey(d.name)] : (lt.length ? 0 : null);
           var ore = (d.tid && oreBy['t:' + d.tid.toUpperCase()]) || oreBy['n:' + nkey(d.name)] || (/on-?road experience/i.test(d.svc || '') ? 'First route (ORE) today' : '');
           people.push({ ore: ore, key: nkey(d.name), name: d.name, tid: d.tid || '', code: d.code || '', discord: p.author, time: time, asks: p.asks, askMs: p.askMs, edited: p.edited, late: p.late, notes: p.notes, lifetime: lifetime, recent: VTOCore.recentVto((d.tid && sched['t:' + d.tid.toUpperCase()]) || sched['n:' + nkey(d.name)] || {}, day), last: d.nursery ? { date: day, code: d.code, svc: d.svc, nursery: true } : { date: day, code: d.code, svc: d.svc, nursery: false } });
@@ -872,7 +910,16 @@
         sent.textContent = 'Sent to Step 3: ' + out.vto.length + ' VTO, ' + out.bud.length + ' BUD. Confirm them with a ❤️ in #VTO as usual.';
       });
       row.appendChild(send); row.appendChild(sent); VP.results.appendChild(row);
-      if ((res.unmatched || []).length) VP.results.appendChild(table('Not matched to a scheduled driver', res.unmatched, [['Discord', function (r) { return r.discord; }], ['Asked', function (r) { return (r.asks || []).join(' then '); }], ['Replied', function (r) { return r.time; }], ['Reason', function (r) { return r.reason; }, 'why']]));
+      if ((res.unmatched || []).length) VP.results.appendChild(table('Not matched to a scheduled driver', res.unmatched, [['Discord', function (r) { return r.discord; }], ['Asked', function (r) { return (r.asks || []).join(' then '); }], ['Replied', function (r) { return r.time; }], ['Reason', function (r) { return r.reason; }, 'why'],
+        ['Who is it?', function (r) {
+          /* Dispatch picks the driver; remembered for this Discord name, then the replies are processed again. */
+          if (!(r.drivers || []).length) return '';
+          var sel = mk('select'); sel.setAttribute('aria-label', 'Driver for ' + r.discord); sel.appendChild(mk('option', '', 'Pick the driver…')).value = '';
+          var seenG = {}; (r.guesses || []).forEach(function (g) { seenG[nkey(g.name)] = 1; var o = mk('option', '', g.name + ' (close)'); o.value = g.name; sel.appendChild(o); });
+          r.drivers.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (g) { if (seenG[nkey(g.name)]) return; var o = mk('option', '', g.name); o.value = g.name; sel.appendChild(o); });
+          sel.addEventListener('change', function () { if (!sel.value) return; var m = savedNames(res.st); m[nkey(r.discord)] = sel.value; lsSet(NAMEMAP_KEY + res.st, JSON.stringify(m)); VP.process.click(); });
+          return sel;
+        }]]));
       var s = res.sources || {};
       VP.results.appendChild(mk('p', 'mc-note', 'Priority, top first: Eligible, Recent VTO (last 7 days), Under 30 routes, Nursery. Fastest reply wins inside a tier. Tenure: ' + (s.tenureWeek || s.tenureImportedAt ? 'report ' + (s.tenureWeek || s.tenureImportedAt.slice(0, 10)) : 'no report yet (unknown)') + '. Recommendations only: confirm with a ❤️ in #VTO as usual.'));
     }

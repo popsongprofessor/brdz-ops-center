@@ -173,14 +173,13 @@ export function recommend(input: { today: string; routes: VaRouteInput[]; fleet:
     if (!ov.vin4) { row.kind = 'manualBlank'; row.why = 'Dispatch chose no van'; return }
     if (!van) { row.override = false; notes.push(`${ov.code}: saved override ${ov.vin4} is no longer in the fleet list, so it was dropped.`); return }
     if (van.grounded || van.unavailable) { row.override = false; notes.push(`${ov.code}: saved override ${van.name} is now ${van.grounded ? 'grounded' : 'unavailable'}, so it was dropped.`); return }
-    if (!row.rule.allowed.includes(van.type as VanType)) { row.override = false; notes.push(`${ov.code}: saved override ${van.name} is not service-type compliant, so it was dropped.`); return }
     if (owner[ov.vin4]) {
       const prev = byCode[owner[ov.vin4] ?? '']
       if (prev) { prev.vin4 = ''; prev.kind = ''; prev.override = false; notes.push(`${prev.code}: saved override lost ${van.name} to a later override for ${ov.code}.`) }
     }
     const hc = row.cand.find((c) => c.vin4 === ov.vin4)
     give(row, ov.vin4, 'override', hc ? row.cand.indexOf(hc) : -1, hc ? hc.runs : 0)
-    row.why = `Set by dispatch${van.lastResort ? ' (Last Resort van)' : ''}`
+    row.why = `Set by dispatch${van.lastResort ? ' (Last Resort van)' : ''}${offType(row, van)}`
   })
   const open = (row: VaRow) => !row.vin4 && !row.override && row.rule.allowed.length
   const pairs: { r: VaRow; c: VaCand; i: number }[] = []
@@ -279,7 +278,6 @@ export function applyOverride(result: VaResult, code: string, vin4: string): { r
   const van = vin4 ? result.byVin[vin4] : null
   if (vin4 && !van) return { result, blanked: null, error: 'Unknown van' }
   if (van && (van.grounded || van.unavailable)) return { result, blanked: null, error: `${van.name} is ${van.grounded ? 'grounded' : 'not available'}` }
-  if (van && !row.rule.allowed.includes(van.type as VanType)) return { result, blanked: null, error: `${van.name} is ${TYPE_NAME[van.type as VanType]}: not service-type compliant for this ${row.rule.label}` }
   let blanked: { code: string; driver: string; van: string } | null = null
   if (row.vin4 && result.owner[row.vin4] === code) delete result.owner[row.vin4]
   if (vin4 && result.owner[vin4] && result.owner[vin4] !== code && van) {
@@ -303,7 +301,7 @@ export function applyOverride(result: VaResult, code: string, vin4: string): { r
     row.kind = 'override'
     row.rank = hc ? row.cand.indexOf(hc) : -1
     row.runs = hc ? hc.runs : 0
-    row.why = `Set by dispatch${van.lastResort ? ' (Last Resort van)' : ''}`
+    row.why = `Set by dispatch${van.lastResort ? ' (Last Resort van)' : ''}${offType(row, van)}`
     result.owner[vin4] = code
   } else {
     row.vin4 = ''
@@ -314,6 +312,23 @@ export function applyOverride(result: VaResult, code: string, vin4: string): { r
   }
   result.summary = summarize(result.rows)
   return { result, blanked }
+}
+
+/* Clifford Dec 18 2026: when no van of the route's type is free, dispatch may pick any van. The pick is kept and marked. */
+function offType(row: VaRow, van: VaFleetVan): string {
+  return row.rule.allowed.length && !row.rule.allowed.includes(van.type as VanType) ? ` · ${TYPE_NAME[van.type as VanType] ?? 'other'} van on a ${row.rule.label} route (different type)` : ''
+}
+
+/** Vans of other types, for when nothing of the route's type is free. */
+export function otherChoicesFor(result: VaResult, code: string): VaChoice[] {
+  const row = result.rows.find((r) => r.code === code)
+  if (!row) return []
+  return Object.keys(result.byVin).map((key) => result.byVin[key]).filter((van): van is VaFleetVan => !!van && !!van.type && !row.rule.allowed.includes(van.type as VanType))
+    .map((van) => {
+      const holder = result.owner[van.vin4] && result.owner[van.vin4] !== code ? result.rows.find((r) => r.code === result.owner[van.vin4]) : null
+      return { vin4: van.vin4, name: van.name, type: van.type, runs: 0, disabled: !!(van.grounded || van.unavailable), state: van.grounded ? 'grounded' : van.unavailable ? (van.status || 'unavailable') : van.lastResort ? 'Last Resort' : '', holder: holder ? `${holder.driver} ${holder.code}` : '' }
+    })
+    .sort((a, b) => Number(a.disabled) - Number(b.disabled) || (Number(!!a.holder) - Number(!!b.holder)) || String(a.type).localeCompare(String(b.type)) || String(a.name).localeCompare(String(b.name)))
 }
 
 export function choicesFor(result: VaResult, code: string): VaChoice[] {

@@ -6,7 +6,7 @@ import { useStation } from '../../context/StationContext'
 import { btn, btnPrimary, Crumbs, EmptyState, Note } from '../../components/ui'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { loadVanAffinity } from '../van-affinity/api'
-import { applyOverride, choicesFor, TYPE_NAME, type VaResult, type VanType } from '../van-affinity/engine'
+import { applyOverride, choicesFor, otherChoicesFor, TYPE_NAME, type VaChoice, type VaResult, type VanType } from '../van-affinity/engine'
 import { dropOverride, loadOverrides, pruneOldOverrides, setOverride } from '../van-affinity/storage'
 import { BoardStamp } from './stamp'
 import { loadOcr } from './ocr'
@@ -190,6 +190,13 @@ export function DispatchBoardPage() {
   const dateLabel = shortDate(today)
   const issues = stamp ? stampIssues(stamp, today, station) : []
 
+  /* Clifford Dec 18 2026: a button at the bottom of Steps 2 and 3 to move on. */
+  const nextStep = (n: 3 | 4) => (
+    <div className="mb-6 mt-3 flex justify-end">
+      <button type="button" className={btnPrimary} onClick={() => { setStep(n); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Next: Step {n} · {STEPS[n - 1]?.name} →</button>
+    </div>
+  )
+
   const listSection = (title: string) => (
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
@@ -218,9 +225,15 @@ export function DispatchBoardPage() {
                       <td className="px-2 py-1.5">
                         <select aria-label={`Van on ${r.code}`} className={`max-w-56 rounded border px-1 py-1 ${r.override ? 'border-[var(--br-red)]' : 'border-[var(--br-line)]'} ${r.vin4 ? '' : 'font-bold text-[var(--br-bad)]'}`} value={r.vin4} onChange={(e) => pickVan(r.code, e.target.value)}>
                           <option value="">{r.vin4 ? 'No van' : 'No van: pick one'}</option>
-                          {choicesFor(result, r.code).map((c) => <option key={c.vin4} value={c.vin4} disabled={c.disabled}>{`${result.byVin[c.vin4]?.vanNo ? `#${result.byVin[c.vin4]?.vanNo} ` : ''}${c.name} · ${TYPE_NAME[c.type as VanType] ?? c.type}${c.runs ? ` · ${c.runs} runs` : ''}${c.holder && c.holder !== r.code ? ` · on ${c.holder}` : ''}${c.state ? ` · ${c.state}` : ''}`}</option>)}
+                          {choicesFor(result, r.code).map((c) => <option key={c.vin4} value={c.vin4} disabled={c.disabled}>{vanChoiceLabel(result, r.code, c)}</option>)}
+                          {/* No van of the route's type: dispatch may pick any van (Clifford Dec 18 2026). */}
+                          {!r.vin4 || (van && !r.rule.allowed.includes(van.type as VanType)) ? (
+                            <optgroup label="Other van types">
+                              {otherChoicesFor(result, r.code).map((c) => <option key={c.vin4} value={c.vin4} disabled={c.disabled}>{vanChoiceLabel(result, r.code, c)}</option>)}
+                            </optgroup>
+                          ) : null}
                         </select>
-                        {r.flag ? <div className="text-[11px] font-bold text-[var(--br-bad)]">{r.flag}</div> : null}
+                        {r.flag ? <div className="text-[11px] font-bold text-[var(--br-bad)]">{r.flag}</div> : r.why ? <div className="max-w-56 text-[11px] text-[var(--br-muted)]">{r.why}</div> : null}
                       </td>
                       <td className="px-2 py-1.5 font-mono">{van?.vin ? van.vin.slice(-4) : r.vin4 ? 'not on file' : '—'}</td>
                       <td className="whitespace-nowrap px-2 py-1.5">{wave || '—'}</td>
@@ -260,11 +273,13 @@ export function DispatchBoardPage() {
           <h3 className="mb-1 text-lg font-extrabold">Step 2 · VTO and BUD</h3>
           <p className="mb-2 text-[13px] text-[var(--br-muted)]">Morning count, VTO and BUD spots, the #VTO announcement, and ranked replies. The awards you confirm here are used in Step 3.</p>
           <div className="overflow-hidden rounded-[14px] border border-[var(--br-line)]"><div className="mx-8 max-sm:mx-4"><ToolFrame tool={{ file: 'vto.html', hash: '/dispatch/vto', title: 'VTO' }} /></div></div>
+          {nextStep(3)}
         </section>
       ) : null}
       {step === 3 ? (<>
         <SwapsStep station={station} today={today} routes={result ? result.rows.map((r) => ({ code: r.code, driver: r.driver, svc: r.svc })) : null} fleet={result ? Object.values(result.byVin) : []} picks={drivers} setDriver={(code, name) => { const orig = result?.rows.find((r) => r.code === code)?.driver ?? ''; setDriver(code, name === orig ? '' : name) }} onLoad={() => { void load() }} busy={busy} />
         {listSection('Step 3b · Vans')}
+        {nextStep(4)}
       </>) : null}
       {step === 4 ? (<>
       {listSection("Step 4a · Today's list")}
@@ -344,6 +359,11 @@ export function DispatchBoardPage() {
       </>) : null}
     </>
   )
+}
+
+function vanChoiceLabel(result: VaResult, code: string, c: VaChoice): string {
+  const no = result.byVin[c.vin4]?.vanNo
+  return `${no ? `#${no} ` : ''}${c.name} · ${TYPE_NAME[c.type as VanType] ?? c.type}${c.runs ? ` · ${c.runs} runs` : ''}${c.holder && c.holder !== code ? ` · on ${c.holder}` : ''}${c.state ? ` · ${c.state}` : ''}`
 }
 
 function stampIssues(m: StampMatch, today: string, station: string): { kind: 'bad' | 'warn' | ''; text: string }[] {

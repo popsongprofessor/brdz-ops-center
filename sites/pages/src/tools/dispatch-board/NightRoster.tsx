@@ -141,6 +141,14 @@ export function NightRoster({ station }: { station: StationId }) {
                             {data.fleet.filter((v) => allowed.includes(v.type as VanType)).sort((a, b) => (Number(a.vanNo) || 9999) - (Number(b.vanNo) || 9999) || a.name.localeCompare(b.name)).map((v) => (
                               <option key={v.vin4} value={v.vin4} disabled={v.grounded || v.unavailable}>{`${vanLabel(v.vin4)} · ${v.type}${v.grounded ? ' · grounded' : v.unavailable ? ' · not available' : v.lastResort ? ' · Last Resort' : ''}`}</option>
                             ))}
+                            {/* No van of the route's type: dispatch may pick any van (Clifford Dec 18 2026). */}
+                            {!r.vin4 || !allowed.includes(data.fleet.find((v) => v.vin4 === r.vin4)?.type as VanType) ? (
+                              <optgroup label="Other van types">
+                                {data.fleet.filter((v) => v.type && !allowed.includes(v.type as VanType)).sort((a, b) => a.type.localeCompare(b.type) || (Number(a.vanNo) || 9999) - (Number(b.vanNo) || 9999) || a.name.localeCompare(b.name)).map((v) => (
+                                  <option key={v.vin4} value={v.vin4} disabled={v.grounded || v.unavailable}>{`${vanLabel(v.vin4)} · ${v.type}${v.grounded ? ' · grounded' : v.unavailable ? ' · not available' : v.lastResort ? ' · Last Resort' : ''}`}</option>
+                                ))}
+                              </optgroup>
+                            ) : null}
                           </select>
                         ) : <span className="text-[var(--br-muted)]">—</span>}
                         {r.vanFlag ? <div className="text-[11px] font-bold text-[var(--br-bad)]">{r.vanFlag}</div> : r.vanWhy ? <div className="text-[11px] text-[var(--br-muted)]">{r.vanWhy}</div> : null}
