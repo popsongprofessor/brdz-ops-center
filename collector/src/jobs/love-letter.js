@@ -90,8 +90,10 @@ async function run({ browser, sink, station: st, log = () => {}, now = Date.now(
       if (!got.ok) return { reason: got.reason, signIn: got.reason === 'SIGNIN' };
       const r = NET.compute(st, date, got.seen, got.text);
       if (!r.ok) return { reason: r.reason };
-      const row = LS.makeRow({ station: st, date, metric: 'netradyne_events', value: String(r.counts.realtime), asOf: new Date().toISOString(), source: 'netradyne-live', note: ('realtime: ' + r.note).slice(0, 200) });
-      return { row, txt: `${r.counts.realtime} real-time events${r.warn ? ' (' + r.warn + ')' : ''}` };
+      // Same basis as Grok's live runs (--basis scorecard): the 5 scorecard event counts, not every real-time alert.
+      if (r.counts.scorecard === null || r.counts.scorecard === undefined) return { reason: 'scorecard event count not in the response' };
+      const row = LS.makeRow({ station: st, date, metric: 'netradyne_events', value: String(r.counts.scorecard), asOf: new Date().toISOString(), source: 'netradyne-live', note: ('scorecard: ' + r.note).slice(0, 200) });
+      return { row, txt: `${r.counts.scorecard} scorecard events (${r.counts.realtime} real-time)${r.warn ? ' (' + r.warn + ')' : ''}` };
     });
   } catch (e) { if (e.message === 'SIGNIN') { log(`love-letter ${st}: Cortex sign-in needed`); return { signIn: true }; } throw e; }
   if (ops.length) await sink.write(SHEETS.lateRts, ops, `love-letter-${st}`);
