@@ -56,3 +56,11 @@ test('efficiency leaderboard: posts once for the slot an update lands in', async
   await EF.eod({ dataDir, now: Date.parse('2026-12-20T04:20:00Z') });
   assert.match(fs.readFileSync(path.join(dataDir, 'efficiency', 'eod-2026-12-19.txt'), 'utf8'), /Leaderboards: 1 of 4 posted/);
 });
+
+test('efficiency: skips posts another bot already put in the channel today', async () => {
+  const dataDir = tmp(), d = fakeDiscord(), base = d._req;
+  d._req = async (m, p, b) => (m === 'GET' && /messages\?limit/.test(p)) ? [{ timestamp: new Date(T - 600000).toISOString(), content: '**DII5 Route Plan – Saturday, Dec 19**' }] : base(m, p, b);
+  const r = await EF.morning({ sink, station: 'DII5', dataDir, now: T, discord: d, isLive: true, capture: async () => ({ ok: true, capture: cap }) });
+  assert.deepStrictEqual(r, { routePlan: 'posted', optIn: 'posted' });
+  const posts = d.calls.filter(c => c.method === 'POST'); assert.strictEqual(posts.length, 1); assert.match(posts[0].body.content, /red heart/);
+});

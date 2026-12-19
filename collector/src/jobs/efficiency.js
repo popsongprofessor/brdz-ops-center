@@ -40,9 +40,17 @@ async function post(d, st, content, { dataDir, log, isLive = live() }) {
   return m && m.id;
 }
 
+// Guard while Grok may still post: a matching post already in the channel today (any author) means we skip ours.
+async function alreadyInChannel(d, st, re, sinceMs) {
+  try {
+    const ms = await d._req('GET', `/channels/${CH[st].channel}/messages?limit=50`) || [];
+    return ms.some(m => Date.parse(m.timestamp) >= sinceMs && re.test(String(m.content || '')));
+  } catch (e) { return false; }
+}
+const dayStart = (st, ms) => E.wallMs(today(st, ms), '00:00', E.STATIONS[st].tz);
 async function morning({ browser, sink, station: st, log = () => {}, dataDir, origin, now = Date.now(), discord, isLive = live(), capture = LR.capture }) {
   const day = today(st, now), s = loadState(dataDir, st, day);
-  const done = x => x && ['posted', 'dry-run', 'failed'].includes(x.status);
+  const done = x => x && ['posted', 'dry-run', 'failed', 'skipped'].includes(x.status);
   if (done(s.routePlan) && done(s.optIn)) { log(`efficiency ${st}: morning posts already done today`); return { already: true }; }
   let rp = null;
   if (!done(s.routePlan)) {
@@ -54,13 +62,15 @@ async function morning({ browser, sink, station: st, log = () => {}, dataDir, or
     if (rp.notes.length) log(`efficiency ${st}: ${rp.notes.join(' ')}`);
   }
   const d = client({ discord, dataDir, log });
+  if (rp && isLive && await alreadyInChannel(d, st, /Route Plan –/, dayStart(st, now))) { s.routePlan = { status: 'posted', by: 'other', routes: rp.routes, parts: rp.messages.length }; saveState(dataDir, s); rp = null; log(`efficiency ${st}: a route plan is already in the channel today; not posting ours`); }
   if (rp) {
     s.routePlan = { status: 'posting', routes: rp.routes, parts: rp.messages.length, ids: [], at: new Date().toISOString() }; saveState(dataDir, s);
     try { for (const m of rp.messages) { s.routePlan.ids.push(await post(d, st, m, { dataDir, log, isLive })); saveState(dataDir, s); } s.routePlan.status = isLive ? 'posted' : 'dry-run'; }
     catch (e) { s.routePlan.status = 'failed'; s.failures.push('route plan: ' + e.message.slice(0, 120)); }
     saveState(dataDir, s);
   }
-  if (!done(s.optIn)) {
+  if (!done(s.optIn) && isLive && await alreadyInChannel(d, st, /red heart emoji/, dayStart(st, now))) { s.optIn = { status: 'skipped', by: 'other' }; saveState(dataDir, s); log(`efficiency ${st}: an opt-in post is already in the channel today; not posting ours`); }
+  if (!done(s.optIn) && s.optIn?.status !== 'skipped') {
     s.optIn = { status: 'posting', at: new Date().toISOString() }; saveState(dataDir, s);
     try { s.optIn.id = await post(d, st, E.optInPost(st), { dataDir, log, isLive }); s.optIn.status = isLive ? 'posted' : 'dry-run'; }
     catch (e) { s.optIn.status = 'failed'; s.failures.push('opt-in: ' + e.message.slice(0, 120)); }
@@ -110,6 +120,7 @@ async function afterLiveUpdate({ station: st, snap, capEnd, dataDir, log = () =>
   if (!slot || s.leaderboards.some(x => x.slot === slot)) return null;
   const lb = E.leaderboardPost(snap, st, capEnd);
   if (!lb.ranked) { s.leaderboards.push({ slot, status: 'missed', note: 'no ranked routes' }); saveState(dataDir, s); return { slot, missed: true }; }
+  if (isLive && await alreadyInChannel(client({ discord, dataDir, log }), st, /fastest vs\. Amazon's plan/, capEnd - (LB_EARLY_MIN + LB_LATE_MIN) * 60000)) { s.leaderboards.push({ slot, status: 'posted', by: 'other' }); saveState(dataDir, s); log(`efficiency ${st}: ${slot} leaderboard already in the channel; not posting ours`); return { slot, status: 'other' }; }
   const rec = { slot, status: 'posting', at: new Date().toISOString() }; s.leaderboards.push(rec); saveState(dataDir, s);
   try { rec.id = await post(client({ discord, dataDir, log }), st, lb.message, { dataDir, log, isLive }); rec.status = isLive ? 'posted' : 'dry-run'; }
   catch (e) { rec.status = 'failed'; s.failures.push('leaderboard ' + slot + ': ' + e.message.slice(0, 120)); }
