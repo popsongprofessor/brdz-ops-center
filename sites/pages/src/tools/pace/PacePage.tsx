@@ -147,7 +147,7 @@ export function PacePage() {
   )
 }
 
-function PaceGraph({ row }: { row: PaceRow }) {
+export function PaceGraph({ row }: { row: PaceRow }) {
   const plan = row.plan || []
   const act = row.act || []
   if (!plan.length || !act.length || !row.limit || row.projLast == null || row.shiftStart == null) return null
