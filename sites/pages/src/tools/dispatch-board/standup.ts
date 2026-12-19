@@ -9,6 +9,7 @@ export const STANDUP_DEFAULTS: Record<StationId, StandupTable> = {
     '11:15 AM': '10:50 AM', '11:20 AM': '10:50 AM', '11:25 AM': '10:50 AM',
     '11:40 AM': '11:15 AM', '11:45 AM': '11:15 AM', '11:50 AM': '11:15 AM',
     '12:05 PM': '11:40 AM', '12:10 PM': '11:40 AM', '12:15 PM': '11:40 AM',
+    '12:30 PM': '12:05 PM',   // Clifford Dec 19 2026
   },
   DII4: { '12:00 PM': '11:40 AM', '12:05 PM': '11:40 AM', '12:10 PM': '11:40 AM' },
 }
