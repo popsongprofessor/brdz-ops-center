@@ -188,6 +188,31 @@ export function DispatchBoardPage() {
   }, [result, stamp, pads, drivers, table])
 
   const dateLabel = shortDate(today)
+
+  /* Step 4c: post the stand-up image to the station's Discord channel through the BRDZ Robot bot (Clifford Dec 19 2026). */
+  const postedKey = `brdzBoard:standupPosted:${station}:${today}`
+  const [posting, setPosting] = useState(false)
+  const [postMsg, setPostMsg] = useState<{ text: string; url?: string; bad?: boolean } | null>(null)
+  const posted = !!readJson<{ at: number } | null>(postedKey, null)
+  async function postStandup() {
+    if (!standup || posting) return
+    const before = readJson<{ at: number; url?: string } | null>(postedKey, null)
+    if (!window.confirm(before ? `The stand-up was already posted at ${clock(before.at, cfg.tz)}. Post it again to Discord?` : `Post the ${station} stand-up list (${standupLines(standup).length} drivers) to Discord now?`)) return
+    setPosting(true); setPostMsg(null)
+    try {
+      const form = new FormData()
+      form.append('station', station)
+      form.append('text', `**${station} stand-up times · ${dateLabel}**`)
+      form.append('image', await standupPng(station, dateLabel, standup), `${station}-standup.png`)
+      const res = await fetch('/api/standup-post', { method: 'POST', body: form })
+      const j = await res.json().catch(() => ({})) as { ok?: boolean; url?: string; error?: string }
+      if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`)
+      writeJson(postedKey, { at: Date.now(), url: j.url })
+      setPostMsg({ text: `Posted ${clock(Date.now(), cfg.tz)} ${cfg.zone}`, url: j.url })
+    } catch (err) {
+      setPostMsg({ text: `Not posted: ${err instanceof Error ? err.message : String(err)}`, bad: true })
+    } finally { setPosting(false) }
+  }
   const issues = stamp ? stampIssues(stamp, today, station) : []
 
   /* Clifford Dec 18 2026: a button at the bottom of Steps 2 and 3 to move on. */
@@ -324,7 +349,7 @@ export function DispatchBoardPage() {
 
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <h3 className="mb-1 text-lg font-extrabold">Step 4c · Stand-up summary for Discord</h3>
-        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Every driver A to Z with their stand-up time (worked out from their wave) and van number. No routes, wave times or pads. This preview, the image and the copied text all match. Post it by 9:30 AM.</p>
+        <p className="mb-2 text-[13px] text-[var(--br-muted)]">Every driver A to Z with their stand-up time (worked out from their wave) and van number. No routes, wave times or pads. This preview, the image and the copied text all match. Post it by 9:30 AM: Post to Discord sends the image to the station's stand-up channel.</p>
         <details className="mb-3">
           <summary className="cursor-pointer text-sm font-bold">Stand-up times by wave ({station})</summary>
           <div className="mt-2 flex flex-wrap gap-3">
@@ -352,7 +377,9 @@ export function DispatchBoardPage() {
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} onClick={() => { void standupPng(station, dateLabel, standup).then((b) => download(b, `${station}-standup-${today}.png`)) }}>Download image</button>
               <button type="button" className={btn} onClick={() => { void navigator.clipboard.writeText(standupText(station, dateLabel, standup)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied' : 'Copy text for Discord'}</button>
+              <button type="button" className={btnPrimary} disabled={posting} onClick={() => { void postStandup() }}>{posting ? 'Posting…' : posted ? 'Post again' : 'Post to Discord'}</button>
             </div>
+            {postMsg ? <p className={`mt-2 text-[13px] ${postMsg.bad ? 'font-bold text-[var(--br-bad)]' : 'text-[var(--br-muted)]'}`} role="status">{postMsg.text}{postMsg.url ? <> · <a className="text-[var(--br-red)] underline" href={postMsg.url} target="_blank" rel="noreferrer">open in Discord</a></> : null}</p> : null}
           </>
         )}
       </section>
