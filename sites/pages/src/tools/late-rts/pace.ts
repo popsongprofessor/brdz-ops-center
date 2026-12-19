@@ -9,8 +9,8 @@ import { newRequestId, submitGoogleForm } from '../../lib/forms'
 import { fetchSheetObjects } from '../../lib/gviz'
 import type { PaceRow } from '../pace/logic'
 
-/** Sending turns on only after Clifford tests the page and says go (collector PACE_TEXTS=live too). */
-export const PACE_SEND_LIVE = false
+/** Clifford OK 2026-12-18 11:20 PM ET (personal phones). Set false to hide sending again. */
+export const PACE_SEND_LIVE = true
 
 export const PACE_CFG = { BEHIND_MIN: 60, COOLDOWN_MIN: 120, SLOW_RATIO: 0.95, GAP_REASON_MIN: 20, MSG_MAX: 600, MSG_MIN: 20 }
 const SIGN = ' - BRDZ Dispatch'
