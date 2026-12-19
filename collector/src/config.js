@@ -58,8 +58,8 @@ const TIMETABLE = [
   // Late RTS pre-loadout map, right after the 8:45 Morning Count reading (Grok folded it into Morning Count), station-local.
   { job: 'late-rts-pre', stations: ['DII5', 'DII4'], at: ['8:47'] },
   // Day-of-ops pads + waves (Dispatch Board Step 4) from the Amazon Slack day-of-ops xlsx, station-local:
-  // DII5 C0-Info once ~4 AM, Sendout every 5 min 8:30-10:00 ET; DII4 wave sheets every 5 min 7:30-8:30 + 9:45-11:00 ET (= 6:30-7:30 + 8:45-10:00 CT).
-  { job: 'day-of-ops', stations: ['DII5'], at: ['4:00'].concat(fiveMin('8:30', '10:00')) },
+  // DII5 C0-Info 4:00-7:15 AM, Sendout every 5 min 8:30-10:00 ET; DII4 wave sheets every 5 min 7:30-8:30 + 9:45-11:00 ET (= 6:30-7:30 + 8:45-10:00 CT).
+  { job: 'day-of-ops', stations: ['DII5'], at: ['4:00', '4:30', '5:30', '6:30', '7:15'].concat(fiveMin('8:30', '10:00')) },   // C0-Info landed as late as 3:46 AM; extra early tries cost one Slack call each
   { job: 'day-of-ops', stations: ['DII4'], at: fiveMin('6:30', '7:30').concat(fiveMin('8:45', '10:00')) },
   // Driver Reminders compile (Grok: 10:30 AM local per station). Practice mode: no phones, no texts.
   { job: 'reminders', stations: ['DII5', 'DII4'], at: ['10:30', '11:45'] },   // 11:45 = CDF re-check (Amazon's CDF post often comes after 10:30)
