@@ -125,11 +125,14 @@ export function buildNightRoster(inp: RosterInputs, ctx: { fleet: VaFleetVan[]; 
   /* Clifford Dec 18 2026: a driver's very first route becomes an On-Road Experience route at 7 PM, and their trainer (HR puts a "Training" shift on
      the trainer a day or more ahead) gets a Rider block on the same route. Before 7 PM a first-timer = 0 lifetime routes and no recent route.
      First-timers are handled like nursery drivers (gas first, Large / Extra large only); trainers get no route block of their own. */
+  /* Clifford Dec 18 2026: at DII4 the Cycle 0 drivers carry a plain "Driver • 7:40 AM • 10h" shift (no "Cycle 0" name).
+     Any Driver shift that starts before 9:00 AM is Cycle 0 and never gets a Cycle 1 block. */
+  const isEarlyDriver = (d: RDriver) => { const m = startMinutes(d.start || d.shift || ''); return d.block === 'Driver' && m !== null && m < CYCLE0_BEFORE_MIN }
   const isTrainer = (d: RDriver) => d.block === 'ORE' && /^\s*training\b/i.test(d.shift || '')
   const firstRoute = (d: RDriver) => d.block === 'Driver' && !!lifetime && (lt(d.name) ?? 0) === 0 && !d.last && !d.nursery
   const drivers = inp.drivers.filter((d) => !benched.includes(d)).map((d) => ({
     ...d,
-    block: isTrainer(d) ? 'TRAINER' : d.block,
+    block: isTrainer(d) ? 'TRAINER' : isEarlyDriver(d) ? 'C0' : d.block,
     nursery: d.nursery || (firstRoute(d) ? { date: '', svc: 'First route' } : d.nursery),
     firstRoute: firstRoute(d),
     newDriver: lifetime ? (lt(d.name) ?? 0) < 30 : false,
@@ -266,6 +269,12 @@ export function cortexPayload(r: NightRoster, station: string, date: string, van
 export function extraDrivers(r: NightRoster) { return r.rows.filter((x) => x.kind === 'Not needed' || x.kind === 'Unrostered' || x.kind === 'BUD').sort((a, b) => a.name.localeCompare(b.name)) }
 
 export const CYCLE0_BEFORE_MIN = 9 * 60
+/** "7:40 AM" (or a shift name holding it) -> minutes after midnight, else null. */
+export function startMinutes(text: string): number | null {
+  const m = /(\d{1,2}):(\d{2})\s*([AP])\.?M/i.exec(text)
+  if (!m) return null
+  return (Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2])
+}
 /** EDV / XL / L / CDV block counts for Cycle 1 only (blocks starting at 9:00 AM or later). Null when the block list is missing. */
 export function cycle1Counts(inp: RosterInputs): Record<'EDV' | 'XL' | 'L' | 'CDV', number> | null {
   const set = inp.routes?.set

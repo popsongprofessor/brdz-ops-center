@@ -167,3 +167,10 @@ describe('first route (ORE) and trainers', () => {
     expect(r.warn.join(' ')).toMatch(/1 first-route driver .* 0 trainers/)
   })
 })
+
+describe('DII4 Cycle 0 drivers on a plain Driver shift', () => {
+  it('never rosters a 7:40 AM Driver shift on Cycle 1', () => {
+    const r = buildNightRoster({ ...inp, drivers: [...inp.drivers, drv('Early Ed', { shift: 'Driver • 7:40 AM • 10h', start: '7:40 AM', last: { date: '2026-12-15', group: 'Gas' } })] }, { fleet, history, lifetime: null, picks: { type: {}, van: {} } })
+    expect(r.rows.find((x) => x.name === 'Early Ed')?.kind).toBe('C0')
+  })
+})
