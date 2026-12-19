@@ -69,6 +69,9 @@ const TIMETABLE = [
   { job: 'eff-morning', stations: ['DII4'], at: ['11:00'] },
   { job: 'eff-signups', stations: ['DII5', 'DII4'], at: ['12:15'] },
   { job: 'eff-eod', stations: ['DII5'], at: ['23:20'] },
+  // 9mo weekly pull -> Driver Ranking Scorecard "9mo" + "9mo Detail" (Grok/Aravis times, ET): Tue 9 PM, Wed 8 AM, 12 PM, 1:30 PM, 6 PM.
+  { job: 'ninemo-weekly', stations: ['DII5'], at: ['21:00'], dow: [2] },
+  { job: 'ninemo-weekly', stations: ['DII5'], at: ['8:00', '12:00', '13:30', '18:00'], dow: [3] },
   // Van Affinity history: append today's DVIC driver-van rows (Grok: 3:05 PM ET). No browser.
   { job: 'van-history', stations: ['DII5'], at: ['15:05'] },
   { job: 'love-letter', stations: ['DII5', 'DII4'], at: ['22:30', '1:00'] },
