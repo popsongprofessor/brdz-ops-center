@@ -28,7 +28,7 @@ describe('app shell', () => {
     const user = userEvent.setup()
     renderAt('/')
     await user.click(screen.getByRole('link', { name: /Dispatch/ }))
-    for (const name of ['DVIC 90-Second Compliance', 'Late RTS Risk', 'EDV Mileage Map', 'Love Letter Builder', 'Driver Reminders', 'Pace Check']) {
+    for (const name of ['DVIC 90-Second Compliance', 'Late RTS Risk', 'EDV Mileage Map', 'Love Letter Builder', 'Driver Reminders']) {
       expect(screen.getByRole('link', { name: new RegExp(name) })).toBeInTheDocument()
     }
     expect(screen.getByRole('link', { name: /Daily Dispatch Board/ })).toHaveAttribute('href', '/dispatch/board')
@@ -105,7 +105,7 @@ describe('mounted tools', () => {
       ['/dispatch/night-roster', 'night-roster.html', '#/dispatch/night-roster'],
       ['/dispatch/night-roster-next', 'night-roster-next.html', '#/dispatch/night-roster-next'],
       ['/dispatch/van-affinity-next', 'van-affinity-next.html', '#/dispatch/van-affinity-next'],
-      ['/dispatch/pace-check', 'pace-check.html', '#/dispatch/pace-check'],
+      ['/dispatch/pace-check', 'late-rts.html', '#/dispatch/late-rts'],
       ['/planning/drivers', 'drivers.html', '#/planning/drivers'],
       ['/hr/swaps', 'hr.html', '#/hr/shift-swaps'],
       ['/onboarding/board', 'onboarding.html', '#/onboarding/board'],
