@@ -12,6 +12,7 @@ import { BoardStamp } from './stamp'
 import { loadOcr } from './ocr'
 import { NightRoster } from './NightRoster'
 import { SwapsStep } from './SwapsStep'
+import { loadDayOps, type DayOps } from './dayops'
 import { ToolFrame } from '../mount/ToolFrame'
 import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
 
@@ -81,13 +82,14 @@ export function DispatchBoardPage() {
   const [stamp, setStamp] = useState<StampMatch | null>(null)
   const [stampBusy, setStampBusy] = useState('')
   const [copied, setCopied] = useState(false)
+  const [dayOps, setDayOps] = useState<DayOps | null>(null)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(() => { const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h >= 12 ? 1 : h < 9 ? 2 : 4 })
 
   useEffect(() => { pruneOldOverrides() }, [])
   useEffect(() => {
     const d = dayIn(Date.now(), STATIONS[station].tz)
     setToday(d)
-    setResult(null); setMessage(null); setStatus(''); setPdf(null); setStamp(null)
+    setResult(null); setMessage(null); setStatus(''); setPdf(null); setStamp(null); setDayOps(null)
     setDrivers(readJson(driverKey(station, d), {}))
     setPads(readJson(padKey(station, d), {}))
     setTable(readJson(standupKey(station), STANDUP_DEFAULTS[station]))
@@ -97,10 +99,11 @@ export function DispatchBoardPage() {
     if (busy) return
     setBusy(true); setMessage(null); setStatus('Reading routes, drivers and vans…'); setStatusBad(false)
     try {
-      const model = await loadVanAffinity(station, today, loadOverrides(station, today))
+      const [model, ops] = await Promise.all([loadVanAffinity(station, today, loadOverrides(station, today)), loadDayOps(station, today)])
       setResult(model.result)
+      setDayOps(ops)
       setLoadedAt(model.builtAt)
-      setStatus(`Loaded ${clock(model.builtAt, cfg.tz)} ${cfg.zone} · routes and drivers from the ${clock(model.snapAt, cfg.tz)} Cortex read · vans by affinity (last 30 days)`)
+      setStatus(`Loaded ${clock(model.builtAt, cfg.tz)} ${cfg.zone} · routes and drivers from the ${clock(model.snapAt, cfg.tz)} Cortex read · vans by affinity (last 30 days) · ${ops ? `waves and pads from Slack ${ops.file || 'day-of-ops sheet'}` : 'no Slack day-of-ops sheet yet: waves come from the route sheets PDF'}`)
     } catch (err) {
       const text = err instanceof Error ? err.message : String(err)
       setStatus('')
@@ -144,8 +147,13 @@ export function DispatchBoardPage() {
   const assignments = useMemo(() => {
     if (!result) return {}
     const rows = result.rows.map((r) => ({ ...r, driver: drivers[r.code] ?? r.driver }))
-    return BoardStamp.assignmentsFromRows(rows, result.byVin, {}) as Record<string, unknown>
-  }, [result, drivers])
+    const out = BoardStamp.assignmentsFromRows(rows, result.byVin, {}) as Record<string, Record<string, unknown>>
+    if (dayOps) for (const [code, a] of Object.entries(out)) { const w = dayOps.waveOf[code]; if (w) a.wave = w }
+    return out
+  }, [result, drivers, dayOps])
+  /* wave and pad per route: the stamped PDF first, then the Slack day-of-ops sheet; a dispatcher's pad pick wins */
+  const waveFor = (code: string) => { const c = code.toUpperCase(); const w = stamp?.waveOf[c] || dayOps?.waveOf[c] || ''; return w ? normTime(w) : '' }
+  const padFor = (wave: string) => (wave ? (pads[wave] || dayOps?.pads[wave] || stamp?.pads[wave]?.pad || '') : '')
 
   async function runStamp(file: { name: string; bytes: Uint8Array }) {
     setStampBusy('Reading the PDF…'); setStamp(null)
@@ -153,7 +161,7 @@ export function DispatchBoardPage() {
       const [pdfjs, pdfLib] = await Promise.all([import('pdfjs-dist'), import('pdf-lib')])
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
       const m = await BoardStamp.run({ pdfjsLib: pdfjs, PDFLib: pdfLib }, file.bytes, assignments, {
-        selected: station, today, padOverrides: pads, getOcr: loadOcr,
+        selected: station, today, padOverrides: { ...(dayOps?.pads ?? {}), ...pads }, getOcr: loadOcr,
         onProgress: (i: number, n: number, kind?: string) => setStampBusy(kind === 'ocr-load' ? 'This PDF is a scan. Loading text recognition…' : kind === 'ocr' ? `Reading page ${i} of ${n}…` : `Opening page ${i} of ${n}…`),
       }) as StampMatch
       setStamp(m)
@@ -172,20 +180,20 @@ export function DispatchBoardPage() {
   }
 
   const waves = useMemo(() => {
-    const set = new Set<string>(Object.values(stamp?.waveOf ?? {}).map(normTime))
+    const set = new Set<string>([...Object.values(stamp?.waveOf ?? {}), ...Object.values(dayOps?.waveOf ?? {})].map(normTime))
     return [...set].sort((a, b) => (a < b ? -1 : 1)).sort((a, b) => (Date.parse(`2000/01/01 ${a}`) - Date.parse(`2000/01/01 ${b}`)))
-  }, [stamp])
+  }, [stamp, dayOps])
 
   const standup = useMemo(() => {
-    if (!result || !stamp) return null
+    if (!result || (!stamp && !dayOps)) return null
     const routes = result.rows.map((r) => {
-      const wave = stamp.waveOf[r.code.toUpperCase()] || ''
-      const w = wave ? normTime(wave) : ''
+      const w = waveFor(r.code)
       const van = result.byVin[r.vin4]
-      return { code: r.code, wave: w, pad: (w && (pads[w] || stamp.pads[w]?.pad)) || '', driver: drivers[r.code] ?? r.driver, van: van ? (van.vanNo ? `#${van.vanNo}` : van.name) : '' }   // stand-up list: van number only (Clifford Dec 17); name only when the number is unknown
+      return { code: r.code, wave: w, pad: padFor(w), driver: drivers[r.code] ?? r.driver, van: van ? (van.vanNo ? `#${van.vanNo}` : van.name) : '' }   // stand-up list: van number only (Clifford Dec 17); name only when the number is unknown
     })
     return buildStandup(routes, table)
-  }, [result, stamp, pads, drivers, table])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, stamp, dayOps, pads, drivers, table])
 
   const dateLabel = shortDate(today)
 
@@ -240,8 +248,8 @@ export function DispatchBoardPage() {
               <tbody>
                 {result.rows.map((r) => {
                   const van = result.byVin[r.vin4]
-                  const wave = stamp?.waveOf[r.code.toUpperCase()] ? normTime(stamp.waveOf[r.code.toUpperCase()]) : ''
-                  const pad = wave ? (pads[wave] || stamp?.pads[wave]?.pad || '') : ''
+                  const wave = waveFor(r.code)
+                  const pad = padFor(wave)
                   const changed = drivers[r.code] !== undefined
                   return (
                     <tr key={r.code} className="border-b border-[var(--br-line)] last:border-0">
@@ -269,7 +277,7 @@ export function DispatchBoardPage() {
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-[12px] text-[var(--br-muted)]">Wave, pad and stand-up fill in after you stamp the route sheets below (the wave is read off each route's page). Loaded {loadedAt ? clock(loadedAt, cfg.tz) : ''}.</p>
+            <p className="mt-2 text-[12px] text-[var(--br-muted)]">{dayOps ? `Wave and pad from the Slack day-of-ops sheet (${dayOps.routes} routes); the route sheets PDF fills any gaps.` : 'Wave, pad and stand-up fill in from the Slack day-of-ops sheet once it is posted, or after you stamp the route sheets below.'} Loaded {loadedAt ? clock(loadedAt, cfg.tz) : ''}.</p>
           </div>
         ) : null}
       </section>
@@ -332,11 +340,11 @@ export function DispatchBoardPage() {
         {waves.length ? (
           <div className="mt-4">
             <h4 className="font-bold">Pads by wave</h4>
-            <p className="mb-1 text-[12px] text-[var(--br-muted)]">Set from the usual pad for each wave time. Change one if the day-of-ops sheet says otherwise, then press Stamp again.</p>
+            <p className="mb-1 text-[12px] text-[var(--br-muted)]">From the Slack day-of-ops sheet when it is posted, otherwise the usual pad for each wave time. Change one if needed, then press Stamp again.</p>
             <div className="flex flex-wrap gap-3">
               {waves.map((w) => (
                 <label key={w} className="text-sm">{w}{' '}
-                  <select className="rounded border border-[var(--br-line)] px-1 py-1" value={pads[w] || stamp?.pads[w]?.pad || ''} onChange={(e) => setPad(w, e.target.value)}>
+                  <select className="rounded border border-[var(--br-line)] px-1 py-1" value={padFor(w)} onChange={(e) => setPad(w, e.target.value)}>
                     <option value="">Unknown (leave blank)</option>
                     {PADS[station].map((p) => <option key={p} value={p}>{p}</option>)}
                   </select>
@@ -361,7 +369,7 @@ export function DispatchBoardPage() {
           </div>
           <button type="button" className={`${btn} mt-2`} onClick={() => { setTable(STANDUP_DEFAULTS[station]); writeJson(standupKey(station), STANDUP_DEFAULTS[station]) }}>Reset to the standard times</button>
         </details>
-        {!standup ? <Note>Stamp the route sheets first; the waves come from them.</Note> : (
+        {!standup ? <Note>Load today's list once the Slack day-of-ops sheet is posted, or stamp the route sheets; the waves come from them.</Note> : (
           <>
             {standup.noTable.length ? <Note kind="bad">No stand-up time for wave {standup.noTable.join(', ')}. Add it above.</Note> : null}
             {standup.noWave.length ? <Note kind="warn">No wave found for {standup.noWave.join(', ')} (no page in the PDF).</Note> : null}

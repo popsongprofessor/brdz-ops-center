@@ -287,7 +287,9 @@ export const BoardStamp: any = (function () {
       if (!a) { res.unmatched.push({ page: e.page, code: e.code }); return; }
       seen[e.code] = 1;
       if (e.continued) res.continued.push({ page: e.page, code: e.code });
-      var wv = waveOf[e.code] || e.wave || '', wl = waveMin(wv) === null ? wv : waveLabel(waveMin(wv)), pd = res.pads[wl];
+      /* Slack day-of-ops wave (a.wave, Dec 19 2026) when the page itself shows none */
+      if (!waveOf[e.code] && a.wave && !e.continued) waveOf[e.code] = a.wave;
+      var wv = waveOf[e.code] || e.wave || a.wave || '', wl = waveMin(wv) === null ? wv : waveLabel(waveMin(wv)), pd = res.pads[wl];
       var f = stampFields(a, { wave: wl, pad: pd ? pd.pad : '' });
       res.stamps.push({ page: e.page, code: e.code, fields: f, continued: e.continued });
       if (!e.continued) {
