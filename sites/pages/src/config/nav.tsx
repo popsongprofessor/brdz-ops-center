@@ -25,7 +25,6 @@ export const DISPATCH_TOOLS: Dept[] = [
   { id: 'edv-map', name: 'EDV Mileage Map', desc: "Today's EDV routes by planned miles, van charge and long-route picks", to: '/dispatch/edv-map', live: true, icon: <EdvIcon /> },
   { id: 'love-letter', name: 'Love Letter Builder', desc: 'First and Last love letters, checked and ready to paste in Discord', to: '/dispatch/love-letter', live: true, icon: <MorningIcon /> },
   { id: 'reminders', name: 'Driver Reminders', desc: 'Text drivers about pickups, first-leg/hub and high-risk CDF stops', to: '/dispatch/reminders', live: true, icon: <LateIcon /> },
-  { id: 'pace-check', name: 'Pace Check', desc: 'Drivers projected 1+ hour past 10 hours, with texts and a Discord post', to: '/dispatch/pace-check', live: true, icon: <LateIcon /> },
 ]
 
 export const PLANNING_TOOLS = [

@@ -74,7 +74,8 @@
     @media (min-width: 721px) {
       .lr-root .lr-row { height: clamp(460px, calc(100vh - 150px), 920px); flex-wrap: nowrap; }
       .lr-root .lr-mapcard { display: flex; flex-direction: column; }
-      .lr-root .lr-side { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+      /* overscroll auto: once a list is at its top or bottom, the wheel keeps scrolling the page (Clifford, 2026-12-19) */
+      .lr-root .lr-side { height: 100%; overflow-y: auto; overscroll-behavior: auto; padding-right: 2px; }
     }
     .lr-root .lr-side > .lr-panel { flex: none; }
     .lr-root .lr-side.lr-detail-top > .lr-panel[data-lr="detail"] { order: -1; }

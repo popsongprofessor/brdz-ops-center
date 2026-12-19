@@ -20,7 +20,7 @@ const TOOLS: Record<string, MountedTool> = {
   '/dispatch/reminders': { file: 'reminders.html', hash: '/dispatch/reminders', title: 'Driver Reminders' },
   '/dispatch/night-roster': { file: 'night-roster.html', hash: '/dispatch/night-roster', title: 'Rostering' },
   '/dispatch/night-roster-next': { file: 'night-roster-next.html', hash: '/dispatch/night-roster-next', title: 'Rostering (review)' },
-  '/dispatch/pace-check': { file: 'pace-check.html', hash: '/dispatch/pace-check', title: 'Pace Check', both: true },
+  '/dispatch/pace-check': { file: 'late-rts.html', hash: '/dispatch/late-rts', title: 'Late RTS Risk' },   // Pace Check now lives on the Late RTS map (2026-12-19)
   '/planning/offers': { file: 'offers.html', hash: '/planning/offers', title: 'Offer Forecast' },
   '/planning/drivers': { file: 'drivers.html', hash: '/planning/drivers', title: 'Driver Performance', both: true },
   '/planning/vans': { file: 'vans.html', hash: '/planning/vans', title: 'Van Planning', both: true },
