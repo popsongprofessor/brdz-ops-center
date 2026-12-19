@@ -83,12 +83,16 @@ async function run({ browser, sink, log = () => {}, dataDir = env('DATA_DIR', '/
   const newest = rows.reduce((w, r) => r[5] > w ? r[5] : w, ''), got = [...new Set(rows.map(r => r[0]))];
   const sf = path.join(dataDir, 'lifetime-routes.json'); let state = {}; try { state = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
   const sig = got.join('+') + '|' + newest + '|' + rows.length;
-  if (state.sig === sig) { log(`lifetime-routes: no newer week (${sig})`); return { unchanged: true }; }
+  if (state.sig === sig) {   // same week as last write: skip, unless the tab is empty (e.g. the last pull was only a dry run)
+    let has = true; try { has = (await sink.read(SHEETS.lateRts, 'LifetimeRoutes')).slice(1).some(r => r && r[0]); } catch (e) {}
+    if (has) { log(`lifetime-routes: no newer week (${sig})`); return { unchanged: true }; }
+    log('lifetime-routes: same week but the LifetimeRoutes tab has no rows, writing again');
+  }
   // a station that failed this run keeps its rows from the tab, so one bad read never wipes the other station
   let keep = []; const missing = stations.filter(s => !got.includes(s));
   if (missing.length) { try { keep = (await sink.read(SHEETS.lateRts, 'LifetimeRoutes')).slice(1).filter(r => missing.includes(r[0])); } catch (e) {} }
   await sink.write(SHEETS.lateRts, [{ op: 'replaceRows', tab: 'LifetimeRoutes', startRow: 1, width: HEAD.length, values: [HEAD].concat(rows, keep) }], 'lifetime-routes');
-  fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ sig }), { mode: 0o600 });
+  if (!sink.dryRun) { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(sf, JSON.stringify({ sig }), { mode: 0o600 }); }   // a dry run never marks the week as written
   const per = got.map(s => { const r = rows.filter(x => x[0] === s); return `${s} ${r.length} drivers, ${r.filter(x => +x[3] < 30).length} under 30`; }).join('; ');
   log(`lifetime-routes: ${per}; newest week ending ${newest}${notes.length ? ' (' + notes.join('; ') + ')' : ''}${partial ? ' (report still loading at the time limit)' : ''}`);
   return { rows };

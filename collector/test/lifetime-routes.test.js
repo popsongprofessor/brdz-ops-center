@@ -21,7 +21,7 @@ test('Lifetime routes: listens to the QuickSight websocket after opening the DAs
   await ctx.routeWebSocket('wss://us-east-1.quicksight.aws.amazon.com/**', ws => ws.onMessage(m => { if (String(m) === 'DAs') ws.send(FRAME); }));
   await ctx.route('https://logistics.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body>TWF<iframe src="https://us-east-1.quicksight.aws.amazon.com/embed/x"></iframe></body></html>' }));
   await ctx.route('https://us-east-1.quicksight.aws.amazon.com/**', r => r.fulfill({ contentType: 'text/html', body: '<html><body><div role="tablist"><div role="tab">Scorecard</div><div role="tab" id="t">Tenured Workforce DAs Report</div></div><span>Tenured Workforce DAs Report (label)</span><script>var ws=new WebSocket("wss://us-east-1.quicksight.aws.amazon.com/embed/x/websocket/");document.getElementById("t").onclick=function(){ws.send("DAs")}</script></body></html>' }));
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c-')), written = [], sink = { write: async (id, ops) => written.push(...ops), read: async () => [] };
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c-')), written = [], sink = { write: async (id, ops) => written.push(...ops), read: async () => (written.length ? written[written.length - 1].values : []) };
   try {
     const browser = new Browser({ contextFactory: async () => ctx });
     let r = await LR.run({ browser, sink, dataDir, stations: ['DII5'] });
