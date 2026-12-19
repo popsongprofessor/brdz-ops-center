@@ -37,10 +37,11 @@
   if (!payload) {
     var txt = '';
     try { txt = await navigator.clipboard.readText(); } catch (e) { /* permission denied: ask */ }
-    if (!/brdz-(roster|swaps)/.test(txt)) txt = prompt('Paste the roster from the Ops Center board (Approve & copy for Cortex):') || '';
+    if (!/brdz-(roster|swaps|shifts)/.test(txt)) txt = prompt('Paste the roster from the Ops Center board (Approve & copy for Cortex):') || '';
     try { payload = JSON.parse(txt); } catch (e) { payload = null; }
   }
   var swapMode = !!payload && payload.app === 'brdz-swaps';
+  if (payload && payload.app === 'brdz-shifts' && Array.isArray(payload.rows)) { await shiftMode(payload); return; }
   if (!payload || (payload.app !== 'brdz-roster' && !swapMode) || !Array.isArray(payload.rows)) { finish('No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.'); return; }
   var urlDate = new URLSearchParams(location.search).get('date');
   if (urlDate && payload.date && urlDate !== payload.date && !confirm('This Cortex page is for ' + urlDate + ' but the roster is for ' + payload.date + ' (' + payload.station + '). Fill it anyway?')) { finish('Stopped: wrong date.'); return; }
@@ -105,7 +106,7 @@
       log(sw.route + ': ' + (sw.from || '?') + ' → ' + sw.to + (sres.loose ? ' (' + sres.loose + ')' : ''), sres.loose ? '#92400e' : '#166534');
       await sleep(150);
     }
-    finish((stop ? 'Stopped. ' : 'Done. ') + sDone + ' swapped, ' + sSkip + ' skipped. The vans stay as they were. Check the rows, then click "Save changes" in Cortex. VTO / BUD shifts are set on the Schedule page.');
+    finish((stop ? 'Stopped. ' : 'Done. ') + sDone + ' swapped, ' + sSkip + ' skipped. The vans stay as they were. Check the rows, then click "Save changes" in Cortex. Then copy VTO / BUD on the board and press this bookmark on Cortex > Scheduling.');
     return;
   }
   if (c0Waves.length) log('Skipping Cycle 0 wave' + (c0Waves.length > 1 ? 's' : '') + ': ' + c0Waves.join(', '), '#555');
@@ -232,5 +233,130 @@
     var nl = norm(label), nn = num ? new RegExp('^#?\\s*' + num + '\\b') : null;
     var ok = await waitFor(function () { var raw = valueText(row.van) || (row.van.closest('td') || {}).textContent || ''; var v = norm(raw); return v && (v.indexOf(nl) === 0 || nl.indexOf(v) === 0 || (nn && nn.test(raw.trim()))); }, 2500);
     return ok ? { ok: true, label: label } : { ok: false, why: 'Cortex did not take ' + label };
+  }
+
+  /* ---------- Step 3 VTO / BUD shifts on Cortex > Scheduling (Clifford, Dec 18 2026) ----------
+     Payload { app:'brdz-shifts', date, rows:[{ name, kind:'VTO'|'BUD' }] }. For each driver on that day:
+     delete their Driver shift (only a shift named "Driver…", and only once they have no work block), then apply the VTO or BUD shift.
+     This page has no Save step, so nothing runs until the dispatcher presses Go on the list.
+     Page notes: /mnt/project-files/dispatch-board/cortex-era/schedule-page.md. */
+  async function shiftMode(pl) {
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pl.date || '');
+    if (!dm) { finish('The list has no date. Copy it again from the board.'); return; }
+    var dt = new Date(Date.UTC(+dm[1], +dm[2] - 1, +dm[3])), wd = dt.getUTCDay();
+    var head = WD[wd] + ', ' + MON[dt.getUTCMonth()] + ' ' + dt.getUTCDate();
+    if (!/\/scheduling\/calendar-view/.test(location.pathname)) { finish('Open Cortex > Scheduling (the week calendar) for ' + head + ', then press this bookmark again.'); return; }
+    var heads = Array.from(document.querySelectorAll('button')).filter(function (b) { return /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}$/.test(b.textContent.trim()); });
+    var col = heads.map(function (b) { return b.textContent.trim(); }).indexOf(head);
+    if (heads.length !== 7 || col < 0) { finish('This page does not show ' + head + '. Switch Cortex to Week view on the week with ' + head + ', then press this bookmark again.'); return; }
+    var stationSel = document.querySelector('select, [role=combobox]');
+    var links = Array.from(document.querySelectorAll('p[title] > a[role=button]'));
+    function rowOf(a) { var r = a; for (var k = 0; k < 6 && r; k++) r = r.parentElement; return r; }
+    function cellOf(a) { var r = rowOf(a); var days = r && r.children[1] && r.children[1].children[0]; return days && days.children.length === 7 ? days.children[col] : null; }
+    function findPerson(name) {
+      var sc = links.map(function (a) { return { a: a, s: scoreName(name, a.textContent.replace(/\s+/g, ' ').trim()).s }; }).filter(function (x) { return x.s > 0; }).sort(function (x, y) { return y.s - x.s; });
+      if (!sc.length || sc[0].s < 5) return { why: 'not on this schedule' };
+      if (sc[1] && sc[1].s === sc[0].s) return { why: 'more than one person matches this name' };
+      return { a: sc[0].a, name: sc[0].a.textContent.replace(/\s+/g, ' ').trim() };
+    }
+    function chips(cell) { return Array.from(cell.querySelectorAll('[aria-haspopup=dialog]')); }
+    function cellText(cell) { return (cell.innerText || '').replace(/\s+/g, ' ').trim(); }
+    function outside() { press(document.querySelector('h1') || document.body); }
+    function popover() {
+      var rb = Array.from(document.querySelectorAll('button')).find(function (b) { return /^\s*Repeat every week\s*$/.test(b.textContent) && b.getClientRects().length && !b.closest('#brdz-roster-panel'); });
+      var d = rb; for (var k = 0; k < 8 && d; k++) { d = d.parentElement; if (d && /Shift/i.test(d.textContent.replace(/Repeat every week/, '')) && (d.querySelector('button[aria-label="Delete shift assignment"]') || /Unassign work block/.test(d.textContent))) return d; }
+      return null;
+    }
+    /* Read one day without changing it: open the chip's details, note shift name and whether a work block is on it, close. */
+    async function peek(cell) {
+      var ch = chips(cell);
+      if (!ch.length) return { empty: true };
+      if (ch.length > 1) return { why: 'more than one item on this day' };
+      press(ch[0]);
+      var pop = await waitFor(popover, 3000);
+      if (!pop) { outside(); await sleep(200); return { why: 'could not open their shift details' }; }
+      var t = pop.textContent, m = /Shift\s*(.+?)\s*(Published to AtoZ|Not published|Draft|Repeat every week)/i.exec(t.slice(t.search(/Shift(?!s)/i)));
+      var out = { pop: pop, block: /Unassign work block/.test(t), shift: m ? m[1].replace(/\s+/g, ' ').trim() : '' };
+      return out;
+    }
+    function hover(el) { ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { el.dispatchEvent(new MouseEvent(t, { bubbles: t.indexOf('enter') < 0, cancelable: true, view: window })); }); }
+    function plusOf(cell) { return Array.from(cell.querySelectorAll('div, span, button')).find(function (e) { return e.children.length === 0 && e.textContent.trim() === '+' && e.getClientRects().length; }) || null; }
+    function menuItem(kind) {
+      var anchor = Array.from(document.querySelectorAll('p, span, div')).find(function (e) { return e.children.length === 0 && /^Apply single shift$/.test(e.textContent.trim()) && e.getClientRects().length; });
+      if (!anchor) return null;
+      var m = anchor; for (var k = 0; k < 5 && m && !m.querySelector('button p[title]'); k++) m = m.parentElement;
+      var p = m && Array.from(m.querySelectorAll('button p[title]')).find(function (x) { return x.getAttribute('title').trim().toUpperCase() === kind; });
+      return p ? p.closest('button') : null;
+    }
+
+    // 1) look first, change nothing (opens and closes each driver's shift details)
+    status('Checking ' + pl.rows.length + ' driver' + (pl.rows.length === 1 ? '' : 's') + ' on ' + head + ' (look only)…');
+    var plan = [];
+    for (var pi = 0; pi < pl.rows.length; pi++) {
+      var r = pl.rows[pi], kind = String(r.kind || '').toUpperCase();
+      if (!/^(VTO|BUD)$/.test(kind)) { plan.push({ r: r, kind: kind, why: 'unknown shift type ' + r.kind }); continue; }
+      var f = findPerson(r.name); if (!f.a) { plan.push({ r: r, kind: kind, why: f.why }); continue; }
+      var cell = cellOf(f.a); if (!cell) { plan.push({ r: r, kind: kind, name: f.name, why: 'could not find their ' + head + ' box' }); continue; }
+      cell.scrollIntoView({ block: 'center' }); await sleep(150);
+      var pk = await peek(cell); outside(); await sleep(250);
+      var base = { r: r, kind: kind, a: f.a, cell: cell, name: f.name };
+      if (pk.why) plan.push(Object.assign(base, { why: pk.why }));
+      else if (pk.empty) plan.push(Object.assign(base, { why: 'no shift on ' + head + ': left alone' }));
+      else if (pk.shift.toUpperCase() === kind) plan.push(Object.assign(base, { done: true, why: 'already ' + kind }));
+      else if (pk.block) plan.push(Object.assign(base, { why: 'still on a work block: swap them off and Save in Edit Route Assignments first' }));
+      else if (!/^driver\b/i.test(pk.shift)) plan.push(Object.assign(base, { why: 'their shift is "' + (pk.shift || '?') + '", not a Driver shift: left alone' }));
+      else plan.push(Object.assign(base, { ok: true, now: pk.shift }));
+    }
+    plan.forEach(function (x) { var c = x.done ? '#166534' : x.ok ? '#111' : '#b91c1c'; log((x.name || x.r.name) + ' → ' + x.kind + (x.ok ? ' (now: ' + x.now + ')' : ': ' + x.why), c); if (x.cell) x.cell.style.outline = '3px solid ' + (x.done ? '#16a34a' : x.ok ? '#2563eb' : '#dc2626'); });
+    var go = plan.filter(function (x) { return x.ok; });
+    if (!go.length) { finish('Nothing to change on ' + head + '.'); return; }
+    status(head + (stationSel && stationSel.value ? ' · ' + stationSel.value : '') + ': ' + go.length + ' change' + (go.length === 1 ? '' : 's') + '. This page saves each click at once (there is no Save button). Press Go to delete each Driver shift and apply VTO / BUD.');
+    var goBtn = document.createElement('button'); goBtn.textContent = 'Go: apply ' + go.length; goBtn.style.cssText = 'margin-top:6px;background:#b91c1c;color:#fff;border:0;border-radius:6px;padding:6px 10px;font-weight:700;cursor:pointer';
+    panel.insertBefore(goBtn, $('brdz-log'));
+    var pressed = await new Promise(function (res) { goBtn.onclick = function () { res(true); }; $('brdz-close').addEventListener('click', function () { res(false); }); });
+    goBtn.remove();
+    if (!pressed) return;
+
+    // 2) apply, one driver at a time, checking each step
+    var done = 0, bad = 0;
+    for (var i = 0; i < go.length; i++) {
+      if (stop) break;
+      var x = go[i], cell = x.cell;
+      cell.scrollIntoView({ block: 'center' }); await sleep(200);
+      var res = await oneShift(x, cell);
+      cell.style.outline = '3px solid ' + (res.ok ? '#16a34a' : '#dc2626');
+      log(x.name + ': ' + (res.ok ? x.kind + ' set' : res.why), res.ok ? '#166534' : '#b91c1c');
+      if (res.ok) done++; else { bad++; if (res.stopAll) { stop = true; } }
+      await sleep(300);
+    }
+    finish((stop ? 'Stopped. ' : 'Done. ') + done + ' set, ' + bad + ' not set' + (go.length - done - bad ? ', ' + (go.length - done - bad) + ' not tried' : '') + '. New shifts post as drafts: publish to AtoZ as usual.');
+
+    async function oneShift(x, cell) {
+      var pk = await peek(cell);
+      if (pk.why) { outside(); return { why: pk.why }; }
+      if (pk.empty) return { why: 'no shift on that day any more: left alone' };
+      {
+        if (pk.block) { outside(); return { why: 'still on a work block: swap them off and Save in Edit Route Assignments first' }; }
+        if (!/^driver\b/i.test(pk.shift)) { outside(); return { why: 'their shift is "' + pk.shift + '", not a Driver shift: left alone' }; }
+        var del = pk.pop.querySelector('button[aria-label="Delete shift assignment"]');
+        if (!del) { outside(); return { why: 'no delete button on their shift' }; }
+        press(del);
+        var gone = await waitFor(function () { return !chips(cell).length; }, 4000);
+        if (!gone) { outside(); return { why: 'Driver shift did not delete; check them by hand', stopAll: true }; }
+        outside(); await sleep(400);
+      }
+      var pl0 = await waitFor(function () { hover(cell); return plusOf(cell); }, 2500);
+      if (!pl0) return { why: 'Driver shift deleted, but the + button did not show. Add ' + x.kind + ' by hand', stopAll: true };
+      press(pl0);
+      var item = await waitFor(function () { return menuItem(x.kind); }, 3000);
+      if (!item) { outside(); return { why: 'Driver shift deleted, but ' + x.kind + ' was not in the shift list. Add it by hand', stopAll: true }; }
+      press(item);
+      var shown = await waitFor(function () { return chips(cell).length; }, 5000);
+      outside(); await sleep(300);
+      if (!shown) return { why: x.kind + ' did not show after applying: check them by hand', stopAll: true };
+      var after = await peek(cell); outside(); await sleep(200);
+      return after.shift && after.shift.toUpperCase() === x.kind ? { ok: true } : { why: 'the day now shows "' + (after.shift || '?') + '", not ' + x.kind + ': check them by hand', stopAll: true };
+    }
   }
 })();

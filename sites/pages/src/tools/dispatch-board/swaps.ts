@@ -111,7 +111,7 @@ export function cortexTodo(plan: SwapPlan): string {
   if (swaps.length) { lines.push('Route swaps:'); for (const n of swaps) lines.push(`  ${n.code}: ${n.from} -> ${n.to}`) }
   const open = plan.needs.filter((n) => !n.to)
   if (open.length) { lines.push('Routes still needing a driver:'); for (const n of open) lines.push(`  ${n.code} (was ${n.from}, ${n.why})`) }
-  if (plan.blocks.length) { lines.push('Blocks to add in Edit Route Assignments:'); for (const b of plan.blocks) lines.push(`  ${b.kind}: ${b.name}`) }
+  if (plan.blocks.length) { lines.push('Shifts on the Schedule page (after the swaps are saved): delete the Driver shift, then add'); for (const b of plan.blocks) lines.push(`  ${b.kind}: ${b.name}`) }
   if (plan.leftover.length) { lines.push('No route yet (sweeper or stand-up VTO):'); for (const n of plan.leftover) lines.push(`  ${n}`) }
   return lines.join('\n')
 }
@@ -119,4 +119,10 @@ export function cortexTodo(plan: SwapPlan): string {
 export interface SwapPayload { app: 'brdz-swaps'; v: 1; station: string; date: string; approvedAt: string; rows: { route: string; from: string; to: string }[] }
 export function swapPayload(plan: SwapPlan, station: string, date: string, now = new Date()): SwapPayload {
   return { app: 'brdz-swaps', v: 1, station, date, approvedAt: now.toISOString(), rows: plan.needs.filter((n) => n.to).map((n) => ({ route: n.code, from: n.from, to: n.to })) }
+}
+
+/* Step 3 VTO / BUD shifts (Clifford Dec 18 2026): on Cortex > Scheduling, delete the Driver shift, then apply VTO or BUD. */
+export interface ShiftPayload { app: 'brdz-shifts'; v: 1; station: string; date: string; approvedAt: string; rows: { name: string; kind: 'VTO' | 'BUD' }[] }
+export function shiftPayload(plan: SwapPlan, station: string, date: string, now = new Date()): ShiftPayload {
+  return { app: 'brdz-shifts', v: 1, station, date, approvedAt: now.toISOString(), rows: plan.blocks.map((b) => ({ name: b.name, kind: b.kind })) }
 }
