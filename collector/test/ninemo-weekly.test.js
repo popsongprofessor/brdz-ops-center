@@ -47,3 +47,22 @@ test('9mo weekly: waits while unpublished or 9mo still filling; not before the w
   const late = await NW.run({ sink: sink(w), now: Date.parse('2026-12-23T23:05:00Z'), live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }, ['POD']) });   // Wed 6:05 PM ET: last try writes
   assert.strictEqual(late.week, 51);
 });
+
+test('9mo weekly: checkBackAt passed counts as ready; Thursday refresh updates the latest week in place', async () => {
+  const w = [];
+  const nm = (rowsFor, extra = {}) => ({ close: async () => {}, people: async () => people,
+    req: async (m, p) => /overview/.test(p) ? (rowsFor[p.match(/stationCode=(\w+)/)[1]] || []) : Object.assign({ waitingMetrics: ['CDF'], checkBackAt: '2026-12-23T12:00:00Z' }, extra) });
+  const r = await NW.run({ sink: sink(w), now: WED, live: true, nm: nm({ DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }) });
+  assert.strictEqual(r.week, 51);                                   // waiting list still set, but checkBackAt (7 AM ET) has passed
+  const NINE51 = [NW.HEAD9, ['A1', 'x', 'High', 18, 'W51 (Dec 13–19)']];
+  const DET51 = DET.concat([['A1', '2026-12-13', '', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0'], ['Z9', '2026-12-13', '', '1', '0', '0', '0', '0', '1', '0', '0', '0', '0']]);
+  assert.deepStrictEqual(NW.lastWeek(NINE51, DET51), { year: 2026, week: 51, start: '2026-12-13' });
+  const w2 = [], s2 = { read: async (id, tab) => tab === '9mo' ? NINE51 : DET51, write: async (id, ops) => w2.push(ops) };
+  const nmR = { close: async () => {}, people: async () => people, req: async (m, p) => { if (/overview/.test(p)) { assert.match(p, /week=51/); return { DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }[p.match(/stationCode=(\w+)/)[1]]; } return { waitingMetrics: [] }; } };
+  const rr = await NW.run({ sink: s2, now: Date.parse('2026-12-24T13:00:00Z'), live: true, refresh: true, nm: nmR });
+  assert.strictEqual(rr.week, 51);
+  const opD = w2[0][0];
+  assert.strictEqual(opD.op, 'replaceRows'); assert.strictEqual(opD.startRow, 3);
+  assert.deepStrictEqual(opD.values.map(r => r[0]), ['A1', 'Z9', 'B2']);          // updated, kept (gone from 9mo), added
+  assert.strictEqual(opD.values[0][3], 1); assert.strictEqual(opD.values[1][3], 1);
+});

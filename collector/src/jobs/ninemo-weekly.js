@@ -37,6 +37,13 @@ function nextWeek(nineRows, detailRows) {
   return w >= 52 && year > new Date(last).getUTCFullYear() ? { year, week: 1, start: iso(start), alt: { year: year - 1, week: w + 1 } } : { year, week: w + 1, start: iso(start) };
 }
 
+// The week already in the tabs (for the Thursday re-read).
+function lastWeek(nineRows, detailRows) {
+  const nx = nextWeek(nineRows, detailRows); if (!nx) return null;
+  const w = Math.max(0, ...nineRows.slice(1).map(r => +((String(r[4] || '').match(/^W(\d+)/) || [])[1] || 0)));
+  const start = iso(dayMs(nx.start) - 7 * 864e5);
+  return { year: new Date(dayMs(start) + 6 * 864e5).getUTCFullYear(), week: w, start };
+}
 // rows: [{station, row}] from both stations -> { nine: [...], detail: [...], skipped }
 function build(rowsByStation, people, { week, start }) {
   const by = {};
@@ -64,12 +71,12 @@ function build(rowsByStation, people, { week, start }) {
   return { nine, detail, noId, multi: Object.values(by).filter(l => l.length > 1).length };
 }
 
-async function run({ browser, sink, log = () => {}, now = Date.now(), nm, dataDir = '.', live = env('NINEMO_PULL') === 'live', force = false }) {
+async function run({ browser, sink, log = () => {}, now = Date.now(), nm, dataDir = '.', live = env('NINEMO_PULL') === 'live', force = false, refresh = false }) {
   const [nineRows, detailRows] = await Promise.all([sink.read(SCORECARD, '9mo'), sink.read(SCORECARD, '9mo Detail')]);
   if (String((nineRows[0] || [])[0]).trim() !== 'Driver ID' || String((detailRows[0] || [])[1]).trim() !== 'Week Start') throw new Error('9mo / 9mo Detail headers not as expected');
-  let target = nextWeek(nineRows, detailRows);
-  if (!target) throw new Error('could not work out the next week from the 9mo tabs');
-  if (dayMs(target.start) + 7 * 864e5 > now) { log(`9mo weekly: W${target.week} (from ${target.start}) has not ended yet`); return { notYet: true }; }
+  let target = refresh ? lastWeek(nineRows, detailRows) : nextWeek(nineRows, detailRows);
+  if (!target) throw new Error('could not work out the ' + (refresh ? 'latest' : 'next') + ' week from the 9mo tabs');
+  if (!refresh && dayMs(target.start) + 7 * 864e5 > now) { log(`9mo weekly: W${target.week} (from ${target.start}) has not ended yet`); return { notYet: true }; }
   const n = nm || await NineMo.open(browser);
   try {
     const q = (t, st) => `year=${t.year}&week=${t.week}&stationCode=${st}`;
@@ -81,20 +88,31 @@ async function run({ browser, sink, log = () => {}, now = Date.now(), nm, dataDi
     const ranges = [...new Set(rows.map(x => x.row.dateRange && String(x.row.dateRange.start).slice(0, 10)).filter(Boolean))];
     if (ranges.length && !ranges.includes(target.start)) throw new Error(`9mo W${target.week} starts ${ranges.join('/')}, expected ${target.start}`);
     const waiting = [];
-    for (const st of STATIONS) { try { const e = await n.req('GET', '/scorecard/drivers/scorecard/enable-send?' + q(target, st)); if (e && (e.waitingMetrics || []).length) waiting.push(st + ': ' + e.waitingMetrics.join(', ')); } catch (e) {} }
+    // ready when each station's waitingMetrics is empty or its checkBackAt has passed (9mo leaves the list set after it fills; W50)
+    for (const st of STATIONS) { try { const e = await n.req('GET', '/scorecard/drivers/scorecard/enable-send?' + q(target, st)); const back = e && Date.parse(e.checkBackAt || '');
+      if (e && (e.waitingMetrics || []).length && !(isFinite(back) && back <= now)) waiting.push(st + ': ' + e.waitingMetrics.join(', ')); } catch (e) {} }
     const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(now)), part = k => (et.find(x => x.type === k) || {}).value;
     const finalTry = part('weekday') === 'Wed' && +part('hour') >= 18;   // last scheduled try of the week: write even if 9mo still lists waiting metrics
-    if (waiting.length && !finalTry && !force) { log(`9mo weekly: W${target.week} published but 9mo is still waiting on ${waiting.join('; ')}; trying again later`); return { waiting }; }
+    if (waiting.length && !finalTry && !force && !refresh) { log(`9mo weekly: W${target.week} published but 9mo is still waiting on ${waiting.join('; ')}; trying again later`); return { waiting }; }
     const b = build(rows, await n.people(), target);
     const have = new Set(detailRows.slice(1).map(r => r[0] + '|' + String(r[1]).slice(0, 10)));
-    const newDetail = b.detail.filter(r => !have.has(r[0] + '|' + r[1]));
+    let newDetail = b.detail.filter(r => !have.has(r[0] + '|' + r[1])), opsD;
     const ops9 = [{ op: 'replaceRows', tab: '9mo', startRow: 2, width: HEAD9.length, values: b.nine }];
-    const opsD = newDetail.length ? [{ op: 'appendRows', tab: '9mo Detail', values: newDetail }] : [];
-    const label = `W${target.week}: ${b.nine.length} drivers (${b.nine.filter(r => r[2]).length} rated), ${newDetail.length} new detail rows, ${b.multi} on both stations, ${b.noId} without a transporter id${waiting.length ? ', still waiting on ' + waiting.join('; ') : ''}`;
+    if (refresh) {   // re-read of the latest week: update its rows in place (block at the end of the tab), add new ones, never delete
+      const first = detailRows.findIndex((r, i) => i > 0 && String(r[1]).slice(0, 10) === target.start);
+      if (first < 0 || detailRows.slice(first).some(r => String(r[1]).slice(0, 10) !== target.start)) { log(`9mo weekly refresh: W${target.week} rows are not one block at the end of 9mo Detail; not refreshed`); return { skipped: true }; }
+      const fresh = {}; b.detail.forEach(r => { fresh[r[0]] = r; });
+      const block = detailRows.slice(first).map(r => fresh[r[0]] || r.map(v => v === '' || isNaN(+v) ? v : +v));
+      const changed = detailRows.slice(first).filter(r => fresh[r[0]] && fresh[r[0]].slice(2).join('|') !== r.slice(2).join('|')).length;
+      newDetail = b.detail.filter(r => !have.has(r[0] + '|' + r[1]));
+      opsD = [{ op: 'replaceRows', tab: '9mo Detail', startRow: first + 1, width: HEADD.length, values: block.concat(newDetail) }];
+      b.refreshNote = `${changed} detail rows changed`;
+    } else opsD = newDetail.length ? [{ op: 'appendRows', tab: '9mo Detail', values: newDetail }] : [];
+    const label = `${refresh ? 'refresh ' : ''}W${target.week}: ${b.refreshNote ? b.refreshNote + ', ' : ''}${b.nine.length} drivers (${b.nine.filter(r => r[2]).length} rated), ${newDetail.length} new detail rows, ${b.multi} on both stations, ${b.noId} without a transporter id${waiting.length ? ', still waiting on ' + waiting.join('; ') : ''}`;
     if (!live) { const fs = require('fs'), path = require('path'), d = path.join(dataDir, 'ninemo-dry-run'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); const f = path.join(d, `W${target.week}-${Date.now()}.json`); fs.writeFileSync(f, JSON.stringify({ ops9, opsD }), { mode: 0o600 }); log(`9mo weekly (dry run, kept in ${f}): ${label}`); return { dryRun: true, file: f, nine: b.nine.length, detail: newDetail.length }; }
     await sink.write(SCORECARD, opsD.concat(ops9), '9mo-weekly');   // detail first: the next run keys off the newest Week Start
     log(`9mo weekly: wrote ${label}`);
     return { week: target.week, nine: b.nine.length, detail: newDetail.length };
   } finally { if (!nm) await n.close(); }
 }
-module.exports = { run, build, nextWeek, weekLabel, SCORECARD, HEAD9, HEADD };
+module.exports = { run, build, nextWeek, lastWeek, weekLabel, SCORECARD, HEAD9, HEADD };
