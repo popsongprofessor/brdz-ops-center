@@ -6,6 +6,7 @@ import { fetchSheetObjects } from '../../lib/gviz'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { fleetFromRows, TYPE_NAME, type VaFleetVan, type VaHistory, type VanType } from '../van-affinity/engine'
 import { CortexBookmark } from './CortexBookmark'
+import { nightPractice, openPractice } from './practice'
 import { buildNightRoster, cortexList, cortexPayload, extraDrivers, KIND_LABEL, NO_VAN, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
 
 interface Loaded { inp: RosterInputs; fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; at: number }
@@ -91,6 +92,7 @@ export function NightRoster({ station }: { station: StationId }) {
       </div>
       <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing goes to Cortex until you approve: then the BRDZ Roster bookmark fills Edit Route Assignments for you to check and save by 7:00 PM.</p>
       <CortexBookmark />
+      {data ? <p className="mb-2 text-[13px]"><button type="button" className={btn} onClick={() => openPractice(nightPractice(data.inp, data.fleet))}>Practice: open a practice Cortex page</button> <span className="text-[var(--br-muted)]">A copy of Edit Route Assignments with tomorrow's empty blocks. Run the bookmark there; nothing reaches Amazon.</span></p> : null}
       {msg ? <EmptyState title={msg.title} detail={msg.detail} bad={msg.bad} /> : null}
       {data && roster ? (
         <>
@@ -139,6 +141,14 @@ export function NightRoster({ station }: { station: StationId }) {
                             {data.fleet.filter((v) => allowed.includes(v.type as VanType)).sort((a, b) => (Number(a.vanNo) || 9999) - (Number(b.vanNo) || 9999) || a.name.localeCompare(b.name)).map((v) => (
                               <option key={v.vin4} value={v.vin4} disabled={v.grounded || v.unavailable}>{`${vanLabel(v.vin4)} · ${v.type}${v.grounded ? ' · grounded' : v.unavailable ? ' · not available' : v.lastResort ? ' · Last Resort' : ''}`}</option>
                             ))}
+                            {/* No van of the route's type: dispatch may pick any van (Clifford Dec 18 2026). */}
+                            {!r.vin4 || !allowed.includes(data.fleet.find((v) => v.vin4 === r.vin4)?.type as VanType) ? (
+                              <optgroup label="Other van types">
+                                {data.fleet.filter((v) => v.type && !allowed.includes(v.type as VanType)).sort((a, b) => a.type.localeCompare(b.type) || (Number(a.vanNo) || 9999) - (Number(b.vanNo) || 9999) || a.name.localeCompare(b.name)).map((v) => (
+                                  <option key={v.vin4} value={v.vin4} disabled={v.grounded || v.unavailable}>{`${vanLabel(v.vin4)} · ${v.type}${v.grounded ? ' · grounded' : v.unavailable ? ' · not available' : v.lastResort ? ' · Last Resort' : ''}`}</option>
+                                ))}
+                              </optgroup>
+                            ) : null}
                           </select>
                         ) : <span className="text-[var(--br-muted)]">—</span>}
                         {r.vanFlag ? <div className="text-[11px] font-bold text-[var(--br-bad)]">{r.vanFlag}</div> : r.vanWhy ? <div className="text-[11px] text-[var(--br-muted)]">{r.vanWhy}</div> : null}

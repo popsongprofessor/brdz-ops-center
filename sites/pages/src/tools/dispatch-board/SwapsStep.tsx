@@ -6,6 +6,8 @@ import { fetchSheetObjects } from '../../lib/gviz'
 import { nameKey } from './roster'
 import { awardsKey, cortexTodo, EMPTY_AWARDS, planSwaps, scheduleToday, swapPayload, type Awards, type SchedPerson } from './swaps'
 import { CortexBookmark } from './CortexBookmark'
+import { morningPractice, openPractice } from './practice'
+import type { VaFleetVan } from '../van-affinity/engine'
 
 function readJson<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback } catch { return fallback }
@@ -18,7 +20,8 @@ const th = 'whitespace-nowrap border-b border-[var(--br-line)] bg-[#fafafa] px-2
 export function SwapsStep(props: {
   station: StationId
   today: string
-  routes: { code: string; driver: string }[] | null
+  routes: { code: string; driver: string; svc?: string }[] | null
+  fleet?: VaFleetVan[]
   picks: Record<string, string>
   setDriver: (code: string, name: string) => void
   onLoad: () => void
@@ -182,6 +185,7 @@ export function SwapsStep(props: {
         </div>
         <p className="mb-2 text-[12px] text-[var(--br-muted)]">The bookmark puts each new driver on the route in Cortex and turns the row green. It never clicks Save. VTO and BUD shifts are still set on the Cortex Schedule page.</p>
         <div className="mb-3"><CortexBookmark /></div>
+        <p className="mb-3 text-[13px]"><button type="button" className={btn} onClick={() => openPractice(morningPractice(station, today, (routes ?? []).map((r) => ({ code: r.code, svc: r.svc ?? '', driver: r.driver })), plan.free, props.fleet ?? []))}>Practice: open a practice Cortex page</button> <span className="text-[var(--br-muted)]">Today's routes and drivers in a copy of Edit Route Assignments. Copy the swaps, run the bookmark there; nothing reaches Amazon.</span></p>
         <pre className="whitespace-pre-wrap rounded border border-[var(--br-line)] bg-[#fafafa] p-2 text-[13px]">{cortexTodo(plan) || 'Nothing to change yet.'}</pre>
         <p className="mt-1 text-[12px] text-[var(--br-muted)]">VTO and BUD drivers keep their block: change it to a VTO or BUD block, never delete it.</p>
       </>) : null}
