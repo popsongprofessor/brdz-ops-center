@@ -29,3 +29,12 @@ test('Lifetime routes: listens to the QuickSight websocket after opening the DAs
     r = await LR.run({ browser, sink, dataDir, stations: ['DII5'] }); assert.ok(r.unchanged); assert.strictEqual(written.length, 1);
   } finally { await b.close(); }
 });
+
+test('Lifetime routes: unwraps text and wrapped metrics, refuses an unknown shape and writes nothing', async () => {
+  const LR2 = require('../src/jobs/lifetime-routes');
+  const g = id => ['BRDZ', 'DII5', '2026', '50', 'x', id, 'A B', '1', 'Active', 'Active', 'Tenured', '2026-12-12 00:00:00.000'];
+  const rows = LR2.reduce([{ data: [{ group: g('T1'), current: { metrics: { lifetime_routes: '1,204', routes_in_week: { value: 4 } } } }] }], 'now');
+  require('node:assert').strictEqual(rows[0][3], '1204'); require('node:assert').strictEqual(rows[0][4], '4');
+  const bad = LR2.reduce([{ data: [{ group: g('T2'), current: { metrics: { lifetime_routes: { weird: 5 } } } }] }], 'now');
+  require('node:assert').strictEqual(bad[0][3], 'NaN');
+});

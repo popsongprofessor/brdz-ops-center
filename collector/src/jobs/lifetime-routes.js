@@ -20,6 +20,17 @@ const WS_HOOK = `(() => { if (window.__twfFrames) return; window.__twfFrames = [
   window.WebSocket.prototype = W.prototype; Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 }); })();`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// A QuickSight metric can be a number, text ("1,234") or an object wrapping the value under a known key: unwrap to a finite number,
+// else NaN (an unknown shape is refused and its key/type outline saved, never guessed).
+function num(v, depth = 0) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { const t = v.replace(/,/g, '').trim(); return t !== '' && isFinite(+t) ? +t : NaN; }
+  if (v && typeof v === 'object' && depth < 3) {
+    for (const k of ['value', 'v', 'sum', 'number', 'formattedValue', 'raw']) if (k in v) { const n = num(v[k], depth + 1); if (isFinite(n)) return n; }
+  }
+  return NaN;
+}
+const shape = v => v === null ? 'null' : Array.isArray(v) ? [shape(v[0])] : typeof v === 'object' ? Object.fromEntries(Object.keys(v).slice(0, 20).map(k => [k, shape(v[k])])) : typeof v;
 // rows from any QuickSight frames -> newest week per driver
 function reduce(frames, pulledAt) {
   const by = {};
@@ -36,10 +47,11 @@ function reduce(frames, pulledAt) {
       if (!/^DII[45]$/i.test(o.station_code) || !o.transporter_id) continue;     // column order check
       const k = o.station_code.toUpperCase() + '|' + o.transporter_id, wk = o.week_end || (o.reporting_year + '-W' + o.reporting_week);
       if (by[k] && by[k].wk >= wk) continue;
-      by[k] = { wk, row: [o.station_code.toUpperCase(), o.transporter_id, o.da_name.replace(/\s+/g, ' ').trim(), String(+m.lifetime_routes), m.routes_in_week == null ? '' : String(+m.routes_in_week), o.week_end, o.reporting_year + '-W' + o.reporting_week, o.tenure_status, o.driver_status, pulledAt] };
+      by[k] = { wk, sample: raw, row: [o.station_code.toUpperCase(), o.transporter_id, o.da_name.replace(/\s+/g, ' ').trim(), String(num(m.lifetime_routes)), m.routes_in_week == null ? '' : String(num(m.routes_in_week)), o.week_end, o.reporting_year + '-W' + o.reporting_week, o.tenure_status, o.driver_status, pulledAt] };
     }
   }
-  return Object.values(by).map(x => x.row).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]));
+  const vals = Object.values(by); reduce.lastSample = vals.length ? vals[0].sample : null;
+  return vals.map(x => x.row).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]));
 }
 
 async function capture(browser, { url, maxMs = 150000, quietMs = 8000 } = {}) {
@@ -79,6 +91,13 @@ async function run({ browser, sink, log = () => {}, dataDir = env('DATA_DIR', '/
   if (!rows.length) {
     if (frames.length) { const f = path.join(dataDir, 'lifetime-routes-unread.json'); fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(f, JSON.stringify(frames.slice(0, 3)).slice(0, 400000), { mode: 0o600 }); notes.push(frames.length + ' frame(s) came in but no rows matched; kept in ' + f); }
     log('lifetime-routes: no rows (' + notes.join('; ') + ')'); return { error: notes.join('; ') || 'no rows' };
+  }
+  const bad = rows.filter(r => !isFinite(+r[3]) || r[3] === '');
+  if (bad.length) {   // never write NaN counts; keep one redacted metrics sample (keys and value types only) to see the shape
+    const f = path.join(dataDir, 'lifetime-routes-shape.json'); fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(shape(reduce.lastSample || null)), { mode: 0o600 });
+    log(`lifetime-routes: REFUSED, ${bad.length} of ${rows.length} rows have no numeric lifetime routes (metric shape kept in ${f}); nothing written`);
+    return { error: 'lifetime routes not numeric' };
   }
   const newest = rows.reduce((w, r) => r[5] > w ? r[5] : w, ''), got = [...new Set(rows.map(r => r[0]))];
   const sf = path.join(dataDir, 'lifetime-routes.json'); let state = {}; try { state = JSON.parse(fs.readFileSync(sf, 'utf8')); } catch (e) {}
