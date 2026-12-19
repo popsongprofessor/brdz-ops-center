@@ -36,13 +36,14 @@ test('9mo weekly: two-station drivers summed, unrated blank, FICO 0 blank, appen
 
 test('9mo weekly: waits while unpublished or 9mo still filling; not before the week ends; dry run writes nothing', async () => {
   const w = [];
-  assert.deepStrictEqual(await NW.run({ sink: sink(w), now: WED, live: true, nm: fakeNm({}) }), { notPublished: true, week: 51 });
-  const r = await NW.run({ sink: sink(w), now: WED, live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')] }, ['POD']) });
+  assert.deepStrictEqual(await NW.run({ sink: sink(w), now: WED, live: true, nm: fakeNm({}) }), { notPublished: true, week: 51, missing: ['DII5', 'DII4'] });
+  assert.deepStrictEqual((await NW.run({ sink: sink(w), now: WED, live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')] }) })).missing, ['DII4']);   // half-published week: wait
+  const r = await NW.run({ sink: sink(w), now: WED, live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }, ['POD']) });
   assert.ok(r.waiting);
   assert.deepStrictEqual(await NW.run({ sink: sink(w), now: Date.parse('2026-12-19T15:00:00Z'), live: true, nm: fakeNm({}) }), { notYet: true });
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-'));
-  const d = await NW.run({ sink: sink(w), now: WED, live: false, dataDir, nm: fakeNm({ DII5: [row('p1', 'DII5')] }) });
+  const d = await NW.run({ sink: sink(w), now: WED, live: false, dataDir, nm: fakeNm({ DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }) });
   assert.ok(d.dryRun); assert.strictEqual(w.length, 0);
-  const late = await NW.run({ sink: sink(w), now: Date.parse('2026-12-23T23:05:00Z'), live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')] }, ['POD']) });   // Wed 6:05 PM ET: last try writes
+  const late = await NW.run({ sink: sink(w), now: Date.parse('2026-12-23T23:05:00Z'), live: true, nm: fakeNm({ DII5: [row('p1', 'DII5')], DII4: [row('p2', 'DII4')] }, ['POD']) });   // Wed 6:05 PM ET: last try writes
   assert.strictEqual(late.week, 51);
 });

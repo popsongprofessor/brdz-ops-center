@@ -75,8 +75,9 @@ async function run({ browser, sink, log = () => {}, now = Date.now(), nm, dataDi
     const q = (t, st) => `year=${t.year}&week=${t.week}&stationCode=${st}`;
     const pull = async t => { const out = []; for (const st of STATIONS) { const d = await n.req('GET', '/scorecard/drivers/overview?' + q(t, st)); (Array.isArray(d) ? d : (d && d.rows) || []).forEach(row => out.push({ station: st, row })); } return out; };
     let rows = await pull(target);
-    if (!rows.length && target.alt) { const t2 = Object.assign({}, target.alt, { start: target.start }); const r2 = await pull(t2); if (r2.length) { target = t2; rows = r2; } }
-    if (!rows.length) { log(`9mo weekly: W${target.week} ${target.year} not published yet`); return { notPublished: true, week: target.week }; }
+    if (!rows.length && target.alt) { const t2 = Object.assign({}, target.alt, { start: target.start }); const r2 = await pull(t2); if (r2.length > rows.length) { target = t2; rows = r2; } }
+    const missing = STATIONS.filter(st => !rows.some(x => x.station === st));
+    if (missing.length) { log(`9mo weekly: W${target.week} ${target.year} not published yet for ${missing.join(', ')}`); return { notPublished: true, week: target.week, missing }; }
     const ranges = [...new Set(rows.map(x => x.row.dateRange && String(x.row.dateRange.start).slice(0, 10)).filter(Boolean))];
     if (ranges.length && !ranges.includes(target.start)) throw new Error(`9mo W${target.week} starts ${ranges.join('/')}, expected ${target.start}`);
     const waiting = [];
