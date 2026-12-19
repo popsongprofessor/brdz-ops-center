@@ -8,7 +8,8 @@
  * Channels: STANDUP_CHANNEL_DII4 / STANDUP_CHANNEL_DII5 settings, else the ids built in below.
  */
 const API = 'https://discord.com/api/v10'
-const STANDUP_CHANNELS = { DII4: '', DII5: '' }
+// Clifford Dec 19 2026: the stand-up goes to each station's #VTO channel.
+const STANDUP_CHANNELS = { DII4: '1532467812306649232', DII5: '1510351839239864430' }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 const HINT = { 401: 'the bot token is wrong or was reset (re-paste DISCORD_BOT_TOKEN)', 403: 'the bot cannot post in this channel (give BRDZ Robot View Channel, Send Messages and Attach Files)', 404: 'channel not found (wrong channel id, or the bot is not in that server)' }
 

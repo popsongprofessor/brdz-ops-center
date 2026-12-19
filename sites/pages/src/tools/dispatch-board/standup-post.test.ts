@@ -6,9 +6,9 @@ describe('stand-up post function', () => {
   afterEach(() => vi.unstubAllGlobals())
   const req = (fields: Record<string, string | Blob>) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.append(k, v); return new Request('https://x.test/api/standup-post', { method: 'POST', body: f }) }
 
-  it('refuses without a channel for the station', async () => {
-    const res = await onRequestPost({ request: req({ station: 'DII4', text: 'hi' }), env: { DISCORD_BOT_TOKEN: 't' } })
-    expect(res.status).toBe(503)
+  it('refuses a bad station', async () => {
+    const res = await onRequestPost({ request: req({ station: 'DII9', text: 'hi' }), env: { DISCORD_BOT_TOKEN: 't' } })
+    expect(res.status).toBe(400)
   })
 
   it('posts the image to the channel with mentions off and returns a link', async () => {
