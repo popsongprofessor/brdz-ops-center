@@ -168,6 +168,10 @@ async function run({ browser, sink, station, trigger = 'auto', log = () => {}, a
         log(`pace-check ${station}: ${pc.out.count.behind} behind > 60 min, ${pc.out.count.near} within 0-60 min, ${pc.out.rows.length} routes`);
       } catch (e) { log(`pace-check ${station}: not written: ${e.message}`); }
     }
+    if (env('EFF_LEADERBOARDS', '1') !== '0') {   // never lets a leaderboard problem touch the Late RTS update
+      try { await require('./efficiency').afterLiveUpdate({ station, snap: result.snap, capEnd: result.capEnd, dataDir, log }); }
+      catch (e) { log(`efficiency ${station}: leaderboard not posted: ${e.message}`); }
+    }
     return { snap: result.snap };
   }
   // Failed: like Grok, only note the failure on today's good row (the page keeps showing the last good update).

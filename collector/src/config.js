@@ -63,6 +63,12 @@ const TIMETABLE = [
   { job: 'day-of-ops', stations: ['DII4'], at: fiveMin('6:30', '7:30').concat(fiveMin('8:45', '10:00')) },
   // Driver Reminders compile (Grok: 10:30 AM local per station). Practice mode: no phones, no texts.
   { job: 'reminders', stations: ['DII5', 'DII4'], at: ['10:30', '11:45'] },   // 11:45 = CDF re-check (Amazon's CDF post often comes after 10:30)
+  // Efficiency Discord posts (Grok/Moonwood), station-local: route plan + opt-in (DII5 10:25 so it goes ahead of the 10:30 reminders
+  // capture), ❤️ sign-ups after the opt-in cutoff, end-of-day summary 11:20 PM ET. Leaderboards ride on the Late RTS updates.
+  { job: 'eff-morning', stations: ['DII5'], at: ['10:25'] },
+  { job: 'eff-morning', stations: ['DII4'], at: ['11:00'] },
+  { job: 'eff-signups', stations: ['DII5', 'DII4'], at: ['12:15'] },
+  { job: 'eff-eod', stations: ['DII5'], at: ['23:20'] },
   // Van Affinity history: append today's DVIC driver-van rows (Grok: 3:05 PM ET). No browser.
   { job: 'van-history', stations: ['DII5'], at: ['15:05'] },
   { job: 'love-letter', stations: ['DII5', 'DII4'], at: ['22:30', '1:00'] },
