@@ -6,7 +6,7 @@ export const PACE_REASONS: Record<string, [string, string]> = {
   earlier: ['Behind from earlier', 'earlier'],
 }
 
-export interface PaceDriver { name: string; role?: string; routes?: number }
+export interface PaceDriver { name: string; role?: string; routes?: number; tid?: string }
 export interface PaceRow {
   code: string
   name?: string

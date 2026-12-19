@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STATIONS, type StationId } from '../../config/stations'
 import { POLL_MS } from '../../config/timing'
 import { useStation } from '../../context/StationContext'
 import { btn, Crumbs, EmptyState, Note, StatCard } from '../../components/ui'
-import { clock, hm, localMinutes } from '../../lib/time'
+import { clock, hm, localMinutes, todayIn } from '../../lib/time'
 import { usePolling } from '../../lib/usePolling'
 import { loadLateRts, submitLateRefresh } from './api'
 import { LateRtsMap } from './LateRtsMap'
+import { isBehind, loadPace, type PaceLoad, type PaceRowX } from './pace'
+import { BehindBadge, PaceDetails, TextStatus } from './PaceDetails'
 import {
   CI_SRC,
   dotLegend,
@@ -43,6 +45,8 @@ export function LateRtsPage() {
   const [paceOn, setPaceOn] = useState(readPace)
   const [swapOn, setSwapOn] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [pace, setPace] = useState<PaceLoad | null>(null)
+  const [paceOpen, setPaceOpen] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [myAsk, setMyAsk] = useState<{ id: string; station: StationId; at: number; pulledBefore: number } | null>(null)
   const dataRef = useRef<LateLoad | null>(null)
@@ -52,9 +56,19 @@ export function LateRtsPage() {
   useEffect(() => {
     picked.current = false
     setSelected(null)
+    setPaceOpen(null)
+    setPace(null)
     dataRef.current = null
     setData(null)
   }, [station])
+
+  useEffect(() => {
+    let live = true
+    loadPace(station, todayIn(cfg.tz))
+      .then((next) => { if (live) setPace(next) })
+      .catch(() => { if (live) setPace((old) => old ?? { data: null, texts: [], textsOk: false, error: 'could not read the pace data' }) })
+    return () => { live = false }
+  }, [station, tick, cfg.tz])
 
   useEffect(() => {
     let live = true
@@ -88,6 +102,29 @@ export function LateRtsPage() {
   if (canSwap && swapOn && view) view = swapView(view)
 
   const notes = view ? buildNotes(view, mode, paceOff, station, data, ask) : []
+
+  // Pace Check rows for routes still on the road (the map's "done" routes are never texted)
+  const paceView = mode === 'live' && view && view.status !== 'failed' ? view : null
+  const paceBy = useMemo(() => {
+    const m = new Map<string, PaceRowX>()
+    if (!paceView || !pace?.data) return m
+    const open = new Set(paceView.routes.filter((r) => r.risk !== 'done').map((r) => r.code))
+    for (const r of pace.data.rows) if (open.has(r.code) && isBehind(r)) m.set(r.code, r)
+    return m
+  }, [paceView, pace])
+  let paceBlock = ''
+  if (paceView && pace?.data) {
+    const a = Date.parse(pace.data.pulledAt || '')
+    const b = paceView.pulledAt ? +new Date(paceView.pulledAt) : NaN
+    if (!(Math.abs(a - b) <= 2 * 60000)) paceBlock = `The pace check is from ${clock(a, cfg.tz)} but the map is from ${clock(b, cfg.tz)} ${cfg.zone}. Sending waits until both come from the same update.`
+  }
+  if (paceView && pace && !pace.textsOk && !paceBlock) paceBlock = 'The text log could not be read, so the 2-hour limit cannot be checked. Try again in a minute.'
+  if (paceView && pace) {
+    if (pace.error) notes.push({ text: `Pace check: ${pace.error}.`, kind: 'warn' })
+    else if (!pace.data) notes.push({ text: 'No pace check for today yet. It is built right after each on-the-road update.', kind: 'info' })
+    else if (paceBy.size) notes.push({ text: `${paceBy.size} driver${paceBy.size === 1 ? ' is' : 's are'} on pace to finish more than 60 min past their 10-hour mark. Press Details in the Pace check column to see why and text them.`, kind: 'pace' })
+    if (paceBlock && paceBy.size) notes.push({ text: paceBlock, kind: 'warn' })
+  }
 
   async function onRefreshClick() {
     if (!data || refreshing) return
@@ -146,7 +183,8 @@ export function LateRtsPage() {
       ) : view.status === 'failed' ? (
         <EmptyState title={`The ${clock(view.pulledAt, cfg.tz)} ${cfg.zone} pull from Cortex failed.`} detail={`${view.reason ? `${view.reason}. ` : ''}The next scheduled update will try again, or press Refresh.`} bad />
       ) : (
-        <LateBody snap={view} mode={mode} station={station} tz={cfg.tz} zone={cfg.zone} selected={selected} onSelect={setSelected} />
+        <LateBody snap={view} mode={mode} station={station} tz={cfg.tz} zone={cfg.zone} selected={selected} onSelect={setSelected}
+          pace={{ by: paceBy, texts: pace?.texts ?? [], asOfTxt: pace?.data?.asOfTxt, block: paceBlock, open: paceOpen, setOpen: setPaceOpen, onSent: refresh }} />
       )}
     </>
   )
@@ -174,7 +212,10 @@ function buildNotes(view: LrSnap, mode: string, paceOff: boolean, station: Stati
   return notes
 }
 
-function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
+interface PaceProps { by: Map<string, PaceRowX>; texts: PaceLoad['texts']; asOfTxt?: string; block: string; open: string | null; setOpen: (code: string | null) => void; onSent: () => void }
+
+function LateBody({ snap, mode, station, tz, zone, selected, onSelect, pace }: {
+  pace: PaceProps
   snap: LrSnap
   mode: 'pre' | 'live'
   station: StationId
@@ -191,6 +232,11 @@ function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
   const areas = snap.recs.areas ?? []
   const rescues = snap.recs.rescues ?? []
   const swaps = snap.recs.swaps ?? []
+  const openPace = (code: string) => {
+    pace.setOpen(code)
+    setTimeout(() => document.querySelector(`tr[data-pace="${code}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+  }
+  const cols = live ? 9 : 8
   return (
     <>
       <div className="mb-3.5 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
@@ -212,7 +258,7 @@ function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
           </div>
         </div>
         <div className={`flex min-w-0 flex-1 basis-80 flex-col gap-3 lg:h-full lg:overflow-y-auto ${selected ? 'lg:[&>*:last-child]:order-first' : ''}`}>
-          {selected ? <Detail route={chosen} tz={tz} /> : null}
+          {selected ? <Detail route={chosen} tz={tz} paceRow={live && chosen ? pace.by.get(chosen.code) : undefined} onPace={openPace} /> : null}
           <section className="rounded-xl border border-[var(--br-line)] bg-white p-3.5">
             <h3 className="mb-2 text-[15px] font-extrabold">Possible sweeper areas</h3>
             {areas.length === 0 ? <p className="text-[13px] text-[var(--br-muted)]">No area looks like it needs a sweeper right now: every at-risk route has shorter routes close by.</p> : null}
@@ -248,21 +294,24 @@ function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
               ))}
             </section>
           ) : null}
-          {!selected ? <Detail route={null} tz={tz} /> : null}
+          {!selected ? <Detail route={null} tz={tz} onPace={openPace} /> : null}
         </div>
       </div>
       <div className="overflow-x-auto rounded-xl border border-[var(--br-line)] bg-white">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
-              {(live ? ['Route', 'Driver', 'Risk', 'Stops', 'Pace', 'Proj. clock-out', '10-hr limit', 'Margin'] : ['Route', 'Driver', 'Risk', 'Length', 'Clock-in', 'Proj. clock-out', 'Margin', 'Scorecard']).map((h) => (
+              {(live ? ['Route', 'Driver', 'Risk', 'Stops', 'Pace', 'Proj. clock-out', '10-hr limit', 'Margin', 'Pace check'] : ['Route', 'Driver', 'Risk', 'Length', 'Clock-in', 'Proj. clock-out', 'Margin', 'Scorecard']).map((h) => (
                 <th key={h} className="whitespace-nowrap border-b border-[var(--br-line)] bg-[#fafafb] px-3 py-2.5 text-left text-xs font-bold text-[var(--br-muted)]">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.code} data-code={row.code} className={`cursor-pointer hover:bg-[#fafafb] ${selected === row.code ? 'bg-[#fff5f6]' : ''}`} onClick={() => onSelect(row.code)}>
+            {rows.map((row) => {
+              const pr = live ? pace.by.get(row.code) : undefined
+              return (
+              <Fragment key={row.code}>
+              <tr data-code={row.code} className={`cursor-pointer hover:bg-[#fafafb] ${selected === row.code ? 'bg-[#fff5f6]' : ''}`} onClick={() => onSelect(row.code)}>
                 <td className="border-b border-[#f0f1f3] px-3 py-2"><span className="mr-1.5 inline-block size-[11px] rounded-full border border-white shadow" style={{ background: row.risk === 'done' ? '#9CA3AF' : marginColor(row.margin) }} /><b>{row.code}{row.nurseryLevel ? ' N' : ''}</b></td>
                 <td className="border-b border-[#f0f1f3] px-3 py-2">{row.driver || '(unassigned)'}</td>
                 <td className="border-b border-[#f0f1f3] px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${chip(row.risk)}`}>{RISK_LABEL[row.risk] ?? row.risk}</span></td>
@@ -282,8 +331,26 @@ function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
                 )}
                 <td className="border-b border-[#f0f1f3] px-3 py-2">{marginTxt(row.margin)}</td>
                 {!live ? <td className="border-b border-[#f0f1f3] px-3 py-2">{row.hist ? `${row.hist.status || ''}${row.hist.eff != null ? ` ${row.hist.eff >= 0 ? '+' : ''}${row.hist.eff}` : ''}` : 'no history'}</td> : null}
+                {live ? (
+                  <td className="whitespace-nowrap border-b border-[#f0f1f3] px-3 py-2">
+                    {pr ? (
+                      <span className="inline-flex items-center gap-2">
+                        <BehindBadge row={pr} />
+                        <button type="button" className="cursor-pointer border-0 bg-transparent font-extrabold text-[var(--br-red)]" aria-expanded={pace.open === row.code} onClick={(e) => { e.stopPropagation(); pace.setOpen(pace.open === row.code ? null : row.code) }}>{pace.open === row.code ? 'Hide' : 'Details'}</button>
+                      </span>
+                    ) : null}
+                    {pr ? <div><TextStatus station={station} row={pr} texts={pace.texts} tz={tz} zone={zone} /></div> : null}
+                  </td>
+                ) : null}
               </tr>
-            ))}
+              {pr && pace.open === row.code ? (
+                <tr data-pace={row.code}><td colSpan={cols} className="border-b border-[var(--br-line)] bg-[#fafafa] px-3 py-3">
+                  <PaceDetails key={`${row.code}-${pr.done}`} station={station} row={pr} texts={pace.texts} tz={tz} zone={zone} asOfTxt={pace.asOfTxt} sendBlock={pace.block} onSent={pace.onSent} />
+                </td></tr>
+              ) : null}
+              </Fragment>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -294,7 +361,7 @@ function LateBody({ snap, mode, station, tz, zone, selected, onSelect }: {
   )
 }
 
-function Detail({ route, tz }: { route: LrRoute | null; tz: string }) {
+function Detail({ route, tz, paceRow, onPace }: { route: LrRoute | null; tz: string; paceRow?: PaceRowX; onPace: (code: string) => void }) {
   if (!route) return <section className="rounded-xl border border-[var(--br-line)] bg-white p-3.5 text-[13px] text-[var(--br-muted)]">Click a route on the map or in the list to see its details.</section>
   const facts: [string, string][] = [
     ['Clock-in', `${clock(route.clockIn, tz)} (${CI_SRC[route.clockInSrc ?? ''] ?? route.clockInSrc ?? ''}${route.clockInMatch && route.clockInMatch !== 'name' ? `, matched by ${route.clockInMatch}` : ''}${route.sheetStandup ? `; sheet says ${route.sheetStandup}` : ''})`],
@@ -316,6 +383,12 @@ function Detail({ route, tz }: { route: LrRoute | null; tz: string }) {
         {facts.map(([k, v]) => <div key={k} className="rounded-lg bg-[#f6f7f9] px-2.5 py-2"><div className="text-[11px] font-bold text-[var(--br-muted)]">{k}</div><div className="font-extrabold">{v}</div></div>)}
       </div>
       {route.reasons.length ? <div>{route.reasons.join(' · ')}</div> : null}
+      {paceRow ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--br-line)] pt-2.5">
+          <BehindBadge row={paceRow} />
+          <button type="button" className={btn} onClick={() => onPace(route.code)}>Pace details & text</button>
+        </div>
+      ) : null}
     </section>
   )
 }
