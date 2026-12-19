@@ -247,20 +247,23 @@
     var dt = new Date(Date.UTC(+dm[1], +dm[2] - 1, +dm[3])), wd = dt.getUTCDay();
     var head = WD[wd] + ', ' + MON[dt.getUTCMonth()] + ' ' + dt.getUTCDate();
     if (!/\/scheduling\/calendar-view/.test(location.pathname)) { finish('Open Cortex > Scheduling (the week calendar) for ' + head + ', then press this bookmark again.'); return; }
-    var heads = Array.from(document.querySelectorAll('button')).filter(function (b) { return /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}$/.test(b.textContent.trim()); });
+    var heads = Array.from(document.querySelectorAll('a[role=button], button')).filter(function (b) { return /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}$/.test(b.textContent.trim()); });
     var col = heads.map(function (b) { return b.textContent.trim(); }).indexOf(head);
     if (heads.length !== 7 || col < 0) { finish('This page does not show ' + head + '. Switch Cortex to Week view on the week with ' + head + ', then press this bookmark again.'); return; }
     var stationSel = document.querySelector('select, [role=combobox]');
-    var links = Array.from(document.querySelectorAll('p[title] > a[role=button]'));
+    /* Cortex re-renders rows after each popover closes, so look names and boxes up again every time. */
+    function links() { return Array.from(document.querySelectorAll('p[title] > a[role=button]')).filter(function (a) { return !/^\s*Auto-roster\s*$/i.test(a.textContent); }); }
+    function cellFor(exact) { var a = links().find(function (x) { return x.textContent === exact; }); return a ? cellOf(a) : null; }
     function rowOf(a) { var r = a; for (var k = 0; k < 6 && r; k++) r = r.parentElement; return r; }
     function cellOf(a) { var r = rowOf(a); var days = r && r.children[1] && r.children[1].children[0]; return days && days.children.length === 7 ? days.children[col] : null; }
     function findPerson(name) {
-      var sc = links.map(function (a) { return { a: a, s: scoreName(name, a.textContent.replace(/\s+/g, ' ').trim()).s }; }).filter(function (x) { return x.s > 0; }).sort(function (x, y) { return y.s - x.s; });
+      var sc = links().map(function (a) { return { a: a, s: scoreName(name, a.textContent.replace(/\s+/g, ' ').trim()).s }; }).filter(function (x) { return x.s > 0; }).sort(function (x, y) { return y.s - x.s; });
       if (!sc.length || sc[0].s < 5) return { why: 'not on this schedule' };
       if (sc[1] && sc[1].s === sc[0].s) return { why: 'more than one person matches this name' };
-      return { a: sc[0].a, name: sc[0].a.textContent.replace(/\s+/g, ' ').trim() };
+      return { a: sc[0].a, exact: sc[0].a.textContent, name: sc[0].a.textContent.replace(/\s+/g, ' ').trim() };
     }
-    function chips(cell) { return Array.from(cell.querySelectorAll('[aria-haspopup=dialog]')); }
+    /* a shift or block on a day = the box 3 levels above its P[title] lines (time, route name) */
+    function chips(cell) { var set = []; Array.from(cell.querySelectorAll('p[title]')).forEach(function (p) { var x = p.parentElement && p.parentElement.parentElement && p.parentElement.parentElement.parentElement; if (x && cell.contains(x) && set.indexOf(x) < 0) set.push(x); }); return set; }
     function cellText(cell) { return (cell.innerText || '').replace(/\s+/g, ' ').trim(); }
     function outside() { press(document.querySelector('h1') || document.body); }
     function popover() {
@@ -281,7 +284,8 @@
       return out;
     }
     function hover(el) { ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (t) { el.dispatchEvent(new MouseEvent(t, { bubbles: t.indexOf('enter') < 0, cancelable: true, view: window })); }); }
-    function plusOf(cell) { return Array.from(cell.querySelectorAll('div, span, button')).find(function (e) { return e.children.length === 0 && e.textContent.trim() === '+' && e.getClientRects().length; }) || null; }
+    /* the + is an icon-only box on the right of the day, shown on hover but clickable anyway */
+    function plusOf(cell) { var R = cell.getBoundingClientRect(); var c = Array.from(cell.querySelectorAll('div')).filter(function (d) { return !d.querySelector('p') && d.querySelector('svg'); }); var right = c.filter(function (d) { return d.getBoundingClientRect().left > R.left + R.width * 0.5; }); var pick = (right.length ? right : c).sort(function (x, y) { return y.getBoundingClientRect().width - x.getBoundingClientRect().width; })[0]; return pick || null; }
     function menuItem(kind) {
       var anchor = Array.from(document.querySelectorAll('p, span, div')).find(function (e) { return e.children.length === 0 && /^Apply single shift$/.test(e.textContent.trim()) && e.getClientRects().length; });
       if (!anchor) return null;
@@ -300,7 +304,8 @@
       var cell = cellOf(f.a); if (!cell) { plan.push({ r: r, kind: kind, name: f.name, why: 'could not find their ' + head + ' box' }); continue; }
       cell.scrollIntoView({ block: 'center' }); await sleep(150);
       var pk = await peek(cell); outside(); await sleep(250);
-      var base = { r: r, kind: kind, a: f.a, cell: cell, name: f.name };
+      var base = { r: r, kind: kind, exact: f.exact, name: f.name };
+      cell = cellFor(f.exact) || cell; base.cell = cell;
       if (pk.why) plan.push(Object.assign(base, { why: pk.why }));
       else if (pk.empty) plan.push(Object.assign(base, { why: 'no shift on ' + head + ': left alone' }));
       else if (pk.shift.toUpperCase() === kind) plan.push(Object.assign(base, { done: true, why: 'already ' + kind }));
@@ -322,7 +327,8 @@
     var done = 0, bad = 0;
     for (var i = 0; i < go.length; i++) {
       if (stop) break;
-      var x = go[i], cell = x.cell;
+      var x = go[i], cell = cellFor(x.exact);
+      if (!cell) { log(x.name + ': could not find their box again', '#b91c1c'); bad++; continue; }
       cell.scrollIntoView({ block: 'center' }); await sleep(200);
       var res = await oneShift(x, cell);
       cell.style.outline = '3px solid ' + (res.ok ? '#16a34a' : '#dc2626');
@@ -342,20 +348,21 @@
         var del = pk.pop.querySelector('button[aria-label="Delete shift assignment"]');
         if (!del) { outside(); return { why: 'no delete button on their shift' }; }
         press(del);
-        var gone = await waitFor(function () { return !chips(cell).length; }, 4000);
+        var gone = await waitFor(function () { var c2 = cellFor(x.exact); return c2 && !chips(c2).length; }, 4000);
         if (!gone) { outside(); return { why: 'Driver shift did not delete; check them by hand', stopAll: true }; }
         outside(); await sleep(400);
       }
+      cell = cellFor(x.exact) || cell;
       var pl0 = await waitFor(function () { hover(cell); return plusOf(cell); }, 2500);
       if (!pl0) return { why: 'Driver shift deleted, but the + button did not show. Add ' + x.kind + ' by hand', stopAll: true };
       press(pl0);
       var item = await waitFor(function () { return menuItem(x.kind); }, 3000);
       if (!item) { outside(); return { why: 'Driver shift deleted, but ' + x.kind + ' was not in the shift list. Add it by hand', stopAll: true }; }
       press(item);
-      var shown = await waitFor(function () { return chips(cell).length; }, 5000);
+      var shown = await waitFor(function () { var c2 = cellFor(x.exact); return c2 && chips(c2).length; }, 5000);
       outside(); await sleep(300);
       if (!shown) return { why: x.kind + ' did not show after applying: check them by hand', stopAll: true };
-      var after = await peek(cell); outside(); await sleep(200);
+      var after = await peek(cellFor(x.exact) || cell); outside(); await sleep(200);
       return after.shift && after.shift.toUpperCase() === x.kind ? { ok: true } : { why: 'the day now shows "' + (after.shift || '?') + '", not ' + x.kind + ': check them by hand', stopAll: true };
     }
   }
