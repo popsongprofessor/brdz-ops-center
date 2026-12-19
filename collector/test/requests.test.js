@@ -149,3 +149,16 @@ test('pace-texts: plans with Grok rules, claims before sending, never texts twic
   assert.strictEqual(sent.length, 1);
   assert.ok(!JSON.stringify(f.writes).includes('5550123'), 'no phone number in the sheet rows');
 });
+
+test('pace-texts: refuses a route the map shows as finished; markFinished clears its flag', () => {
+  const PC = require(require('path').join(require('../src/config').LEGACY, 'pace-check', 'src', 'pc-shared.js'));
+  const { markFinished } = require('../src/jobs/late-rts');
+  const v1 = { rows: [{ code: 'CX1', status: 'flag', over: 90, projOut: 1300, msg: 'x', plan: [], act: [] }, { code: 'CX2', status: 'flag', over: 90, projOut: 1300 }], count: { flag: 2 } };
+  markFinished(v1, { routes: [{ code: 'CX1', risk: 'done' }, { code: 'CX2', risk: 'high' }] });
+  assert.strictEqual(v1.rows[0].status, 'done'); assert.strictEqual(v1.rows[0].finished, true); assert.strictEqual(v1.rows[0].msg, undefined);
+  assert.strictEqual(v1.rows[1].status, 'flag'); assert.deepStrictEqual(v1.count, { done: 1, flag: 1 });
+  const now = Date.parse('2026-12-16T21:00:00Z');
+  const p = PC.planSend({ request_id: 'P9', station: 'DII5', route_code: 'CX1', driver_key: '', phone_type: 'personal', message: 'Hi there, pace check on CX1 please speed up.', ms: now },
+    { data: { rows: v1.rows }, log: [], phones: { route: {}, personal: {} }, mode: 'live', now });
+  assert.strictEqual(p.status, 'failed'); assert.match(p.why, /finished/);
+});

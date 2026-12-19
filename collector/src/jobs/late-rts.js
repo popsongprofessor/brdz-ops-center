@@ -112,13 +112,24 @@ function build(st, cap, ctx, prevRows, { now = Date.now() } = {}) {
 // Pace Check (Dispatch page "Pace Check"): Grok's step 6a v2 after every good on-road update. Same inputs: the update's history
 // record (built in memory, as onroad-history.js would save it) + today's stand-ups. One row per station on "BRDZ Pace Check Data".
 const PACE_SHEET = '1vL_RuEbMppLA07juO8ztXLbyMNjpzBHIYekg3dDneQo', PC_CHUNK = 45000, PC_COLS = 8;
+// A route the map shows as finished (Cortex routeStatus COMPLETED, or every drop done) is never "behind": pace-check-core only
+// checks done >= total, so a route closed with 1-2 stops left stayed flagged (12/18: 34 of 39 flags). Mark it done here so the
+// page shows no Details/Send for it and the sender refuses it (finished=true).
+function markFinished(v1, snap) {
+  const done = new Set(((snap && snap.routes) || []).filter(r => r.risk === 'done').map(r => r.code));
+  if (!done.size) return v1;
+  let n = 0;
+  v1.rows.forEach(r => { if (done.has(r.code) && r.status !== 'done') { r.status = 'done'; r.finished = true; delete r.plan; delete r.act; delete r.msg; n++; } });
+  if (n) { const c = {}; v1.rows.forEach(r => { c[r.status] = (c[r.status] || 0) + 1; }); v1.count = c; }
+  return v1;
+}
 function paceRow(st, cap, snap, ctx, capEnd, now = Date.now()) {
   const H = require(path.join(P, 'onroad-history.js')), PC = require(path.join(P, 'pace-check-core.js'));
   const E = require(path.join(LEGACY, 'pace-check', 'pipeline', 'pc-enrich.js'));
   const rec = { v: 1, meta: { station: st, etDate: parts(capEnd, 'America/New_York').date, stationDate: parts(capEnd, STATIONS[st].tz).date, capturedAt: new Date(capEnd).toISOString(), builtAt: new Date(now).toISOString(), manual: false },
     summary: snap.summary || null, routes: snap.routes || [], capture: H.captureSubset(cap) };
   const standups = ((ctx && ctx.standups) || []).map(x => ({ name: x.name, standup: x.standup, wave: x.wave }));
-  const out = E.enrich(PC.compute({ station: st, rec, standups, source: 'collector' }), rec);
+  const out = E.enrich(markFinished(PC.compute({ station: st, rec, standups, source: 'collector' }), snap), rec);
   out.builtAt = new Date(now).toISOString(); out.standupsFrom = standups.length ? 'sign-out TODAY' : null;
   let j = JSON.stringify(out);
   const shed = [x => x.rows.forEach(r => { if (r.status !== 'flag') { delete r.plan; delete r.act; } }), x => { x.rows = x.rows.filter(r => r.status === 'flag' || r.status === 'watch'); x.notes.push('Routes that are fine were left out to fit the sheet.'); }];
@@ -194,4 +205,4 @@ async function runPre({ browser, sink, station, log = () => {}, archive, origin 
   return { snap: result.snap };
 }
 
-module.exports = { paceRow, PACE_SHEET, captureScript, capture, build, buildPre, context, rowOp, run, runPre, REASONS, BUDGET_MIN };
+module.exports = { paceRow, markFinished, PACE_SHEET, captureScript, capture, build, buildPre, context, rowOp, run, runPre, REASONS, BUDGET_MIN };
