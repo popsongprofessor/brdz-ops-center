@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Scheduling</h1>
+<!-- Fake Cortex > Scheduling week view for cortex-helper.js shift mode. Shape from cortex-era/schedule-page.md. -->
+<div id="heads"></div><div id="grid"></div><div id="layer"></div>
+<script>
+var DAYS=['Sun, Dec 13','Mon, Dec 14','Tue, Dec 15','Wed, Dec 16','Thu, Dec 17','Fri, Dec 18','Sat, Dec 19'];
+DAYS.forEach(function(d){var b=document.createElement('button');b.textContent=d;heads.appendChild(b);});
+// people: day 6 (Sat) state
+var P=[['Ana  Maria Alpha',{shift:'Driver • 10:05 AM • 10h'}],['Ben Beta',{shift:'Driver • 10:05 AM • 10h',block:'Standard Parcel - Large Van'}],['Cy Gamma',{shift:'Dispatch'}],['Dee Delta',{shift:'VTO'}],['Eve Echo',null]];
+window.__state={}; window.__log=[];
+P.forEach(function(p){ var name=p[0]; __state[name]=p[1];
+  var row=document.createElement('div'); row.id='';
+  row.innerHTML='<div><div><div><div><p title="'+name+'"><a role="button" tabindex="0">'+name+'</a></p></div></div></div></div><div><div></div></div>';
+  var days=row.children[1].children[0];
+  for(var i=0;i<7;i++){ var c=document.createElement('div'); c.style.cssText='display:inline-block;width:120px;height:40px;border:1px solid #ccc;position:relative'; days.appendChild(c); if(i===6){ c.dataset.name=name; draw(c); } }
+  grid.appendChild(row);
+});
+function draw(c){ var st=__state[c.dataset.name]; c.innerHTML=''; if(st){ var ch=document.createElement('div'); ch.innerHTML='<div><div><p title="t">'+(st.block?'12:15 PM':'10:05 AM')+'</p>'+(st.block?'<p title="b">'+st.block+'</p>':'')+'</div></div>'; ch.onclick=function(){openPop(c)}; c.appendChild(ch);} var plus=document.createElement('div'); plus.style.cssText='position:absolute;right:0;top:0;width:30px;height:38px;opacity:0'; plus.innerHTML='<span><svg width="10" height="10"><path d="M0 5h10M5 0v10"/></svg></span>'; plus.onclick=function(){openMenu(c)}; c.appendChild(plus); c.onmouseover=function(){plus.style.opacity='1'}; }
+function closeAll(){ layer.innerHTML=''; document.querySelectorAll('[data-name]').forEach(function(c){ var n=c.cloneNode(false); c.replaceWith(n); draw(n); }); }
+document.querySelector('h1').addEventListener('click',closeAll);
+function openPop(c){ closeAll(); var st=__state[c.dataset.name]; var d=document.createElement('div'); d.setAttribute('role','dialog');
+  d.innerHTML=(st.block?'<div>Work Block</div><div>'+st.block+'</div><button type="button">Unassign work block</button>':'')+'<div>Shift</div><div>'+st.shift+'</div>'+(st.block?'':'<button type="button" aria-label="Delete shift assignment"></button>')+'<div>Published to AtoZ</div><button type="button"><span>Repeat every week</span></button><button type="button">Add a comment</button>';
+  var del=d.querySelector('[aria-label="Delete shift assignment"]'); if(del) del.onclick=function(){ __log.push('delete '+c.dataset.name+' '+st.shift); __state[c.dataset.name]=null; closeAll(); setTimeout(function(){draw(c)},200); };
+  layer.appendChild(d); }
+function openMenu(c){ closeAll(); var d=document.createElement('div'); d.innerHTML='<button>Apply weekly pattern</button><div><p>Apply single shift</p><div>'+['Unavailable','(temp) Cycle 0','BUD','Dispatch','Driver • 10:05 AM • 10h','VTO'].map(function(n){return '<button type="button"><div><span><p title="'+n+'">'+n+'</p></span></div></button>'}).join('')+'</div></div>';
+  d.querySelectorAll('button p[title]').forEach(function(p){ p.closest('button').onclick=function(){ var n=p.getAttribute('title'); __log.push('apply '+c.dataset.name+' '+n); if(__state[c.dataset.name]) { __state[c.dataset.name]._two=true; } __state[c.dataset.name]={shift:n}; closeAll(); setTimeout(function(){draw(c)},300); }; });
+  layer.appendChild(d); }
+</script></body></html>

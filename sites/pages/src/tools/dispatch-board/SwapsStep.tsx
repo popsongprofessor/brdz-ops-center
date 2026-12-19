@@ -4,7 +4,7 @@ import type { StationId } from '../../config/stations'
 import { btn, btnPrimary } from '../../components/ui'
 import { fetchSheetObjects } from '../../lib/gviz'
 import { nameKey } from './roster'
-import { awardsKey, cortexTodo, EMPTY_AWARDS, planSwaps, scheduleToday, swapPayload, type Awards, type SchedPerson } from './swaps'
+import { awardsKey, cortexTodo, EMPTY_AWARDS, planSwaps, scheduleToday, shiftPayload, swapPayload, type Awards, type SchedPerson } from './swaps'
 import { CortexBookmark } from './CortexBookmark'
 import { morningPractice, openPractice } from './practice'
 import type { VaFleetVan } from '../van-affinity/engine'
@@ -35,6 +35,7 @@ export function SwapsStep(props: {
   const [addName, setAddName] = useState('')
   const [copied, setCopied] = useState(false)
   const [sent, setSent] = useState('')
+  const [shiftSent, setShiftSent] = useState('')
 
   useEffect(() => {
     setAwards(readJson(awardsKey(station, today), EMPTY_AWARDS))
@@ -87,6 +88,11 @@ export function SwapsStep(props: {
     if (!plan) return
     const p = swapPayload(plan, station, today)
     try { await navigator.clipboard.writeText(JSON.stringify(p)); setSent(`Copied ${p.rows.length} swap${p.rows.length === 1 ? '' : 's'}. In Cortex Edit Route Assignments for today, press the BRDZ Roster bookmark.`) } catch { setSent('Could not copy. Allow clipboard access and try again.') }
+  }
+  async function copyShifts() {
+    if (!plan) return
+    const p = shiftPayload(plan, station, today)
+    try { await navigator.clipboard.writeText(JSON.stringify(p)); setShiftSent(`Copied ${p.rows.length} VTO / BUD change${p.rows.length === 1 ? '' : 's'}. On Cortex > Scheduling (Week view), press the BRDZ Roster bookmark.`) } catch { setShiftSent('Could not copy. Allow clipboard access and try again.') }
   }
   async function copyTodo() {
     if (!plan) return
@@ -183,11 +189,15 @@ export function SwapsStep(props: {
           <button type="button" className={btnPrimary} disabled={!plan.needs.some((n) => n.to)} onClick={() => { void copySwaps() }}>Approve & copy swaps for Cortex</button>
           <span className="text-[13px] text-[var(--br-muted)]" role="status">{sent}</span>
         </div>
-        <p className="mb-2 text-[12px] text-[var(--br-muted)]">The bookmark puts each new driver on the route in Cortex and turns the row green. It never clicks Save. VTO and BUD shifts are still set on the Cortex Schedule page.</p>
+        <p className="mb-2 text-[12px] text-[var(--br-muted)]">The bookmark puts each new driver on the route in Cortex and turns the row green. It never clicks Save.</p>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <button type="button" className={btnPrimary} disabled={!plan.blocks.length} onClick={() => { void copyShifts() }}>Approve & copy VTO / BUD for the Schedule page</button>
+          <span className="text-[13px] text-[var(--br-muted)]" role="status">{shiftSent}</span>
+        </div>
+        <p className="mb-2 text-[12px] text-[var(--br-muted)]">After the swaps are saved, open Cortex &gt; Scheduling (Week view) and press the same bookmark. It checks each driver first (look only) and lists the changes. Press Go and it deletes each Driver shift and applies VTO or BUD. That page saves each change at once, so read the list before Go. New shifts post as drafts: publish to AtoZ as usual.</p>
         <div className="mb-3"><CortexBookmark /></div>
         <p className="mb-3 text-[13px]"><button type="button" className={btn} onClick={() => openPractice(morningPractice(station, today, (routes ?? []).map((r) => ({ code: r.code, svc: r.svc ?? '', driver: r.driver })), plan.free, props.fleet ?? []))}>Practice: open a practice Cortex page</button> <span className="text-[var(--br-muted)]">Today's routes and drivers in a copy of Edit Route Assignments. Copy the swaps, run the bookmark there; nothing reaches Amazon.</span></p>
         <pre className="whitespace-pre-wrap rounded border border-[var(--br-line)] bg-[#fafafa] p-2 text-[13px]">{cortexTodo(plan) || 'Nothing to change yet.'}</pre>
-        <p className="mt-1 text-[12px] text-[var(--br-muted)]">VTO and BUD drivers keep their block: change it to a VTO or BUD block, never delete it.</p>
       </>) : null}
     </section>
   )
