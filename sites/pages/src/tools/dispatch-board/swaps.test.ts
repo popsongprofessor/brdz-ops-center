@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { cortexTodo, planSwaps, scheduleToday } from './swaps'
+import { cortexTodo, isRouteDriver, planSwaps, scheduleToday } from './swaps'
 
 const sched = scheduleToday([
-  { station: 'DII5', date: '2026-12-18', driver: 'Ana Alpha', tid: 'A1', kind: 'block', label: 'Large', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-18', driver: 'Ben Beta', tid: 'B1', kind: 'block', label: 'EDV', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-18', driver: 'Cy Gamma', tid: 'C1', kind: 'block', label: 'Large', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-18', driver: 'Dee Delta', tid: 'D1', kind: 'block', label: 'Large', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-18', driver: 'Eve Echo', tid: 'E1', kind: 'block', label: 'Large', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Ana Alpha', tid: 'A1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Ben Beta', tid: 'B1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Cy Gamma', tid: 'C1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Dee Delta', tid: 'D1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Eve Echo', tid: 'E1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-18', driver: 'Flo Fox', tid: 'F1', kind: 'shift', label: 'BUD', status: 'ACTIVE' },
   { station: 'DII5', date: '2026-12-18', driver: 'Tia Trainer', tid: 'T1', kind: 'shift', label: 'Training', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-18', driver: 'Gus Gone', tid: 'G1', kind: 'block', label: 'Large', status: 'CANCELLED' },
-  { station: 'DII4', date: '2026-12-18', driver: 'Other Station', tid: 'O1', kind: 'block', label: 'Large', status: 'ACTIVE' },
-  { station: 'DII5', date: '2026-12-17', driver: 'Yesterday Only', tid: 'Y1', kind: 'block', label: 'Large', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-18', driver: 'Gus Gone', tid: 'G1', kind: 'block', label: 'Driver - 10:05 AM', status: 'CANCELLED' },
+  { station: 'DII4', date: '2026-12-18', driver: 'Other Station', tid: 'O1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
+  { station: 'DII5', date: '2026-12-17', driver: 'Yesterday Only', tid: 'Y1', kind: 'block', label: 'Driver - 10:05 AM', status: 'ACTIVE' },
 ], 'DII5', '2026-12-18')
 const routes = [{ code: 'CX1', driver: 'Ana Alpha' }, { code: 'CX2', driver: 'Ben Beta' }, { code: 'CX3', driver: 'Cy Gamma' }]
 
@@ -39,5 +39,19 @@ describe('Step 3 swaps', () => {
   it('keeps sweepers out of swaps', () => {
     const p = planSwaps(routes, sched, { at: 1, vto: [{ name: 'Ana Alpha' }], bud: [] }, {}, ['Dee Delta'])
     expect(p.needs[0].to).toBe('Eve Echo')
+  })
+})
+
+describe('who counts as a driver without a route', () => {
+  it('keeps only the standard Driver shift from 9 AM on', () => {
+    expect(isRouteDriver(['Driver - 10:05 AM'])).toBe(true)
+    expect(isRouteDriver(['Driver'])).toBe(true)
+    expect(isRouteDriver(['Driver - 7:40 AM'])).toBe(false)
+    expect(isRouteDriver(['Cycle 0 - 7:40 AM'])).toBe(false)
+    expect(isRouteDriver(['Management'])).toBe(false)
+    expect(isRouteDriver(['Dispatch'])).toBe(false)
+    expect(isRouteDriver(['Assistant Dispatcher'])).toBe(false)
+    expect(isRouteDriver(['Driver - 10:05 AM', 'Management'])).toBe(false)
+    expect(isRouteDriver(['Standard Parcel - Large Van'])).toBe(false)
   })
 })

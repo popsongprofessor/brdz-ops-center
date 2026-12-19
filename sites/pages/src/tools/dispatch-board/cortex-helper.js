@@ -37,10 +37,11 @@
   if (!payload) {
     var txt = '';
     try { txt = await navigator.clipboard.readText(); } catch (e) { /* permission denied: ask */ }
-    if (!/brdz-roster/.test(txt)) txt = prompt('Paste the roster from the Ops Center board (Approve & copy for Cortex):') || '';
+    if (!/brdz-(roster|swaps)/.test(txt)) txt = prompt('Paste the roster from the Ops Center board (Approve & copy for Cortex):') || '';
     try { payload = JSON.parse(txt); } catch (e) { payload = null; }
   }
-  if (!payload || payload.app !== 'brdz-roster' || !Array.isArray(payload.rows)) { finish('No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.'); return; }
+  var swapMode = !!payload && payload.app === 'brdz-swaps';
+  if (!payload || (payload.app !== 'brdz-roster' && !swapMode) || !Array.isArray(payload.rows)) { finish('No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.'); return; }
   var urlDate = new URLSearchParams(location.search).get('date');
   if (urlDate && payload.date && urlDate !== payload.date && !confirm('This Cortex page is for ' + urlDate + ' but the roster is for ' + payload.date + ' (' + payload.station + '). Fill it anyway?')) { finish('Stopped: wrong date.'); return; }
 
@@ -82,6 +83,31 @@
     return { tr: tr, input: input, van: tr && tr.querySelector('input[aria-label="Select vehicle"]'), svc: svc, kind: kindOf(svc), current: current, route: tds[0] ? tds[0].textContent.trim() : '' };
   });
   var c0Waves = waves.filter(function (w) { return w.min < C0_BEFORE; }).map(function (w) { return w.label; }).filter(function (l, i, a) { return a.indexOf(l) === i; });
+  /* ---------- Step 3 morning swaps (Clifford, Dec 18 2026) ----------
+     Payload rows { route, from, to }: on each route's row, replace the awarded driver with the extra.
+     Extras have a Driver shift but no block, so Cortex lists them under "Available". Never saves. */
+  if (swapMode) {
+    var sDone = 0, sSkip = 0;
+    status('Swapping ' + payload.rows.length + ' route' + (payload.rows.length === 1 ? '' : 's') + '. Nothing is saved until you click "Save changes".');
+    var allRows = daInputs().map(function (input) { var tr = input.closest('tr'), tds = tr ? tr.querySelectorAll('td') : []; var cur = valueText(input); if (/^select da$/i.test(cur)) cur = ''; return { tr: tr, input: input, route: tds[0] ? tds[0].textContent.trim() : '', current: cur }; });
+    for (var si = 0; si < payload.rows.length; si++) {
+      if (stop) break;
+      var sw = payload.rows[si];
+      var srow = allRows.find(function (r) { return norm(r.route) === norm(sw.route); });
+      if (!srow) { log(sw.route + ': route not on this page, skipped', '#b91c1c'); sSkip++; continue; }
+      srow.tr && srow.tr.scrollIntoView({ block: 'center' });
+      if (srow.current && scoreName(sw.to, srow.current).s >= 5) { mark(srow.tr, 'ok', sw.to + ' already on ' + sw.route); log(sw.route + ': ' + sw.to + ' already there', '#166534'); sDone++; continue; }
+      if (srow.current && sw.from && scoreName(sw.from, srow.current).s < 5) { mark(srow.tr, 'bad', 'Holds ' + srow.current + ', not ' + sw.from); log(sw.route + ': holds ' + srow.current + ', not ' + sw.from + '. Skipped, check it by hand', '#b91c1c'); sSkip++; continue; }
+      var sres = await pickDriver(srow, sw.to);
+      if (!sres.ok) { mark(srow.tr, 'bad', sres.why); log(sw.route + ': ' + sw.to + ': ' + sres.why, '#b91c1c'); sSkip++; continue; }
+      sDone++;
+      mark(srow.tr, sres.loose ? 'warn' : 'ok', (sw.from || '') + ' → ' + sw.to + (sres.loose ? ' · ' + sres.loose : ''));
+      log(sw.route + ': ' + (sw.from || '?') + ' → ' + sw.to + (sres.loose ? ' (' + sres.loose + ')' : ''), sres.loose ? '#92400e' : '#166534');
+      await sleep(150);
+    }
+    finish((stop ? 'Stopped. ' : 'Done. ') + sDone + ' swapped, ' + sSkip + ' skipped. The vans stay as they were. Check the rows, then click "Save changes" in Cortex. VTO / BUD shifts are set on the Schedule page.');
+    return;
+  }
   if (c0Waves.length) log('Skipping Cycle 0 wave' + (c0Waves.length > 1 ? 's' : '') + ': ' + c0Waves.join(', '), '#555');
   var want = payload.rows.map(function (r) { return Object.assign({}, r, { key: norm(r.driver), done: false }); });
   var byKey = {}; want.forEach(function (w) { byKey[w.key] = w; });

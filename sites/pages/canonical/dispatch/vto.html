@@ -812,7 +812,7 @@
         var drivers = [], seen = {};
         ((snap && snap.routes) || []).forEach(function (r) { if (!r.driver || seen[nkey(r.driver)]) return; seen[nkey(r.driver)] = 1; drivers.push({ name: r.driver, tid: (r.transporterIds || [])[0] || '', nursery: /nursery/i.test(r.svc || r.serviceTypeName || '') || +r.nurseryLevel > 0, code: r.code, svc: r.svc || r.serviceTypeName || '' }); });
         /* Drivers with a block today but no route yet (extras) are on the Cortex schedule, not in the route snapshot. */
-        sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st || r.date !== day || !r.driver) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (/^\s*(vto|bud)\s*$/i.test(r.label || '')) return; var k = nkey(r.driver); if (seen[k]) return; seen[k] = 1; drivers.push({ name: r.driver, tid: r.tid || '', nursery: false, code: '', svc: '' }); });
+        sh.forEach(function (r) { if (String(r.station).toUpperCase() !== st || r.date !== day || !r.driver) return; if (String(r.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return; if (!/^\s*driver\b/i.test(r.label || '')) return; var k = nkey(r.driver); if (seen[k]) return; seen[k] = 1; drivers.push({ name: r.driver, tid: r.tid || '', nursery: false, code: '', svc: '' }); });
         var life = {}; lt.forEach(function (r) { if (r.station && String(r.station).toUpperCase() !== st) return; var v = +r.lifetime_routes; if (!isFinite(v)) return; if (r.transporter_id) life['t:' + String(r.transporter_id).toUpperCase()] = v; if (r.driver_name) life['n:' + nkey(r.driver_name)] = v; });
         var parsed = VTOCore.parseReplies(msgs);
         var people = [], unmatched = [];
