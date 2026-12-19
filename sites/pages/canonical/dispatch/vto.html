@@ -827,7 +827,7 @@
         var ranked = VTOCore.rank(people, { vto: effVto(), bud: c.budOffer });
         ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });
         var a = parsed.announcement, cl = parsed.closed;
-        renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, st: st, day: day, sources: lt.length ? { tenureWeek: (lt[0].week_end || '') } : {} });
+        renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, st: st, day: day, sources: lt.length ? { tenureWeek: String(lt[0].week_end || '').slice(0, 10) } : {} });
         VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
       }).catch(function (e) { VP.pstatus.textContent = 'Could not read #VTO: ' + (e && e.message || e); })
         .then(function () { VP.process.disabled = false; });
