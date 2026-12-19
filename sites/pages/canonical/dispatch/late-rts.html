@@ -1208,7 +1208,7 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
     function svgN(tag, attrs, text) { var n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); }); if (text !== undefined) n.textContent = text; return n; }
     function paceGraph(r) {
       if (!r.plan || !r.act || !r.plan.length || !r.act.length || r.projLast == null || r.shiftStart == null || !r.limit) return mk('p', 'lr-muted', 'This update has no stop series for a graph.');
-      var fm = PC.fmtMin, W = 760, H = 310, L = 40, R = 14, T = 42, B = 28, total = r.total;
+      var fm = PC.fmtMin, W = 760, H = 330, L = 40, R = 14, T = 58, B = 28, total = r.total;
       var deadline = r.limit - ((r.driveBack || 0) + 15 + (r.brkAdd || 0));
       var xs = [r.plan[0][0], r.act[0][0], r.projOut, r.limit, r.projLast, r.shiftStart], x0 = Math.floor((Math.min.apply(null, xs) - 10) / 60) * 60, x1 = Math.max.apply(null, xs) + 15;
       var nowM = r.act[r.act.length - 1][0];
@@ -1224,7 +1224,11 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
       s.appendChild(svgN('path', { d: path(r.act), fill: 'none', stroke: '#C8102E', 'stroke-width': 3 }));
       s.appendChild(svgN('path', { d: 'M' + X(nowM) + ' ' + Y(r.done) + ' L' + X(r.projLast) + ' ' + Y(total), fill: 'none', stroke: '#C8102E', 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
       s.appendChild(svgN('circle', { cx: X(r.projLast), cy: Y(total), r: 4, fill: '#C8102E' }));
-      s.appendChild(tx({ x: X(r.projOut) - 4, y: Y(total * 0.12), 'text-anchor': 'end', fill: '#C8102E', 'font-weight': 700 }, 'Projected finish ' + fm(r.projOut)));
+      s.appendChild(tx({ x: X(r.projLast) - 6, y: Y(total) + 15, 'text-anchor': 'end', fill: '#C8102E' }, 'Last stop ~' + fm(r.projLast)));
+      // Clifford 12-18: show when the driver is projected to finish for the day (clock-out at this pace)
+      s.appendChild(svgN('line', { x1: X(r.projOut), x2: X(r.projOut), y1: T - 4, y2: H - B, stroke: '#C8102E', 'stroke-width': 2 }));
+      var lab = 'Projected finish for the day ' + fm(r.projOut) + (r.over > 0 ? ' (' + r.over + ' min past 10 hr)' : ''), right = X(r.projOut) > W * 0.6;
+      s.appendChild(tx({ x: X(r.projOut) + (right ? -4 : 4), y: 48, 'text-anchor': right ? 'end' : 'start', fill: '#C8102E', 'font-weight': 700, 'font-size': 12 }, lab));
       return s;
     }
     function paceDetailRow(S, pr, ncols) {
