@@ -23,7 +23,7 @@ const A = U('U5-A', 'Example Driver A'), B = U('U5-B', 'Example Driver B', '2026
 
 t('1.6.2 health reports 1.6.2; new actions need the right auth (PIN session vs robot key)', () => {
   const { g, tk } = setup();
-  assert.strictEqual(JSON.parse(g.doGet({}).getContent()).version, '1.6.2');
+  assert.strictEqual(JSON.parse(g.doGet({}).getContent()).version, '1.7.0');
   for (const a of ['dismissUnsigned', 'undoDismissUnsigned']) {
     assert.strictEqual(g.post({ action: a, id: 'U5-A' }).error, 'auth', a + ' no token');
     assert.strictEqual(g.post({ action: a, id: 'U5-A', robotKey: KEY }).error, 'auth', a + ' robot key is not a session');

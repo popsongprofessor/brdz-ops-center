@@ -20,7 +20,7 @@ const wus = [
   writeupRow('DII4', '2026-12-05', 'Morgan Dummy', 'NCNS')
 ];
 
-t('GET health check reports 1.6.2', () => { const r = JSON.parse(g.doGet({}).getContent()); assert.strictEqual(r.ok, true); assert.strictEqual(r.app, 'BRDZ HR Tools'); assert.strictEqual(r.version, '1.6.2'); });
+t('GET health check reports 1.7.0', () => { const r = JSON.parse(g.doGet({}).getContent()); assert.strictEqual(r.ok, true); assert.strictEqual(r.app, 'BRDZ HR Tools'); assert.strictEqual(r.version, '1.7.0'); });
 t('Unknown action / bad JSON rejected', () => {
   assert.strictEqual(g.post({ action: 'nope' }).ok, false);
   assert.strictEqual(JSON.parse(g.doPost({ postData: { contents: '{bad' } }).getContent()).error, 'Bad request');
