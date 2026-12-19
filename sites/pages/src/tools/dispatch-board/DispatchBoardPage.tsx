@@ -92,7 +92,7 @@ export function DispatchBoardPage() {
     setResult(null); setMessage(null); setStatus(''); setPdf(null); setStamp(null); setDayOps(null)
     setDrivers(readJson(driverKey(station, d), {}))
     setPads(readJson(padKey(station, d), {}))
-    setTable(readJson(standupKey(station), STANDUP_DEFAULTS[station]))
+    setTable({ ...STANDUP_DEFAULTS[station], ...readJson(standupKey(station), {}) }))   // new default waves show up even when dispatch saved edits
   }, [station])
 
   async function load() {
