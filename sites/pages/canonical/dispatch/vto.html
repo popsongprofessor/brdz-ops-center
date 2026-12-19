@@ -287,6 +287,10 @@
         <div class="mc-row"><button type="button" class="mc-btn" data-mc="copy">Copy announcement</button><span class="mc-note" data-mc="copied"></span></div>
         <p class="mc-note">Post it in #VTO yourself. Drivers reply VTO or BUD. When you close it, press Process.</p>
         <div class="mc-row"><button type="button" class="mc-btn primary" data-mc="process">Process #VTO replies</button><span class="mc-note" data-mc="pstatus" role="status"></span></div>
+        <details class="mc-note" style="margin:6px 0"><summary>Practice (test without #VTO)</summary>
+          <p>Type pretend replies, one per line, like <code>Jane Doe: VTO</code> or <code>John Smith: BUD</code> (the first line is the fastest). While this box has text, Process uses it instead of Discord. Clear it for the real thing.</p>
+          <textarea data-mc="practice" rows="5" style="width:100%;max-width:520px;font:inherit"></textarea>
+        </details>
         <div data-mc="results" hidden></div>
       </section>
       <div class="mc-foot" data-mc="foot"></div>
@@ -708,7 +712,7 @@
 
     /* ---------- VTO (Dec 14 2026) ---------- */
     var LRTS_ID = '1mLOjFrAzW19Fn3BMbPJbBRRD7mHMjzBxPDJ8fH2e1Kg';   // BRDZ Late RTS Data: RequestStatus + VTO (results), link-shared Viewer
-    var VP = { sweep: q('sweep'), budwant: q('budwant'), extras: q('extras'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results') };
+    var VP = { sweep: q('sweep'), budwant: q('budwant'), extras: q('extras'), calc: q('calc'), vtospots: q('vtospots'), ovrtag: q('ovrtag'), vreset: q('vreset'), warn: q('vwarn'), ann: q('ann'), copy: q('copy'), copied: q('copied'), process: q('process'), pstatus: q('pstatus'), results: q('results'), practice: q('practice') };
     var vLast = null, annEdited = false, vPoll = null, vOvr = null;   // vOvr: dispatcher's manual VTO spots for this station + day, or null
     function parseOvr(v) { if (v === null || v === undefined || String(v).trim() === '' || !/^\d+$/.test(String(v).trim())) return null; return Math.min(99, parseInt(v, 10)); }
     function effVto() { return vOvr !== null ? vOvr : vLast && vLast.calc ? vLast.calc.vto : 0; }
@@ -796,7 +800,12 @@
       var st = vLast.st, c = vLast.calc, cfg = STATIONS[st], day = vLast.day;
       VP.process.disabled = true; VP.pstatus.textContent = 'Reading #VTO…'; VP.results.hidden = true;
       Promise.all([
-        fetch('/api/vto-replies?station=' + st + '&after=' + dayStartMs(cfg.tz), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }),
+        (function () {
+          /* Practice (Clifford Dec 18 2026): pretend replies typed on the page instead of reading Discord. */
+          var lines = (VP.practice && VP.practice.value || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+          if (lines.length) { var t0 = Date.now() - lines.length * 60000; return Promise.resolve({ practice: true, messages: lines.map(function (l, i) { var m = /^(.*?)[:\-\u2013]\s*(.+)$/.exec(l) || [l, l, 'VTO']; return { id: 'p' + i, ms: t0 + i * 60000, author: m[1].trim(), username: '', text: m[2].trim(), edited: false }; }) }); }
+          return fetch('/api/vto-replies?station=' + st + '&after=' + dayStartMs(cfg.tz), { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
+        })(),
         gviz(LRTS_ID, 'Snapshots').catch(function () { return []; }),
         gviz(LRTS_ID, 'LifetimeRoutes').catch(function () { return []; }),
         gviz(LRTS_ID, 'ScheduleHistory').catch(function () { return []; })
@@ -828,7 +837,7 @@
         ranked.VTO.concat(ranked.BUD).forEach(function (r) { r.time = hhmm(r.ms, cfg.tz); });
         var a = parsed.announcement, cl = parsed.closed;
         renderResults({ announcement: a ? { author: a.author, time: hhmm(a.ms, cfg.tz) } : null, closed: cl ? { time: hhmm(cl.ms, cfg.tz) } : null, spots: { vto: effVto(), bud: c.budOffer }, vto: ranked.VTO, bud: ranked.BUD, unmatched: unmatched, st: st, day: day, sources: lt.length ? { tenureWeek: String(lt[0].week_end || '').slice(0, 10) } : {} });
-        VP.pstatus.textContent = 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + ' #VTO message' + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
+        VP.pstatus.textContent = (x[0].practice ? 'PRACTICE: ' : '') + 'Processed ' + nowIn(cfg.tz) + ' ' + cfg.zone + ' from ' + msgs.length + (x[0].practice ? ' practice line' : ' #VTO message') + (msgs.length === 1 ? '' : 's') + (haveSched ? '. Recent VTO checked against the Cortex schedule.' : '. Recent VTO (last 7 days) not checked: no Cortex schedule pull yet today.');
       }).catch(function (e) { VP.pstatus.textContent = 'Could not read #VTO: ' + (e && e.message || e); })
         .then(function () { VP.process.disabled = false; });
     });

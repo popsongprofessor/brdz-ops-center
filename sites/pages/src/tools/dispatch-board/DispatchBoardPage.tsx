@@ -263,7 +263,7 @@ export function DispatchBoardPage() {
         </section>
       ) : null}
       {step === 3 ? (<>
-        <SwapsStep station={station} today={today} routes={result ? result.rows.map((r) => ({ code: r.code, driver: r.driver })) : null} picks={drivers} setDriver={(code, name) => { const orig = result?.rows.find((r) => r.code === code)?.driver ?? ''; setDriver(code, name === orig ? '' : name) }} onLoad={() => { void load() }} busy={busy} />
+        <SwapsStep station={station} today={today} routes={result ? result.rows.map((r) => ({ code: r.code, driver: r.driver, svc: r.svc })) : null} fleet={result ? Object.values(result.byVin) : []} picks={drivers} setDriver={(code, name) => { const orig = result?.rows.find((r) => r.code === code)?.driver ?? ''; setDriver(code, name === orig ? '' : name) }} onLoad={() => { void load() }} busy={busy} />
         {listSection('Step 3b · Vans')}
       </>) : null}
       {step === 4 ? (<>

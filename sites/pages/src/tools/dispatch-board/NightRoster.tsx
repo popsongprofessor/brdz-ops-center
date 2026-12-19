@@ -6,6 +6,7 @@ import { fetchSheetObjects } from '../../lib/gviz'
 import { clock, dayIn, shortDate } from '../../lib/time'
 import { fleetFromRows, TYPE_NAME, type VaFleetVan, type VaHistory, type VanType } from '../van-affinity/engine'
 import { CortexBookmark } from './CortexBookmark'
+import { nightPractice, openPractice } from './practice'
 import { buildNightRoster, cortexList, cortexPayload, extraDrivers, KIND_LABEL, NO_VAN, nameKey, type PickType, type RosterInputs, type RosterPicks } from './roster'
 
 interface Loaded { inp: RosterInputs; fleet: VaFleetVan[]; history: VaHistory[]; lifetime: Record<string, number> | null; at: number }
@@ -91,6 +92,7 @@ export function NightRoster({ station }: { station: StationId }) {
       </div>
       <p className="mb-2 text-[13px] text-[var(--br-muted)]">Nursery drivers first (on a regular gas block: Cortex turns it into a Nursery route at 7:00 PM), then drivers under 30 lifetime routes, then everyone else on EDV or gas by how they finish against plan in each. Each driver gets their most-driven van of that route type. Change any type or van; your changes stay in this browser for that day. Nothing goes to Cortex until you approve: then the BRDZ Roster bookmark fills Edit Route Assignments for you to check and save by 7:00 PM.</p>
       <CortexBookmark />
+      {data ? <p className="mb-2 text-[13px]"><button type="button" className={btn} onClick={() => openPractice(nightPractice(data.inp, data.fleet))}>Practice: open a practice Cortex page</button> <span className="text-[var(--br-muted)]">A copy of Edit Route Assignments with tomorrow's empty blocks. Run the bookmark there; nothing reaches Amazon.</span></p> : null}
       {msg ? <EmptyState title={msg.title} detail={msg.detail} bad={msg.bad} /> : null}
       {data && roster ? (
         <>
