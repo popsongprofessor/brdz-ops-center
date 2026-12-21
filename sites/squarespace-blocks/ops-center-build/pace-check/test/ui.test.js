@@ -118,7 +118,7 @@ const results = []; function check(n, ok, x) { results.push(!!ok); console.log((
   check('review dialog opens with one editable message per selected driver (cooled driver not included)', await vis('#pc-root [data-pc="rvmodal"]') && (await pg.$$eval('#pc-root .pc-rv', x => x.length)) === l4.length + l5.length - 1);
   check('review shows FROM Operations (555) 555-0100 and the phone choice (Personal picked on the page carries over)', /Operations \(616\) 333-4085/.test(await txt('#pc-root [data-pc="rvhint"]')) && await pg.$eval('#pc-root [data-pc="rvptype"] [data-pt="personal"]', e => e.getAttribute('aria-pressed') === 'true'));
   await pg.$$eval('#pc-root .pc-rv', x => { x[1].querySelector('input[type=checkbox]').click(); });
-  check('default review text asks about barriers / assistance and is signed - BRDZ Dispatch', await pg.$$eval('#pc-root .pc-rv textarea', x => x.length > 0 && x.every(t => t.value.endsWith('Are you running into any barriers out there, or could you use any assistance? Reply and let us know. - BRDZ Dispatch'))));
+  check('default review text asks about barriers / assistance and is signed - BRDZ Robot', await pg.$$eval('#pc-root .pc-rv textarea', x => x.length > 0 && x.every(t => t.value.endsWith('Are you running into any barriers out there, or could you use any assistance? If so, let us know in your dispatch chat. - BRDZ Robot'))));
   await pg.$$eval('#pc-root .pc-rv textarea', x => { x[0].value = x[0].value + ' Thanks for pushing!'; x[0].dispatchEvent(new Event('input', { bubbles: true })); });
   await pg.$$eval('#pc-root .pc-rv textarea', x => { x[2].value = 'x'.repeat(650); x[2].dispatchEvent(new Event('input', { bubbles: true })); });
   await sleep(200);

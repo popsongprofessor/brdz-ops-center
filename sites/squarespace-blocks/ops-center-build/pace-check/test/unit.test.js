@@ -75,8 +75,8 @@ const noStop = { code: 'CX2', station: 'DII5', primary: 'A B', done: 0, total: 1
 check('late-start text when no stop is reached yet: "you have not reached a stop yet, about 30 min after Amazon\'s planned first-stop time"', /you have not reached a stop yet, about 30 min after Amazon's planned first-stop time/.test(S.driverText(noStop)), S.driverText(noStop));
 const lateReached = { code: 'CX1', station: 'DII5', primary: 'A B', done: 30, total: 100, projOut: 1300, limit: 1200, over: 100, lateMin: 25, firstStopDone: true, lateStart: true, reasons: [{ key: 'late' }] };
 check('late-start text when the first stop was reached late: "you reached your first stop about 25 min after Amazon\'s planned first-stop time"', /you reached your first stop about 25 min after Amazon's planned first-stop time/.test(S.driverText(lateReached)), S.driverText(lateReached));
-check('text asks them to speed up (with the pace needed) and is signed "- BRDZ Dispatch"', /We need you to speed up to about [\d.]+ stops\/hr/.test(t313) && / - BRDZ Dispatch$/.test(t313) && !/BRDZ Robot/.test(t313));
-check('text asks whether they are having any barriers or could use any assistance (Clifford t11u)', /Are you running into any barriers out there, or could you use any assistance\? Reply and let us know\. - BRDZ Dispatch$/.test(t313), t313);
+check('text asks them to speed up (with the pace needed) and is signed "- BRDZ Robot"', /We need you to speed up to about [\d.]+ stops\/hr/.test(t313) && / - BRDZ Robot$/.test(t313));
+check('text asks whether they are having any barriers or could use any assistance (Clifford t11u)', /Are you running into any barriers out there, or could you use any assistance\? If so, let us know in your dispatch chat\. - BRDZ Robot$/.test(t313), t313);
 check('every listed driver\'s default text has the barrier/assistance question + sign-off', list.every(r => S.driverText(r, { asOfTxt: v2.asOfTxt }).endsWith(S.BARRIER_Q + S.SIGN)));
 check('every listed driver\'s default text fits the 600-char limit', list.every(r => S.driverText(r, { asOfTxt: v2.asOfTxt }).length <= S.CFG.MSG_MAX), Math.max.apply(null, list.map(r => S.driverText(r, { asOfTxt: v2.asOfTxt }).length)));
 const stall = S.driverText({ code: 'CX9', station: 'DII4', zone: 'CT', primary: 'Pat Doe', done: 10, total: 100, projOut: 1300, limit: 1200, over: 100, lastAe: 900, reasons: [{ key: 'gaps' }], gaps: { count: 1, lostMin: 80, stalledMin: 85 } }, { asOfTxt: '4:00 PM' });
@@ -192,7 +192,7 @@ check('planSend personal type never reads the route-phone driver maps', p.status
   check('v1 draft text: "You reached your first stop about 22 min after Amazon\'s planned first-stop time" and signed - BRDZ Dispatch', /You reached your first stop about 22 min after Amazon's planned first-stop time, and/.test(m1) && / - BRDZ Dispatch$/.test(m1) && !/Robot|rolling/.test(m1), m1);
   const m2 = C.draftMessage({ code: 'CX1', primary: 'Pat Doe', done: 30, total: 40, over: 90, projOut: 1300, projLast: 1250, reason: 'late', lateMin: 40, firstStopDone: false, sph: 20, planSph: 20 }, '3:00 PM');
   check('v1 draft text: no stop reached yet wording', /But you have not reached a stop yet, about 40 min after Amazon's planned first-stop time, so/.test(m2), m2);
-  check('v1 core SIGN is " - BRDZ Dispatch" (Clifford, Dec 12 2026)', C.SIGN === ' - BRDZ Dispatch' && S.SIGN === ' - BRDZ Dispatch');
+  check('v1 core SIGN is " - BRDZ Dispatch"; shared (driver texts) SIGN is " - BRDZ Robot" (Clifford, Dec 21 2026)', C.SIGN === ' - BRDZ Dispatch' && S.SIGN === ' - BRDZ Robot');
   const H14 = path.join(__dirname, '..', '..', 'late-rts', 'history', '2026-12-14', 'DII5-1403.json.gz');
   if (fs.existsSync(H14)) {
     const hr = JSON.parse(zlib.gunzipSync(fs.readFileSync(H14)).toString('utf8'));

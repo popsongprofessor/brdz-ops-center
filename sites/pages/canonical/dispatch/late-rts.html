@@ -235,8 +235,8 @@
   var CFG = { BEHIND_MIN: 60, COOLDOWN_MIN: 120, SLOW_RATIO: 0.95, GAP_EXCESS_MIN: 15, GAP_REASON_MIN: 20, LATE_GRACE_MIN: 15, MSG_MAX: 600, MSG_MIN: 20, REQUEST_EXPIRE_MIN: 30 };
   var FROM = { inboxId: 'PNX0ANYmnR', name: 'Operations', number: '+16163334085', display: '(555) 555-0100' };
   var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET' }, DII4: { tz: 'America/Chicago', zone: 'CT' } };
-  var SIGN = ' - BRDZ Dispatch';
-  var BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? Reply and let us know.';
+  var SIGN = ' - BRDZ Robot';   // Clifford, Dec 21 2026 (was BRDZ Dispatch)
+  var BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? If so, let us know in your dispatch chat.';
   var PHONE_TYPES = { route: 'Route-assigned phone (Cortex)', personal: 'Personal phone (Cortex Associates)' };
 
   function fmtMin(m) { if (m === null || m === undefined || !isFinite(m)) return ''; var t = Math.round(m), h = Math.floor(t / 60) % 24, mm = ((t % 60) + 60) % 60; return ((h + 11) % 12 + 1) + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (h < 12 ? 'AM' : 'PM'); }
@@ -1266,11 +1266,47 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
       s.appendChild(tx({ x: X(r.projOut) + (right ? -4 : 4), y: 48, 'text-anchor': right ? 'end' : 'start', fill: '#C8102E', 'font-weight': 700, 'font-size': 12 }, lab));
       return s;
     }
+    /* SVG -> 2x PNG on white, with the route and driver as a title line. Clipboard first; if the browser can't put images on the
+       clipboard (or refuses), the PNG downloads instead. */
+    function graphPng(svg, pr) {
+      return new Promise(function (resolve, reject) {
+        var vb = svg.viewBox.baseVal, W = vb.width, H = vb.height, top = 34, sc = 2;
+        var c = svg.cloneNode(true); c.setAttribute('width', W); c.setAttribute('height', H); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+        var img = new Image();
+        img.onload = function () {
+          var cv = document.createElement('canvas'); cv.width = W * sc; cv.height = (H + top) * sc;
+          var g = cv.getContext('2d'); g.scale(sc, sc); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H + top);
+          g.fillStyle = '#1A1A1A'; g.font = '700 15px Helvetica, Arial, sans-serif';
+          g.fillText(pr.code + ' · ' + (PC.displayName(pr) || 'driver') + ' · ' + pr.done + ' of ' + pr.total + ' stops' + (pace && pace.data && pace.data.asOfTxt ? ' · as of ' + pace.data.asOfTxt + ' ' + pr.zone : ''), 12, 22);
+          g.drawImage(img, 0, top, W, H);
+          cv.toBlob(function (b) { b ? resolve(b) : reject(new Error('no image')); }, 'image/png');
+        };
+        img.onerror = function () { reject(new Error('the graph could not be drawn')); };
+        img.src = url;
+      });
+    }
+    function copyGraphImage(svg, pr, msg) {
+      var png = graphPng(svg, pr), name = 'pace-' + pr.code + '-' + (pace && pace.data && pace.data.date || 'today') + '.png';
+      function download() {
+        return png.then(function (b) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); msg.textContent = 'This browser can\'t copy images, so it was downloaded as ' + name + '.'; });
+      }
+      msg.textContent = 'Copying…';
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(function () { msg.textContent = 'Image copied. Paste it where you need it.'; }, function () { download().catch(function (e) { msg.textContent = 'Could not copy the image (' + e.message + ').'; }); });
+      } else download().catch(function (e) { msg.textContent = 'Could not copy the image (' + e.message + ').'; });
+    }
     function paceDetailRow(S, pr, ncols) {
       var tr = mk('tr', 'lr-pcrow'), td = mk('td'); td.colSpan = ncols; tr.appendChild(td);
       var g = mk('div', 'lr-pcgrid'), left = mk('div'), right = mk('div'); g.appendChild(left); g.appendChild(right); td.appendChild(g);
       left.appendChild(mk('h4', '', pr.code + ' · ' + (PC.displayName(pr) || 'driver') + ' · pace graph'));
-      left.appendChild(pr.basis === 'history' ? mk('p', 'lr-muted', 'No pace graph yet: the map is projecting this route from the driver\'s usual pace (before 2 PM, or too few stops done today).') : paceGraph(pr));
+      var graph = pr.basis === 'history' ? mk('p', 'lr-muted', 'No pace graph yet: the map is projecting this route from the driver\'s usual pace (before 2 PM, or too few stops done today).') : paceGraph(pr);
+      left.appendChild(graph);
+      if (graph.tagName && graph.tagName.toLowerCase() === 'svg') {   // Clifford, Dec 21 2026: copy the projected-finish graph as an image to use elsewhere
+        var gbar = mk('div', 'lr-pcfoot'), gcopy = mk('button', 'lr-pcbtn', 'Copy image'), gmsg = mk('span', 'lr-muted'); gcopy.type = 'button';
+        gbar.appendChild(gcopy); gbar.appendChild(gmsg); left.appendChild(gbar);
+        gcopy.addEventListener('click', function () { copyGraphImage(graph, pr, gmsg); });
+      }
       left.appendChild(mk('div', 'lr-muted', 'Solid red = stops done. Dashed grey = Amazon\'s plan. Dotted red = the rest of the route at the current pace.'));
       var ul = mk('ul'); pr.reasons.forEach(function (x) { var li = mk('li'); li.appendChild(mk('b', '', x.label + ': ')); li.appendChild(document.createTextNode(x.detail)); ul.appendChild(li); }); right.appendChild(ul);
       var fm = PC.fmtMin;
