@@ -35,6 +35,24 @@ describe('checklist logic', () => {
     expect(standing(DEFAULT_LISTS['ops-manager']).map((i) => i.id)).toContain('m-incident')
   })
 
+  it('Ops Manager: daily tasks Sunday to Thursday, Sunday 3 PM weekend catch-ups, split metrics', () => {
+    const list = DEFAULT_LISTS['ops-manager']
+    const ids = (iso: string) => itemsFor(list, iso).map((i) => i.id)
+    for (const id of ['m-dcdpmo', 'm-dsb', 'm-safety', 'm-rts', 'm-otd']) expect(ids('2026-12-21')).toContain(id)
+    expect(ids('2026-12-21')).not.toContain('m-scorecard')
+    expect(ids('2026-12-25')).not.toContain('m-dcdpmo') // Friday
+    expect(ids('2026-12-26')).not.toContain('m-coaching') // Saturday
+    const sunday = itemsFor(list, '2026-12-27')
+    const cu = sunday.find((i) => i.id === 'm-dcdpmo-cu')!
+    expect(cu).toMatchObject({ due: '15:00', days: [0], catchUpFor: 'm-dcdpmo', section: 'Weekend Catch-up' })
+    expect(cu.text).toBe('Catch-up for Friday and Saturday: Ensure DC DPMO is under 2,000')
+    expect(ids('2026-12-21')).not.toContain('m-dcdpmo-cu') // catch-ups only on Sunday
+    expect(sunday.map((i) => i.id)).not.toContain('m-vorr-cu') // Monday-only task has none
+    expect(sunday.map((i) => i.id)).not.toContain('m-ongoing-review-cu')
+    expect(ids('2026-12-21')).toContain('m-ongoing-review')
+    expect(new Set(list.map((i) => i.id)).size).toBe(list.length)
+  })
+
   it('works out week, month and quarter periods', () => {
     expect(periodStart('2026-12-26', 'week')).toBe('2026-12-20') // Saturday -> its Sunday
     expect(periodStart('2026-12-20', 'week')).toBe('2026-12-20')
@@ -249,20 +267,22 @@ describe('checklist page', () => {
     expect(screen.queryByPlaceholderText('First and last')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Station' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Dispatcher checklist ·/)).not.toBeInTheDocument()
-    expect(screen.getByText(/Coaching queue is empty/)).toBeInTheDocument()
+    expect(screen.getByText(/Coaching queue is empty for drivers working today/)).toBeInTheDocument()
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    expect(headings[headings.length - 1]).toBe('Meetings')
-    expect(headings).toContain('Ongoing')
+    expect(headings.slice(-2)).toEqual(['Meetings', 'Ongoing'])
+    const ongoingBox = screen.getAllByRole('heading', { level: 3 }).find((h) => h.textContent === 'Ongoing')!.parentElement!
+    expect(within(ongoingBox).getByRole('checkbox', { name: /Looked over the Ongoing list today/ })).toBeInTheDocument()
+    expect(within(ongoingBox).getByText('Vans acceptably clean')).toBeInTheDocument()
     expect(screen.getByText(/Respond to property and vehicle incidents/)).toBeInTheDocument()
     expect(urls.some((u) => u.includes('station=ALL') && u.includes('list=ops-manager'))).toBe(true)
 
     const shout = screen.getByText('Send a shoutout').closest('li')!
-    expect(shout).toHaveTextContent(/0 of 21 this week · Weekly · due Sat/)
+    expect(shout).toHaveTextContent(/Weekly · due Sat, 12\/\d+ · 0 of 21 done this week/)
     await user.click(within(shout).getByRole('button', { name: 'Log one' }))
     expect(within(shout).getByLabelText('Completed date and time')).toBeInTheDocument()
     await user.type(within(shout).getByLabelText(/Write-up/), 'Shoutout to Maria')
     await user.click(within(shout).getByRole('button', { name: 'Mark done' }))
-    await waitFor(() => expect(shout).toHaveTextContent(/1 of 21 this week/))
+    await waitFor(() => expect(shout).toHaveTextContent(/1 of 21 done this week/))
     expect(shout).toHaveTextContent('Shoutout to Maria')
     const sent = posts.find((p) => p.action === 'check')!
     expect(sent).toMatchObject({ id: 'm-shoutouts', by: 'Orlando', note: 'Shoutout to Maria', station: 'ALL' })

@@ -20,6 +20,8 @@ export interface ChecklistItem {
   times?: number
   /** Monthly tasks: day of the month it's due (e.g. 15). Default: the last day of the month. */
   dueDay?: number
+  /** Weekend catch-up tasks: the id of the daily task it makes up for Friday and Saturday. */
+  catchUpFor?: string
 }
 
 export type Every = 'day' | 'week' | 'month' | 'quarter' | 'asneeded'
@@ -75,60 +77,77 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-love-letter', section: 'Evening', due: '21:00', text: 'Check and post the Love Letter in Discord', link: '/dispatch/love-letter' },
 ]
 
+// Clifford's Ops Manager responsibilities (Google Doc "Operations Manager"), with his edits of 2026-12-21
+// (4 PM and 4:10 PM ET). Times are Eastern. Daily tasks run Sunday to Thursday; each also gets a Sunday 3 PM
+// "Catch-up for Friday and Saturday" task (withCatchUps). Weekly tasks are due Saturday, monthly on the last day
+// (or dueDay), quarterly on the quarter's last day. Meetings, then Ongoing, sit at the bottom.
+const SUN_THU = [0, 1, 2, 3, 4]
+const OPS_MANAGER: ChecklistItem[] = [
+  { id: 'm-dcdpmo', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DC DPMO is under 2,000' },
+  { id: 'm-dsb', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure S-ND-NR is 0' },
+  { id: 'm-safety', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure Safety is in the top 25% of Fantastic' },
+  { id: 'm-dvic', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DVIC compliance is 95%+', link: '/dispatch/dvic' },
+  { id: 'm-rts', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure RTS is under 5,000 DPMO', link: '/dispatch/late-rts' },
+  { id: 'm-otd', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure OTD is 95%+' },
+  { id: 'm-efficiency', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure efficiency: an average under 9.7 hours per route' },
+  { id: 'm-coaching', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Coaching queue is empty for drivers working today' },
+  { id: 'm-fantastic', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Be on track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
+  { id: 'm-amazon-l6', section: 'Day of Ops', every: 'week', text: 'Check in with the Amazon OTR L6 on performance from their side' },
+  { id: 'm-amazon-l5', section: 'Day of Ops', every: 'week', times: 4, text: 'Check in with an Amazon OTR L5 on performance from their side' },
+
+  { id: 'm-vorr', section: 'Fleet', due: '08:00', days: [1], text: 'VORR is 95%+ at 8 AM Monday' },
+  { id: 'm-van-returns', section: 'Fleet', every: 'week', text: 'All vans picked up or returned as scheduled' },
+  { id: 'm-supplies', section: 'Fleet', every: 'week', text: 'All fleet tools, supplies and parts ordered as needed' },
+  { id: 'm-fleet-exec', section: 'Fleet', every: 'week', times: 4, text: 'Check the Fleet Execution score' },
+  { id: 'm-repairs', section: 'Fleet', every: 'week', text: 'Van repairs done on time, with multiple quotes for expensive repairs', link: '/fleet/vehicle-flags' },
+  { id: 'm-dispatch-kit', section: 'Fleet', every: 'week', text: 'Dispatch has working vans, in-van supplies and support tools for load out for next week' },
+  { id: 'm-van-docs', section: 'Fleet', every: 'week', text: 'Every van has its insurance card, registration, license plate and working Netradyne' },
+  { id: 'm-vsa', section: 'Fleet', every: 'week', text: 'Zero VSAs this week' },
+  { id: 'm-vsa-train', section: 'Fleet', every: 'month', text: 'DAs, Dispatchers and Lead Drivers trained to avoid VSAs' },
+  { id: 'm-fca', section: 'Fleet', every: 'quarter', text: 'FCA compliance met on time' },
+
+  { id: 'm-pes', section: 'Team Development', every: 'week', text: 'Took steps to ensure a 98%+ Positive Environment Score' },
+  { id: 'm-shoutouts', section: 'Team Development', every: 'week', times: 21, text: 'Send a shoutout' },
+  { id: 'm-dsp-schedule', section: 'Team Development', every: 'month', dueDay: 15, text: 'Dispatcher schedule set' },
+
+  { id: 'm-dsp-dii4', section: 'Meetings', due: '22:00', days: SUN_THU, text: 'Daily check-in with the DII4 Dispatcher: task log and checklist review' },
+  { id: 'm-dsp-dii5', section: 'Meetings', due: '22:00', days: SUN_THU, text: 'Daily check-in with the DII5 Dispatcher: task log and checklist review' },
+  { id: 'm-standup-dii4', section: 'Meetings', every: 'week', times: 2, text: 'Be at Stand Up and Load Out at DII4' },
+  { id: 'm-standup-dii5', section: 'Meetings', every: 'week', times: 3, text: 'Be at Stand Up and Load Out at DII5' },
+  { id: 'm-staff', section: 'Meetings', every: 'week', text: 'Be at the weekly staff meeting' },
+  { id: 'm-owner', section: 'Meetings', every: 'week', text: 'Weekly 1-on-1 with the Owner' },
+  { id: 'm-afm', section: 'Meetings', every: 'week', text: 'Face-to-face check-in with the Assistant Fleet Manager: debrief, accountability and task log' },
+  { id: 'm-phones', section: 'Meetings', every: 'week', text: 'Face-to-face with the Phone Manager (need 120 active lines at DII5 and 40 at DII4)' },
+  { id: 'm-asst-dsp', section: 'Meetings', every: 'week', text: 'Check in with each Assistant Dispatcher for 5+ minutes' },
+  { id: 'm-train-dispatch', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Dispatchers' },
+  { id: 'm-train-leads', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Lead Drivers' },
+
+  // Ticked once a day to show the Ongoing list was looked over (shown in the Ongoing box, not as a task row).
+  { id: 'm-ongoing-review', section: 'Ongoing', due: '22:00', days: SUN_THU, text: 'Looked over the Ongoing list today' },
+  { id: 'm-uniform', section: 'Ongoing', every: 'asneeded', text: 'Uniform compliance is 95%+' },
+  { id: 'm-capacity', section: 'Ongoing', every: 'asneeded', text: 'Take as many routes as possible (Capacity/Reliability at least double the station average)' },
+  { id: 'm-clean', section: 'Ongoing', every: 'asneeded', text: 'Vans acceptably clean' },
+  { id: 'm-drivers', section: 'Ongoing', every: 'asneeded', text: 'Spend a few minutes talking with drivers to build relationships (20+ drivers a week)' },
+  { id: 'm-train-reach', section: 'Ongoing', every: 'asneeded', text: 'Proactive training reach-outs to Dispatchers and Assistant Dispatchers' },
+  { id: 'm-support', section: 'Ongoing', every: 'asneeded', text: 'Support Dispatchers through the day: check in with them or take their calls' },
+  { id: 'm-adhoc-repairs', section: 'Ongoing', every: 'asneeded', text: 'Coordinate ad-hoc vehicle repairs' },
+  { id: 'm-discipline', section: 'Ongoing', every: 'asneeded', text: 'Take disciplinary action with Dispatchers when needed' },
+  { id: 'm-incident', section: 'Ongoing', every: 'asneeded', text: 'Respond to property and vehicle incidents right away, going on site if needed, and follow the response policy' },
+  { id: 'm-payments', section: 'Ongoing', every: 'asneeded', text: 'Manage incident payments' },
+  { id: 'm-phone', section: 'Ongoing', every: 'asneeded', text: 'Be reachable by phone for the Owner, HR Manager, CoS, your team and Dispatchers during operating hours (about 8:30 AM to 11:30 PM ET)' },
+]
+
+/** Sunday 3 PM catch-up for each Sunday-to-Thursday daily task, covering Friday and Saturday. Listed first on Sundays. */
+function withCatchUps(list: ChecklistItem[]): ChecklistItem[] {
+  const catchUps = list
+    .filter((it) => (it.every || 'day') === 'day' && it.section !== 'Ongoing' && it.days?.includes(0) && !it.days.includes(5))
+    .map((it): ChecklistItem => ({ id: `${it.id}-cu`, section: 'Weekend Catch-up', due: '15:00', days: [0], catchUpFor: it.id, text: `Catch-up for Friday and Saturday: ${it.text}`, ...(it.link ? { link: it.link } : {}) }))
+  return [...catchUps, ...list]
+}
+
 export const DEFAULT_LISTS: Record<ListId, ChecklistItem[]> = {
   dispatcher: DISPATCHER,
-  // Clifford's Ops Manager responsibilities (Google Doc "Operations Manager", 2026-12-21), with his edits of
-  // 2026-12-21 4 PM. Times are Eastern. Weekly tasks are due Saturday, monthly on the last day (or dueDay),
-  // quarterly on the quarter's last day. Meetings sit at the bottom; Ongoing tasks have no tick box.
-  'ops-manager': [
-    { id: 'm-scorecard', section: 'Day of Ops', due: '17:00', text: 'Ensure daily scorecard metrics: DC DPMO under 1,000, S-ND-NR 0, Safety in the top 25% of Fantastic' },
-    { id: 'm-dvic', section: 'Day of Ops', due: '17:00', text: 'Ensure DVIC compliance (95%+)', link: '/dispatch/dvic' },
-    { id: 'm-station', section: 'Day of Ops', due: '22:00', text: 'Ensure station metrics: RTS under 5,000 DPMO, OTD 95%+', link: '/dispatch/late-rts' },
-    { id: 'm-efficiency', section: 'Day of Ops', due: '22:00', text: 'Ensure efficiency: average under 9.7 hours per route' },
-    { id: 'm-coaching', section: 'Day of Ops', due: '22:00', text: 'Coaching queue is empty' },
-    { id: 'm-fantastic', section: 'Day of Ops', due: '22:00', text: 'Be on track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
-    { id: 'm-amazon-l6', section: 'Day of Ops', every: 'week', text: 'Check in with the Amazon OTR L6 on performance from their side' },
-    { id: 'm-amazon-l5', section: 'Day of Ops', every: 'week', times: 4, text: 'Check in with an Amazon OTR L5 on performance from their side' },
-
-    { id: 'm-vorr', section: 'Fleet', due: '08:00', days: [1], text: 'VORR is 95%+ at 8 AM Monday' },
-    { id: 'm-van-returns', section: 'Fleet', every: 'week', text: 'Vans returned and picked up on time' },
-    { id: 'm-supplies', section: 'Fleet', every: 'week', text: 'Fleet tools, supplies and parts ordered' },
-    { id: 'm-clean', section: 'Fleet', every: 'week', text: 'Vans acceptably clean' },
-    { id: 'm-fleet-exec', section: 'Fleet', every: 'week', times: 4, text: 'Check the Fleet Execution score' },
-    { id: 'm-repairs', section: 'Fleet', every: 'week', text: 'Van repairs on time, with multiple quotes for expensive repairs', link: '/fleet/vehicle-flags' },
-    { id: 'm-dispatch-kit', section: 'Fleet', every: 'week', text: 'Dispatch has working vans, in-van supplies and support tools for load out' },
-    { id: 'm-van-docs', section: 'Fleet', every: 'week', text: 'Every van has its insurance card, registration, license plate and working Netradyne' },
-    { id: 'm-vsa', section: 'Fleet', every: 'week', text: 'Zero VSAs this week' },
-    { id: 'm-vsa-train', section: 'Fleet', every: 'month', text: 'DAs, Dispatch and Lead Drivers trained to avoid VSAs' },
-    { id: 'm-fca', section: 'Fleet', every: 'quarter', text: 'FCA compliance met on time' },
-
-    { id: 'm-pes', section: 'Team Development', every: 'week', text: 'Took steps to ensure a 98%+ Positive Environment Score' },
-    { id: 'm-shoutouts', section: 'Team Development', every: 'week', times: 21, text: 'Send a shoutout' },
-    { id: 'm-dsp-schedule', section: 'Team Development', every: 'month', dueDay: 15, text: 'Dispatcher schedule set' },
-
-    { id: 'm-uniform', section: 'Day of Ops', every: 'asneeded', text: 'Uniform compliance (95%+)' },
-    { id: 'm-capacity', section: 'Day of Ops', every: 'asneeded', text: 'Take as many routes as possible (Capacity/Reliability at least double the station average)' },
-    { id: 'm-drivers', section: 'Team Development', every: 'asneeded', text: 'Spend a few minutes talking with drivers to build relationships (20+ drivers a week)' },
-    { id: 'm-train-reach', section: 'Team Development', every: 'asneeded', text: 'Proactive training reach-outs to Dispatchers and Assistant Dispatchers' },
-    { id: 'm-support', section: 'Day of Ops', every: 'asneeded', text: 'Support Dispatchers through the day: check in with them or take their calls' },
-    { id: 'm-adhoc-repairs', section: 'Fleet', every: 'asneeded', text: 'Coordinate ad-hoc vehicle repairs' },
-    { id: 'm-discipline', section: 'Team Development', every: 'asneeded', text: 'Take disciplinary action with dispatchers' },
-    { id: 'm-incident', section: 'Incident Management', every: 'asneeded', text: 'Respond to property and vehicle incidents right away, going on site if needed, and follow the response policy' },
-    { id: 'm-payments', section: 'Incident Management', every: 'asneeded', text: 'Manage incident payments' },
-    { id: 'm-phone', section: 'Meetings', every: 'asneeded', text: 'Be reachable by phone for the owner, HR Manager, CoS, your team and Dispatchers during operating hours (about 8:30 AM to 11:30 PM ET)' },
-
-    { id: 'm-dsp-dii4', section: 'Meetings', due: '22:00', text: 'Daily check-in with the DII4 dispatcher: task log and checklist review' },
-    { id: 'm-dsp-dii5', section: 'Meetings', due: '22:00', text: 'Daily check-in with the DII5 dispatcher: task log and checklist review' },
-    { id: 'm-standup-dii4', section: 'Meetings', every: 'week', times: 2, text: 'Be at Stand Up and Load Out at DII4' },
-    { id: 'm-standup-dii5', section: 'Meetings', every: 'week', times: 3, text: 'Be at Stand Up and Load Out at DII5' },
-    { id: 'm-staff', section: 'Meetings', every: 'week', text: 'Be at the weekly staff meeting' },
-    { id: 'm-owner', section: 'Meetings', every: 'week', text: 'Weekly 1-on-1 with the Owner' },
-    { id: 'm-afm', section: 'Meetings', every: 'week', text: 'Face-to-face check-in with the Assistant Fleet Manager: debrief, accountability and task log' },
-    { id: 'm-phones', section: 'Meetings', every: 'week', text: 'Face to face with the Phone Manager (need 120 active lines at DII5, 40 at DII4)' },
-    { id: 'm-asst-dsp', section: 'Meetings', every: 'week', text: 'Check in with each Assistant Dispatcher for 5+ minutes' },
-    { id: 'm-train-dispatch', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Dispatchers' },
-    { id: 'm-train-leads', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Lead Drivers' },
-  ],
+  'ops-manager': withCatchUps(OPS_MANAGER),
   'performance-coordinator': [
     { id: 'p-performance', section: 'Daily', due: '10:00', text: 'Work the high-urgency drivers on Driver Performance', link: '/planning/drivers' },
     { id: 'p-cdf', section: 'Daily', due: '12:00', text: "Review yesterday's customer feedback (CDFs) and DSBs and note who needs coaching" },
@@ -312,6 +331,7 @@ export function cleanList(list: ChecklistItem[]): ChecklistItem[] {
       ...(every !== 'day' ? { every } : {}),
       ...(times > 1 ? { times } : {}),
       ...(dueDay ? { dueDay } : {}),
+      ...(raw.catchUpFor && every === 'day' ? { catchUpFor: String(raw.catchUpFor).replace(/[^\w-]/g, '').slice(0, 40) } : {}),
     })
   }
   return out
