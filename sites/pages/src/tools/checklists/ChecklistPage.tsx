@@ -35,6 +35,7 @@ const TOOL_LINKS: { to: string; name: string }[] = [
 
 const STATE_CHIP: Record<ItemState, { label: string; cls: string }> = {
   done: { label: 'Done', cls: 'bg-[var(--br-good-bg)] text-[var(--br-good)]' },
+  missed: { label: 'Not completed', cls: 'bg-[var(--br-bad-bg)] text-[var(--br-bad)]' },
   late: { label: 'Late', cls: 'bg-[var(--br-bad-bg)] text-[var(--br-bad)]' },
   soon: { label: 'Due soon', cls: 'bg-[var(--br-warn-bg)] text-[var(--br-warn)]' },
   open: { label: '', cls: '' },
@@ -119,24 +120,43 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
 }
 
 /** The box that opens when a task is ticked: optional write-up. The time is when it's saved and can't be changed. */
-function TickPanel({ item, initial, onSave, onCancel, busy }: {
+/** Write-up form. New tick: "Mark done" or "Not completed" (which needs the reason). Saved tick: edit the write-up only. */
+function TickPanel({ item, initial, onSave, onCancel, busy, allowNotDone = true }: {
   item: ChecklistItem
   initial?: Done
-  onSave: (note: string) => void
+  onSave: (note: string, missed: boolean) => void
   onCancel: () => void
   busy: boolean
+  allowNotDone?: boolean
 }) {
   const [note, setNote] = useState(initial?.note || '')
+  const [err, setErr] = useState('')
+  const reasonNeeded = !!initial?.missed
   return (
     <form
       className="mt-2 rounded-lg border border-[var(--br-line)] bg-[var(--br-bg)] p-3"
-      onSubmit={(e) => { e.preventDefault(); onSave(note) }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (reasonNeeded && !note.trim()) { setErr('Say why it was not completed.'); return }
+        onSave(note, false)
+      }}
     >
-      <label className="block text-sm font-bold" htmlFor={`note-${item.id}`}>Write-up <span className="font-normal text-[var(--br-muted)]">(optional)</span></label>
-      <textarea id={`note-${item.id}`} className="mt-1 w-full rounded-lg border border-[var(--br-line)] bg-white px-2 py-1.5 text-sm" rows={2} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was done, anything to follow up" autoFocus />
-      {!initial ? <div className="mt-1 text-[13px] text-[var(--br-muted)]">The check-off is saved with the time you press Mark done, and can't be changed after. Only the write-up can be edited.</div> : null}
-      <div className="mt-2 flex gap-2">
+      <label className="block text-sm font-bold" htmlFor={`note-${item.id}`}>
+        {reasonNeeded ? 'Why it was not completed' : 'Write-up'} <span className="font-normal text-[var(--br-muted)]">{reasonNeeded ? '(required)' : initial ? '(optional)' : '(optional for Mark done, required for Not completed)'}</span>
+      </label>
+      <textarea id={`note-${item.id}`} className="mt-1 w-full rounded-lg border border-[var(--br-line)] bg-white px-2 py-1.5 text-sm" rows={2} maxLength={600} value={note} onChange={(e) => { setNote(e.target.value); setErr('') }} placeholder={initial?.missed ? 'Why it was not completed' : 'What was done, anything to follow up (or why it was not completed)'} autoFocus />
+      {!initial ? <div className="mt-1 text-[13px] text-[var(--br-muted)]">The check-off is saved with the time you press the button, and can't be changed after. Only the write-up can be edited. A task marked Not completed can still be marked done later.</div> : null}
+      {err ? <div className="mt-1 text-[13px] font-semibold text-[var(--br-bad)]" role="alert">{err}</div> : null}
+      <div className="mt-2 flex flex-wrap gap-2">
         <button type="submit" className={btnPrimary} disabled={busy}>{initial ? 'Save write-up' : 'Mark done'}</button>
+        {!initial && allowNotDone ? (
+          <button
+            type="button"
+            className={`${btn} !border-[var(--br-bad)] !text-[var(--br-bad)]`}
+            disabled={busy}
+            onClick={() => { if (!note.trim()) { setErr('Type why it was not completed first.'); return } onSave(note, true) }}
+          >Not completed</button>
+        ) : null}
         <button type="button" className={btn} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -208,12 +228,13 @@ export function ChecklistPage() {
   const owner = !!ownerPin()
 
   /** Save a new tick, or change the write-up of a saved one (its who and when stay). */
-  async function saveTick(item: ChecklistItem, key: string | null, note: string) {
+  /** key + !replace = edit that tick's write-up; key + replace = mark done over a "Not completed" mark; no key = new tick. */
+  async function saveTick(item: ChecklistItem, key: string | null, note: string, missed = false, replace = false) {
     if (!main.data) return
     const every = everyOf(item)
     // Daily ticks file under the day shown; others under the period of that day (one-time: their due date).
     const period = every === 'day' ? date : periodOf(item, date)
-    if (key) {
+    if (key && !replace) {
       setBusy(item.id)
       try {
         const rec = await setNote(scope, period, list, key, note, main.data.shared)
@@ -229,14 +250,14 @@ export function ChecklistPage() {
     if (!name) { setItemError(item.id, 'Type your name at the top first, so the check-off shows who did it.'); return }
     if (!canTick) { setItemError(item.id, "Ticks can only be made on today's page."); return }
     const have = byPeriod[period] || {}
-    let k: string | null = null
-    for (let i = 1; i <= timesOf(item); i++) if (!have[tickKey(item.id, i)]) { k = tickKey(item.id, i); break }
+    let k: string | null = key
+    if (!k) for (let i = 1; i <= timesOf(item); i++) if (!have[tickKey(item.id, i)]) { k = tickKey(item.id, i); break }
     if (!k) { setItemError(item.id, `Already logged ${timesOf(item)} times ${PERIOD_WORD[every]}.`); return }
     setItemError(item.id, '')
     setBusy(item.id)
     try {
       if (!def!.person) rememberName(name)
-      const rec = await setDone(scope, period, list, k, name, main.data.shared, { note })
+      const rec = await setDone(scope, period, list, k, name, main.data.shared, { note, missed })
       if (rec) main.patch(period, k, rec)
       setOpen('')
     } catch (err) {
@@ -334,6 +355,7 @@ export function ChecklistPage() {
     const chip = STATE_CHIP[state]
     const isOpen = open === item.id
     const doneNow = ticksOf(item, mine).length >= total
+    const notDoneOnly = !counted && logs.length > 0 && !!logs[0]!.rec.missed
     const due = every === 'once'
       ? `One time · due ${dayShort(dueDate(item, date))}${item.due ? `, ${dueLabel(item.due)}` : ''}`
       : every === 'day'
@@ -349,34 +371,41 @@ export function ChecklistPage() {
             id={`ck-${item.id}`}
             type="checkbox"
             className="mt-1 size-5 shrink-0 accent-[var(--br-red)]"
-            checked={logs.length > 0}
-            disabled={busy === item.id || logs.length > 0 || !canTick}
-            title={logs.length ? 'Check-offs are permanent' : !canTick ? "Ticks can only be made on today's page" : undefined}
-            onChange={() => { if (!logs.length) setOpen(isOpen ? '' : item.id) }}
+            checked={logs.length > 0 && !notDoneOnly}
+            disabled={busy === item.id || (logs.length > 0 && !notDoneOnly) || !canTick}
+            title={logs.length && !notDoneOnly ? 'Check-offs are permanent' : !canTick ? "Ticks can only be made on today's page" : undefined}
+            onChange={() => {
+              if (notDoneOnly) setOpen(open === `${item.id}|done` ? '' : `${item.id}|done`)
+              else if (!logs.length) setOpen(isOpen ? '' : item.id)
+            }}
           />
         )}
         <div className="min-w-0 flex-1">
-          <label htmlFor={counted ? undefined : `ck-${item.id}`} className={`cursor-pointer font-semibold ${doneNow ? 'text-[var(--br-muted)] line-through' : ''}`}>{item.text}</label>
+          <label htmlFor={counted ? undefined : `ck-${item.id}`} className={`cursor-pointer font-semibold ${doneNow && state !== 'missed' ? 'text-[var(--br-muted)] line-through' : ''}`}>{item.text}</label>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[var(--br-muted)]">
             <span>{due}{counted ? ` · ${logs.length} of ${total} done ${PERIOD_WORD[every]}` : ''}</span>
             {every === 'day' && item.days?.length ? <span>· {daysLabel(item.days)}</span> : null}
             {chip.label ? <span className={`rounded-full px-2 py-px text-xs font-bold ${chip.cls}`}>{state === 'soon' && every !== 'day' ? 'Due today' : chip.label}</span> : null}
-            {!counted && logs[0] ? <span>Done {stamp(logs[0].rec)}{def!.person ? '' : ` by ${logs[0].rec.by}`}</span> : null}
+            {!counted && logs[0] ? <span>{logs[0].rec.missed ? 'Marked not completed' : 'Done'} {stamp(logs[0].rec)}{def!.person ? '' : ` by ${logs[0].rec.by}`}</span> : null}
             {item.link ? <Link to={item.link} className="font-semibold text-[var(--br-red)] no-underline">Open tool</Link> : null}
           </div>
           {logs.length ? (
             <ul className="mt-1 space-y-0.5 text-[13px]">
               {logs.map((l, i) => (
                 <li key={l.key}>
-                  {counted ? <span className="font-semibold">{i + 1}. {stamp(l.rec)}{def!.person ? '' : ` · ${l.rec.by}`}</span> : null}
+                  {counted ? <span className="font-semibold">{i + 1}. {l.rec.missed ? <span className="text-[var(--br-bad)]">Not completed </span> : null}{stamp(l.rec)}{def!.person ? '' : ` · ${l.rec.by}`}</span> : null}
                   {l.rec.note ? <span className="whitespace-pre-wrap text-[var(--br-ink)]">{counted ? ' · ' : ''}{l.rec.note}</span> : null}
                   {' '}
                   <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-red)]" onClick={() => setOpen(open === `${item.id}|${l.key}` ? '' : `${item.id}|${l.key}`)}>
                     {l.rec.note ? 'Edit' : 'Add write-up'}
                   </button>
+                  {l.rec.missed && canTick ? <> · <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-red)]" onClick={() => setOpen(open === `${item.id}|done|${l.key}` ? '' : `${item.id}|done|${l.key}`)}>Mark done now</button></> : null}
                   {owner ? <> · <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-muted)]" onClick={() => { if (window.confirm('Undo this check-off? (owner only)')) void removeTick(item, period, l.key) }}>Undo (owner)</button></> : null}
                   {open === `${item.id}|${l.key}` ? (
                     <TickPanel item={item} initial={l.rec} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note) => void saveTick(item, l.key, note)} />
+                  ) : null}
+                  {open === `${item.id}|done|${l.key}` || (i === 0 && notDoneOnly && open === `${item.id}|done`) ? (
+                    <TickPanel item={item} allowNotDone={false} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note) => void saveTick(item, l.key, note, false, true)} />
                   ) : null}
                 </li>
               ))}
@@ -385,7 +414,7 @@ export function ChecklistPage() {
           {counted && !doneNow && !isOpen && canTick ? (
             <button type="button" className={`${btn} mt-1.5 !py-1 text-[13px]`} onClick={() => setOpen(item.id)}>Log one</button>
           ) : null}
-          {isOpen ? <TickPanel item={item} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note) => void saveTick(item, null, note)} /> : null}
+          {isOpen ? <TickPanel item={item} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note, missed) => void saveTick(item, null, note, missed)} /> : null}
           {errors[item.id] ? <div className="mt-1 text-[13px] font-semibold text-[var(--br-bad)]" role="alert">{errors[item.id]}</div> : null}
         </div>
       </li>
@@ -442,7 +471,7 @@ export function ChecklistPage() {
         )}
         {main.data ? (
           <div className="text-sm font-bold" role="status">
-            {longDate(date)}: {sum.complete} of {sum.total} done{sum.late ? <span className="text-[var(--br-bad)]"> · {sum.late} late</span> : null}
+            {longDate(date)}: {sum.complete} of {sum.total} done{sum.late ? <span className="text-[var(--br-bad)]"> · {sum.late} late</span> : null}{sum.missed ? <span className="text-[var(--br-bad)]"> · {sum.missed} not completed</span> : null}
           </div>
         ) : null}
       </div>

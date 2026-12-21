@@ -36,6 +36,8 @@ export interface Done {
   by: string
   at: number
   note?: string
+  /** Marked "Not completed" (Clifford, 2026-12-21): permanent like a tick; note holds the reason. */
+  missed?: boolean
 }
 
 export interface ChecklistDef {
@@ -419,11 +421,12 @@ export function dueLabel(due: string | undefined): string {
   return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`
 }
 
-export type ItemState = 'done' | 'late' | 'soon' | 'open'
+export type ItemState = 'done' | 'missed' | 'late' | 'soon' | 'open'
 
 /** done = the ticks saved for this task's period. nowDay/nowMinutes are local date and minute of the day. */
 export function itemState(item: ChecklistItem, done: Record<string, Done>, iso: string, nowDay: string, nowMinutes: number): ItemState {
-  if (ticksOf(item, done).length >= timesOf(item)) return 'done'
+  const ticks = ticksOf(item, done)
+  if (ticks.length >= timesOf(item)) return ticks.some((t) => t.missed) ? 'missed' : 'done'
   const every = everyOf(item)
   if (every === 'once') {
     const due = dueDate(item, iso)
@@ -457,12 +460,14 @@ export function doneFor(item: ChecklistItem, iso: string, doneByPeriod: Record<s
 export function summary(items: ChecklistItem[], doneByPeriod: Record<string, Record<string, Done>>, iso: string, nowDay: string, nowMinutes: number) {
   let complete = 0
   let late = 0
+  let missed = 0
   for (const item of items) {
     const s = itemState(item, doneFor(item, iso, doneByPeriod), iso, nowDay, nowMinutes)
     if (s === 'done') complete++
+    else if (s === 'missed') missed++
     else if (s === 'late') late++
   }
-  return { total: items.length, complete, late }
+  return { total: items.length, complete, late, missed }
 }
 
 const EVERY_ORDER: Record<Every, number> = { once: -1, day: 0, week: 1, month: 2, quarter: 3, asneeded: 4 }
