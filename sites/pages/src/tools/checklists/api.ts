@@ -80,15 +80,17 @@ export async function checkOwnerPin(pin: string): Promise<string> {
   }
 }
 
-export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean, extra: { note?: string } = {}): Promise<Done | null> {
+export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean, extra: { note?: string; missed?: boolean } = {}): Promise<Done | null> {
   const note = (extra.note || '').trim()
-  const rec: Done = { by, at: Date.now(), ...(note ? { note } : {}) }
+  const missed = !!extra.missed
+  if (missed && !note) throw new Error('Say why it was not completed.')
+  const rec: Done = { by, at: Date.now(), ...(missed ? { missed: true } : {}), ...(note ? { note } : {}) }
   if (shared) {
-    const body = await post({ action: 'check', station, date, list, id, by, ...(note ? { note } : {}) })
+    const body = await post({ action: 'check', station, date, list, id, by, ...(missed ? { missed: true } : {}), ...(note ? { note } : {}) })
     if (body) return (body.done as Done) || rec
   }
   const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
-  if (all[id]) throw new Error('Already ticked. Only the write-up can be changed.')
+  if (all[id] && !(all[id]!.missed && !missed)) throw new Error('Already ticked. Only the write-up can be changed.')
   all[id] = rec
   writeJson(localDone(station, date, list), all)
   return rec

@@ -12,7 +12,7 @@
  *      Entries whose period is between from and to (inclusive) are returned; use a Sunday as from.
  * POST /api/checklist  JSON
  *      (check-offs are permanent: at = server time; 'note' changes only the write-up; 'uncheck' needs the owner PIN)
- *      { action: 'check',   station, date, list, id, by, note? }   (note = write-up; today's page only; 409 if already ticked)
+ *      { action: 'check',   station, date, list, id, by, note?, missed? }  (missed: true = Not completed; note = the reason, required; a later real tick replaces it)
  *      { action: 'note',    station, date, list, id, note }       (change the write-up only)
  *      { action: 'uncheck', station, date, list, id }             (owner PIN)
  *      { action: 'save-list', station, list, items }      (items [] = back to the starting list)
@@ -87,7 +87,7 @@ export async function onRequestGet({ request, env }) {
         const dot = key.lastIndexOf('.')
         const id = dot > 0 ? key.slice(0, dot) : key
         const n = dot > 0 ? Number(key.slice(dot + 1)) : 1
-        entries.push({ period, id, n, by: rec.by, at: rec.at, ...(rec.saved ? { saved: rec.saved } : {}), ...(rec.note ? { note: rec.note } : {}) })
+        entries.push({ period, id, n, by: rec.by, at: rec.at, ...(rec.saved ? { saved: rec.saved } : {}), ...(rec.missed ? { missed: true } : {}), ...(rec.note ? { note: rec.note } : {}) })
       }
       cur = page.list_complete ? undefined : page.cursor
     } while (cur)
@@ -143,7 +143,7 @@ export async function onRequestPost({ request, env }) {
     const note = String(p.note || '').trim().slice(0, 600)
     const put = async (rec) => {
       // KV metadata holds at most 1024 bytes: a long write-up stays in the value only (more: true).
-      const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by: rec.by, at: rec.at, saved: rec.saved, more: true }
+      const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by: rec.by, at: rec.at, saved: rec.saved, ...(rec.missed ? { missed: true } : {}), more: true }
       await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
     }
     // Check-offs are permanent (Clifford, 2026-12-21). Undo: owner PIN only.
@@ -156,12 +156,14 @@ export async function onRequestPost({ request, env }) {
     // Only the write-up of a saved tick can change; who and when stay as saved.
     if (p.action === 'note') {
       if (!have) return json({ error: 'not ticked' }, 404)
+      if (have.missed && !note) return json({ error: 'Say why it was not completed.' }, 400)
       const { note: _old, more: _more, ...keep } = have
       const rec = { ...keep, ...(note ? { note } : {}) }
       await put(rec)
       return json({ ok: true, done: rec })
     }
-    if (have) return json({ error: 'Already ticked. Only the write-up can be changed.', done: have }, 409)
+    // A "Not completed" mark can still be replaced by a real tick later (its time = when it was done).
+    if (have && !(have.missed && p.missed !== true)) return json({ error: 'Already ticked. Only the write-up can be changed.', done: have }, 409)
     const by = String(p.by || '').trim().slice(0, 40)
     if (!by) return json({ error: 'say who did it' }, 400)
     // The tick goes on today's page only (or yesterday's until 4 AM), under the period the task files it in.
@@ -172,7 +174,10 @@ export async function onRequestPost({ request, env }) {
     const now = Date.now()
     if (!tickablePeriods(item, now, tzFor(b.station)).includes(p.date)) return json({ error: 'Ticks can only be made for today, at the time the job is done.' }, 400)
     // at = saved = when the tick reached the server. A time typed on the page is ignored.
-    const rec = { by, at: now, saved: now, ...(note ? { note } : {}) }
+    // Not completed: same permanence; the reason is required.
+    const missed = p.missed === true
+    if (missed && !note) return json({ error: 'Say why it was not completed.' }, 400)
+    const rec = { by, at: now, saved: now, ...(missed ? { missed: true } : {}), ...(note ? { note } : {}) }
     await put(rec)
     return json({ ok: true, done: rec })
   }

@@ -179,7 +179,7 @@ describe('checklist logic', () => {
     expect(dueLabel('19:00')).toBe('7:00 PM')
     expect(dueLabel('')).toBe('Any time')
     const s = summary([item, { ...item, id: 'b' }], { '2026-12-21': { a: A } }, '2026-12-21', '2026-12-21', 10 * 60)
-    expect(s).toEqual({ total: 2, complete: 1, late: 1 })
+    expect(s).toEqual({ total: 2, complete: 1, late: 1, missed: 0 })
   })
 
   it('knows when weekly, monthly and quarterly tasks are due', () => {
@@ -288,6 +288,38 @@ describe('checklist function', () => {
       vi.useRealTimers()
     }
   })
+  it('Not completed: needs a reason, shows in reads, and a later Mark done replaces it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-21T18:00:00Z'))
+    try {
+      const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '9' }
+      const tick = (o: Record<string, unknown>) => onRequestPost({ request: post({ action: 'check', station: 'DII5', date: '2026-12-21', list: 'dispatcher', id: 'd-bags', by: 'Sam', ...o }), env })
+      expect((await tick({ missed: true })).status).toBe(400) // reason required
+      const m = await tick({ missed: true, note: 'Ran out of bags' })
+      expect(m.status).toBe(200)
+      expect((await m.json()).done).toMatchObject({ by: 'Sam', missed: true, note: 'Ran out of bags' })
+      expect((await tick({ missed: true, note: 'again' })).status).toBe(409)
+      // Write-up of a Not completed mark can change but not be emptied.
+      expect((await onRequestPost({ request: post({ action: 'note', station: 'DII5', date: '2026-12-21', list: 'dispatcher', id: 'd-bags', note: '' }), env })).status).toBe(400)
+      let day = await (await onRequestGet({ request: get('station=DII5&date=2026-12-21&list=dispatcher'), env })).json()
+      expect(day.done['d-bags'].missed).toBe(true)
+      let range = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&from=2026-12-21&to=2026-12-21'), env })).json()
+      expect(range.entries[0]).toMatchObject({ id: 'd-bags', by: 'Sam', missed: true, note: 'Ran out of bags' })
+      // Done later: a real tick replaces it, with its own time.
+      vi.setSystemTime(new Date('2026-12-21T20:00:00Z'))
+      const d = await tick({ by: 'Ann' })
+      expect(d.status).toBe(200)
+      expect((await d.json()).done).toEqual({ by: 'Ann', at: Date.now(), saved: Date.now() })
+      expect((await tick({ missed: true, note: 'x' })).status).toBe(409) // a real tick stays
+      day = await (await onRequestGet({ request: get('station=DII5&date=2026-12-21&list=dispatcher'), env })).json()
+      expect(day.done['d-bags'].missed).toBeUndefined()
+      range = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&from=2026-12-21&to=2026-12-21'), env })).json()
+      expect(range.entries[0].missed).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns every tick in a date range for reports', async () => {
     const env = { CHECKLISTS: fakeKv() }
     const seed = (k: string, rec: object) => env.CHECKLISTS.put(k, JSON.stringify(rec), { metadata: rec })
