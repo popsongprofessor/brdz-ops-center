@@ -7,7 +7,7 @@ import { clock, localMinutes, longDate, todayIn } from '../../lib/time'
 import { NotFoundPage } from '../../pages/ComingSoonPage'
 import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, submitDay, type Scope, type Submitted } from './api'
 import {
-  checklistDef, cleanList, DAY_SHORT, DEFAULT_LISTS, doneFor, dueDate, dueLabel, EVERY_LABEL, everyOf, itemsFor, itemState, PERIOD_WORD,
+  checklistDef, cleanList, DAY_SHORT, defaultList, doneFor, dueDate, dueLabel, EVERY_LABEL, everyOf, itemsFor, itemState, PERIOD_WORD,
   periodOf, periodStart, sections, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
   type ChecklistItem, type Done, type Every, type ItemState, type ListId,
 } from './lists'
@@ -95,7 +95,7 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
     if (!enabled) return
     try {
       const got = await loadChecklist(station, date, list)
-      const base = got.items || DEFAULT_LISTS[list]
+      const base = got.items || defaultList(list, station)
       const items = [...base, ...got.added]
       const periods = [...new Set(itemsFor(items, date).map((it) => periodOf(it, date)))].filter((d) => d !== date)
       const more = await Promise.all(periods.map((d) => loadChecklist(station, d, list)))

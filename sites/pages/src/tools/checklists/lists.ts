@@ -69,7 +69,7 @@ export const SHARED_TZ = { tz: 'America/New_York', zone: 'ET' }
 // with the same clock times in each station's own time zone (DII5 Eastern, DII4 Central). Every day.
 const DISPATCHER: ChecklistItem[] = [
   { id: 'd-edv-charge', section: 'Morning (8:30 to stand-up)', due: '08:45', text: 'Check EDV charge and swap vans if needed', link: '/dispatch/edv-map' },
-  { id: 'd-vto-offer', section: 'Morning (8:30 to stand-up)', due: '09:00', text: 'Offer VTO', link: '/dispatch/board' },
+  { id: 'd-vto-offer', section: 'Morning (8:30 to stand-up)', due: '09:00', text: 'VTO offered and assigned', link: '/dispatch/board' },
   { id: 'd-wave-times', section: 'Morning (8:30 to stand-up)', due: '09:30', text: 'Post wave times and stand-up times', link: '/dispatch/board' },
   { id: 'd-bags', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create bags' },
   { id: 'd-sweeper-plan', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create sweeper plan' },
@@ -212,6 +212,24 @@ export const CODE_LISTS: Record<ListId, ChecklistItem[]> = {
   ],
 }
 
+/* DII4 runs later than DII5 (Clifford, 2026-12-21): same tasks, these due times in Central. LD tasks are
+   30 minutes later; the close and the "looked over" tick are due by 10:30 PM. */
+const DISPATCHER_DII4_DUE: Record<string, string> = {
+  'd-edv-charge': '09:30', 'd-wave-times': '10:00', 'd-bags': '10:45', 'd-sweeper-plan': '10:45',
+  'd-standup': '12:30', 'd-vto-channel': '13:00', 'd-love-letter-1': '13:00', 'd-buds': '13:15', 'd-day-plan': '13:15',
+  'd-cart': '19:00', 'd-rescues': '20:00',
+  'd-ld-rts': '20:30', 'd-ld-inside': '21:30', 'd-ld-leaves': '21:45',
+  'd-rts-coaching': '22:30', 'd-close-out': '22:30', 'd-vans-clean': '22:30', 'd-clock-out': '22:30', 'd-love-letter': '22:30',
+  'd-ongoing-review': '22:30',
+}
+
+/** The starting list in code for a station (station matters only for the Dispatcher list). */
+export function codeList(list: ListId, station?: string): ChecklistItem[] {
+  const items = CODE_LISTS[list]
+  if (list !== 'dispatcher' || station !== 'DII4') return items
+  return items.map((it) => (DISPATCHER_DII4_DUE[it.id] ? { ...it, due: DISPATCHER_DII4_DUE[it.id] } : it))
+}
+
 /** Tasks made from other tasks: the Ops Manager's Sunday catch-ups. Never stored; rebuilt after owner edits. */
 function withGenerated(list: ListId, items: ChecklistItem[]): ChecklistItem[] {
   return list === 'ops-manager' ? withCatchUps(items) : items
@@ -220,6 +238,10 @@ function withGenerated(list: ListId, items: ChecklistItem[]): ChecklistItem[] {
 export const DEFAULT_LISTS = Object.fromEntries(
   (Object.keys(CODE_LISTS) as ListId[]).map((l) => [l, withGenerated(l, CODE_LISTS[l])]),
 ) as Record<ListId, ChecklistItem[]>
+
+/** The starting list (with generated tasks) for a station. */
+export const defaultList = (list: ListId, station?: string): ChecklistItem[] =>
+  list === 'dispatcher' && station === 'DII4' ? withGenerated(list, codeList(list, station)) : DEFAULT_LISTS[list]
 
 /* Owner edits are stored as changes against the list in code (Clifford, 2026-12-21: a saved full copy hid
    later changes in code). changed: only the fields he changed (null = field cleared). removed: code tasks he
@@ -236,9 +258,9 @@ const FIELDS = ['section', 'text', 'due', 'link', 'days', 'every', 'times', 'due
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** The patch that turns the code list into items (a list typed in Edit list). Generated tasks are dropped. */
-export function makePatch(list: ListId, items: ChecklistItem[]): ListPatch {
+export function makePatch(list: ListId, items: ChecklistItem[], station?: string): ListPatch {
   const own = cleanList(items.filter((it) => !it.catchUpFor))
-  const code = new Map(cleanList(CODE_LISTS[list]).map((it) => [it.id, it]))
+  const code = new Map(cleanList(codeList(list, station)).map((it) => [it.id, it]))
   const patch: ListPatch = { v: 2, changed: {}, removed: [], extra: [], order: own.map((it) => it.id) }
   for (const it of own) {
     const was = code.get(it.id)
@@ -253,8 +275,8 @@ export function makePatch(list: ListId, items: ChecklistItem[]): ListPatch {
 }
 
 /** An old saved list (a full copy, before patches): keep only its wording and tool-link edits and its own tasks. */
-function legacyPatch(list: ListId, items: ChecklistItem[]): ListPatch {
-  const code = new Map(CODE_LISTS[list].map((it) => [it.id, it]))
+function legacyPatch(list: ListId, items: ChecklistItem[], station?: string): ListPatch {
+  const code = new Map(codeList(list, station).map((it) => [it.id, it]))
   const patch: ListPatch = { v: 2, changed: {}, removed: [], extra: [], order: [] }
   for (const it of cleanList(items.filter((x) => !x.catchUpFor))) {
     const was = code.get(it.id)
@@ -268,11 +290,11 @@ function legacyPatch(list: ListId, items: ChecklistItem[]): ListPatch {
 }
 
 /** The list to show: the code list with the owner's stored edits (a patch, or an old full copy) laid over it. */
-export function resolveList(list: ListId, stored: unknown): ChecklistItem[] {
-  if (!stored || (Array.isArray(stored) && !stored.length)) return DEFAULT_LISTS[list]
-  const patch: ListPatch = Array.isArray(stored) ? legacyPatch(list, stored as ChecklistItem[]) : (stored as ListPatch)
+export function resolveList(list: ListId, stored: unknown, station?: string): ChecklistItem[] {
+  if (!stored || (Array.isArray(stored) && !stored.length)) return defaultList(list, station)
+  const patch: ListPatch = Array.isArray(stored) ? legacyPatch(list, stored as ChecklistItem[], station) : (stored as ListPatch)
   const removed = new Set(patch.removed || [])
-  const code = CODE_LISTS[list].filter((it) => !removed.has(it.id)).map((it) => {
+  const code = codeList(list, station).filter((it) => !removed.has(it.id)).map((it) => {
     const diff = patch.changed?.[it.id]
     if (!diff) return it
     const next: Record<string, unknown> = { ...it, ...diff }
