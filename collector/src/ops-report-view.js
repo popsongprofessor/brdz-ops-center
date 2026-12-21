@@ -75,6 +75,7 @@ function tasks(checks, week, noRouteDay = () => false) {
       const days = week7.filter(d => d >= START && !noRouteDay(d) && (!(t.days || []).length || t.days.includes(dow(d))));
       if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(mine.find(e => e.period === d), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
     } else if (every === 'week') {
+      if (week.end < START) continue;
       const hit = mine.filter(e => e.period === week.start), one = judge(hit[goal - 1], week.end, null);
       if (one.state === 'missed' && hit.length) one.state = 'part';
       rows.push(Object.assign(row, { by: 'Saturday', due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(hit) }));
@@ -118,7 +119,7 @@ function verdict(r) {
 }
 function render(r) {
   const w = r.week, c = r.counts, share = c.due ? Math.round(100 * c.ontime / c.due) : 0;
-  const subject = r.tasks && c.due ? `Ops Manager week ${w.week}: ${c.ontime} of ${c.due} tasks done on time (${share}%)` : `Ops Manager week ${w.week}: check-offs missing, numbers only`;
+  const subject = r.tasks && c.due ? `Ops Manager week ${w.week}: ${c.ontime} of ${c.due} tasks done on time (${share}%)` : `Ops Manager week ${w.week}: ${r.tasks ? '' : 'check-offs missing, '}numbers only`;
   const h2 = t => `<h2 style="font-size:16px;margin:28px 0 8px;color:#101828">${t}</h2>`, small = t => `<div style="font-size:12px;color:${GREY};line-height:1.45">${t}</div>`;
   const td = (x, extra = '') => `<td style="padding:9px 12px 9px 0;border-top:1px solid ${LINE};vertical-align:top;font-size:14px;line-height:1.4;${extra}">${x}</td>`;
   const table = (cols, body) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${cols.map(([x, wd]) => `<th align="left" width="${wd}" style="padding:0 12px 6px 0;font-size:12px;font-weight:600;color:${GREY}">${x}</th>`).join('')}</tr>${body}</table>`;
@@ -130,7 +131,7 @@ function render(r) {
   const said = t => t.notes.map(x => small(`${esc(x.day)}: ${esc(x.note)}`)).join('');
 
   let h = r.tasks && c.due ? `<p style="font-size:18px;margin:0 0 4px;color:#101828">${esc(r.who)} did <b>${c.ontime} of ${c.due}</b> tasks on time (${share}%)</p>`
-    + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">The check-offs could not be read, so this shows the numbers only</p>`;
+    + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">${r.tasks ? `Check-offs began ${nice(START)}, so this week shows the numbers only` : 'The check-offs could not be read, so this shows the numbers only'}</p>`;
   h += small(`Week ${w.week}, Sunday ${nice(w.start)} to ${nice(w.end)}. A daily task counts once for each day it was due.` + (r.partial && r.tasks ? ` Check-offs began ${nice(START)}, so earlier days are not counted.` : ''));
   if (r.behind.length) h += h2('Late or missed') + ul(r.behind.slice(0, 10).map(t => { const v = verdict(t); return li(`${esc(t.text)}: ${strong(v.text, v.color)}${v.detail.length ? `. ${esc(v.detail.join('. '))}` : ''}`); })) + (r.behind.length > 10 ? small(`${r.behind.length - 10} more are in the list below.`) : '');
   if (r.doneButShort.length) h += h2('Checked off, but the number missed its target') + ul(r.doneButShort.map(x => li(`${esc(x.row.text)}: ${x.short.map(({ x: m, st }) => `${esc(m.label)} at ${st} was ${strong(m[st].text, RED)}`).join('; ')}`)));
