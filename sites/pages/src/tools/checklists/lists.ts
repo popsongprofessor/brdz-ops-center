@@ -1,0 +1,295 @@
+/* Checklists (Clifford, 2026-12-21). Times mean "done by", in the checklist's own time zone.
+   These are the starting lists. Anyone can change a list on its page (Edit list), which saves it for
+   everyone; "Reset to starting list" brings these back. */
+
+export type ListId = 'dispatcher' | 'ops-manager' | 'performance-coordinator' | 'hr-manager'
+
+export interface ChecklistItem {
+  id: string
+  section: string
+  text: string
+  /** "HH:MM", 24-hour, in the checklist's time zone. Empty = any time today. */
+  due?: string
+  /** Site path of the tool for this task, e.g. /dispatch/board */
+  link?: string
+  /** Days it applies, 0 = Sunday ... 6 = Saturday. Empty = every day. Daily tasks only. */
+  days?: number[]
+  /** How often: every day (default), once a week (Sun-Sat), month, quarter, or as needed (no tick, a standing duty). */
+  every?: Every
+  /** How many times per period, e.g. 21 shoutouts a week. Default 1. */
+  times?: number
+}
+
+export type Every = 'day' | 'week' | 'month' | 'quarter' | 'asneeded'
+export const EVERY_LABEL: Record<Every, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly', asneeded: 'As needed' }
+
+export interface Done {
+  by: string
+  at: number
+  note?: string
+}
+
+export interface ChecklistDef {
+  id: ListId
+  name: string
+  desc: string
+  /** true = one list per station, picked with the site's DII4 / DII5 toggle (station-local times). */
+  perStation: boolean
+  /** false = tile shows "Soon" until its tasks are set. */
+  live: boolean
+}
+
+/* Checklists category (Clifford, 2026-12-21). One Dispatcher checklist, switched between DII4 and DII5
+   with the station toggle. Ops Manager built first. Lists that cover both stations use Eastern time. */
+export const CHECKLISTS: ChecklistDef[] = [
+  { id: 'ops-manager', name: 'Ops Manager Checklist', desc: 'Daily and weekly checks, plus how both dispatcher checklists are going', perStation: false, live: true },
+  { id: 'dispatcher', name: 'Dispatcher Checklist', desc: 'Daily dispatch tasks, from morning count to the Love Letter. DII4 / DII5 toggle', perStation: true, live: true },
+  { id: 'performance-coordinator', name: 'Performance Coordinator Checklist', desc: 'Scorecard, coaching, safety and quality follow-ups', perStation: false, live: false },
+  { id: 'hr-manager', name: 'HR Manager Checklist', desc: 'Swaps, write-ups, HR flags, onboarding and trainers', perStation: false, live: false },
+]
+
+export const LIST_IDS = CHECKLISTS.map((c) => c.id)
+export const checklistDef = (id: string | undefined) => CHECKLISTS.find((c) => c.id === id)
+export const SHARED_TZ = { tz: 'America/New_York', zone: 'ET' }
+
+const DISPATCHER: ChecklistItem[] = [
+  { id: 'd-count', section: 'Morning', due: '07:45', text: "Check today's route count and who is rostered", link: '/dispatch/board' },
+  { id: 'd-vto-post', section: 'Morning', due: '08:45', text: 'Work out VTO and BUD and post the offer in #VTO', link: '/dispatch/board' },
+  { id: 'd-vto-award', section: 'Morning', due: '09:00', text: 'Award VTO and BUD by reply order and set the shift blocks in Cortex', link: '/dispatch/board' },
+  { id: 'd-swaps', section: 'Morning', due: '09:15', text: 'Finish swaps and van assignments', link: '/dispatch/board' },
+  { id: 'd-stamp', section: 'Morning', due: '09:30', text: 'Stamp and print the route sheets', link: '/dispatch/board' },
+  { id: 'd-standup', section: 'Morning', due: '09:30', text: 'Post stand-up times to #VTO', link: '/dispatch/board' },
+  { id: 'd-edv', section: 'Morning', due: '10:30', text: 'Check the EDV Mileage Map and van charge on long EDV routes', link: '/dispatch/edv-map' },
+  { id: 'd-reminders', section: 'Morning', due: '11:00', text: 'Send Driver Reminder texts (pickups, hub, high-risk CDF stops)', link: '/dispatch/reminders' },
+  { id: 'd-sweepers', section: 'Launch', due: '11:30', text: 'Pick sweepers and rescue drivers' },
+  { id: 'd-dvic', section: 'Launch', due: '14:00', text: 'Run the DVIC checks (11:30 to 2:00) and text drivers under 90 seconds', link: '/dispatch/dvic' },
+  { id: 'd-pace', section: 'On the road', due: '15:00', text: 'Send Pace Check texts to High and Watch routes on the Late RTS map', link: '/dispatch/late-rts' },
+  { id: 'd-rescues', section: 'On the road', due: '17:00', text: 'Send rescues where the Late RTS map shows risk', link: '/dispatch/late-rts' },
+  { id: 'd-roster', section: 'Evening', due: '18:30', text: "Build tomorrow's roster once the route count lands", link: '/dispatch/board' },
+  { id: 'd-roster-cortex', section: 'Evening', due: '19:00', text: 'Enter the roster in Cortex (Edit Route Assignments)', link: '/dispatch/board' },
+  { id: 'd-ore', section: 'Evening', due: '19:30', text: "Put first-route drivers on an ORE route and add the trainer's Rider block" },
+  { id: 'd-love-letter', section: 'Evening', due: '21:00', text: 'Check and post the Love Letter in Discord', link: '/dispatch/love-letter' },
+]
+
+export const DEFAULT_LISTS: Record<ListId, ChecklistItem[]> = {
+  dispatcher: DISPATCHER,
+  // Clifford's Ops Manager responsibilities (Google Doc "Operations Manager", 2026-12-21). Times are Eastern.
+  'ops-manager': [
+    { id: 'm-dsp-dii4', section: 'Meetings', due: '12:00', text: 'Daily check-in with the DII4 dispatcher: task log and checklist review', link: '/checklists/dispatcher' },
+    { id: 'm-dsp-dii5', section: 'Meetings', due: '12:00', text: 'Daily check-in with the DII5 dispatcher: task log and checklist review', link: '/checklists/dispatcher' },
+    { id: 'm-standup-dii4', section: 'Meetings', every: 'week', times: 2, text: 'Be at Stand Up and Load Out at DII4' },
+    { id: 'm-standup-dii5', section: 'Meetings', every: 'week', times: 3, text: 'Be at Stand Up and Load Out at DII5' },
+    { id: 'm-staff', section: 'Meetings', every: 'week', text: 'Be at the weekly staff meeting' },
+    { id: 'm-owner', section: 'Meetings', every: 'week', text: 'Weekly 1-on-1 with the Owner' },
+    { id: 'm-afm', section: 'Meetings', every: 'week', text: 'Face-to-face check-in with the Assistant Fleet Manager: debrief, accountability and task log' },
+    { id: 'm-phones', section: 'Meetings', every: 'week', text: 'Meet the Phone Manager on phone status (need 120 active lines at DII5, 40 at DII4)' },
+    { id: 'm-train-dispatch', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Dispatchers' },
+    { id: 'm-train-leads', section: 'Meetings', every: 'quarter', text: 'Run the 1-2 hour training meeting with all Lead Drivers' },
+    { id: 'm-phone', section: 'Meetings', every: 'asneeded', text: 'Be reachable by phone for the owner, HR Manager, CoS, your team and Dispatchers during operating hours (about 8:30 AM to 11:30 PM ET)' },
+
+    { id: 'm-uniform', section: 'Day of Ops', due: '13:00', text: 'Check uniform compliance (95%+)' },
+    { id: 'm-scorecard', section: 'Day of Ops', due: '13:00', text: 'Check daily scorecard metrics: DC DPMO under 1,000, S-ND-NR 0, Safety in the top 25% of Fantastic' },
+    { id: 'm-dvic', section: 'Day of Ops', due: '15:30', text: 'Check DVIC compliance (95%+)', link: '/dispatch/dvic' },
+    { id: 'm-station', section: 'Day of Ops', due: '22:00', text: 'Check station metrics: RTS under 5,000 DPMO, OTD 95%+', link: '/dispatch/late-rts' },
+    { id: 'm-efficiency', section: 'Day of Ops', due: '22:00', text: 'Check efficiency: average under 9.7 hours per route' },
+    { id: 'm-capacity', section: 'Day of Ops', due: '20:00', text: 'Take as many routes as possible (Capacity/Reliability at least double the station average)' },
+    { id: 'm-amazon-l6', section: 'Day of Ops', every: 'week', text: 'Check in with the Amazon OTR L6 on performance from their side' },
+    { id: 'm-amazon-l5', section: 'Day of Ops', every: 'week', times: 4, text: 'Check in with an Amazon OTR L5 on performance from their side' },
+    { id: 'm-support', section: 'Day of Ops', every: 'asneeded', text: 'Support Dispatchers through the day: check in with them or take their calls' },
+
+    { id: 'm-coaching', section: 'Scorecard', due: '22:00', text: 'Dispatchers coached appropriately and consistently: coaching queue is empty' },
+    { id: 'm-fantastic', section: 'Scorecard', every: 'week', text: 'On track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
+
+    { id: 'm-vorr', section: 'Fleet', due: '08:00', days: [1], text: 'VORR is 95%+ at 8 AM Monday' },
+    { id: 'm-van-returns', section: 'Fleet', every: 'week', text: 'Vans returned and picked up on time' },
+    { id: 'm-supplies', section: 'Fleet', every: 'week', text: 'Fleet tools, supplies and parts ordered' },
+    { id: 'm-clean', section: 'Fleet', every: 'week', text: 'Vans are acceptably clean' },
+    { id: 'm-fleet-exec', section: 'Fleet', every: 'week', times: 4, text: 'Check the Fleet Execution score is high' },
+    { id: 'm-repairs', section: 'Fleet', every: 'week', text: 'Van repairs on time, with multiple quotes for expensive repairs', link: '/fleet/vehicle-flags' },
+    { id: 'm-dispatch-kit', section: 'Fleet', every: 'week', text: 'Dispatch has working vans, in-van supplies and support tools for load out' },
+    { id: 'm-van-docs', section: 'Fleet', every: 'week', text: 'Every van has its insurance card, registration, license plate and working Netradyne' },
+    { id: 'm-vsa', section: 'Fleet', every: 'month', text: 'Zero VSAs this month, and DAs, Dispatch and Lead Drivers trained to avoid them' },
+    { id: 'm-fca', section: 'Fleet', every: 'quarter', text: 'FCA compliance met on time' },
+    { id: 'm-adhoc-repairs', section: 'Fleet', every: 'asneeded', text: 'Coordinate ad-hoc vehicle repairs' },
+
+    { id: 'm-dsp-schedule', section: 'Team Development', every: 'week', text: 'Dispatcher schedule set' },
+    { id: 'm-drivers', section: 'Team Development', every: 'week', times: 20, text: 'Spend a few minutes talking with a driver to build the relationship' },
+    { id: 'm-asst-dsp', section: 'Team Development', every: 'week', text: 'Check in with each Assistant Dispatcher for 5+ minutes' },
+    { id: 'm-shoutouts', section: 'Team Development', every: 'week', times: 21, text: 'Send a shoutout' },
+    { id: 'm-pes', section: 'Team Development', every: 'month', text: 'Positive Environment Score at 98%+' },
+    { id: 'm-train-reach', section: 'Team Development', every: 'quarter', text: 'Proactive training reach-outs to Dispatchers and Assistant Dispatchers' },
+    { id: 'm-discipline', section: 'Team Development', every: 'asneeded', text: 'Take disciplinary action with dispatchers' },
+
+    { id: 'm-incident', section: 'Incident Management', every: 'asneeded', text: 'Respond to property and vehicle incidents right away, going on site if needed, and follow the response policy' },
+    { id: 'm-payments', section: 'Incident Management', every: 'asneeded', text: 'Manage incident payments' },
+  ],
+  'performance-coordinator': [
+    { id: 'p-performance', section: 'Daily', due: '10:00', text: 'Work the high-urgency drivers on Driver Performance', link: '/planning/drivers' },
+    { id: 'p-cdf', section: 'Daily', due: '12:00', text: "Review yesterday's customer feedback (CDFs) and DSBs and note who needs coaching" },
+    { id: 'p-safety', section: 'Daily', due: '14:00', text: 'Review new safety hits and decide shift downgrades' },
+    { id: 'p-coaching', section: 'Daily', due: '17:00', text: "Log today's coaching conversations in 9mo" },
+    { id: 'p-scorecard', section: 'Weekly', due: '12:00', days: [3], text: 'Review the new weekly scorecard and pick this week\'s focus drivers', link: '/planning/drivers' },
+    { id: 'p-dvic-week', section: 'Weekly', due: '15:00', days: [5], text: 'Review DVIC compliance for the week and follow up with repeat misses', link: '/dispatch/dvic' },
+  ],
+  'hr-manager': [
+    { id: 'h-flags', section: 'Daily', due: '09:00', text: 'Review HR Flags from Discord', link: '/hr/discord-flags' },
+    { id: 'h-swaps', section: 'Daily', due: '10:00', text: 'Approve or deny shift swaps', link: '/hr/swaps' },
+    { id: 'h-callouts', section: 'Daily', due: '12:00', text: "Review yesterday's call-outs and no-shows" },
+    { id: 'h-onboarding', section: 'Daily', due: '14:00', text: 'Move new hires along the onboarding pipeline', link: '/onboarding/board' },
+    { id: 'h-trainer', section: 'Daily', due: '16:00', text: "Pick trainers for tomorrow's first-route drivers and note it on the trainer's Training shift" },
+    { id: 'h-uniforms', section: 'Daily', due: '17:00', text: 'Handle uniform requests' },
+    { id: 'h-writeups', section: 'Weekly', due: '12:00', days: [2], text: 'Approve attendance write-ups', link: '/hr/writeups' },
+  ],
+}
+
+export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** Day of week (0 = Sunday) of a YYYY-MM-DD date. */
+export function weekday(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12)).getUTCDay()
+}
+
+export const everyOf = (item: ChecklistItem): Every => item.every || 'day'
+export const timesOf = (item: ChecklistItem): number => Math.max(1, Math.min(100, Math.floor(item.times || 1)))
+
+/** Tasks for a day: daily ones on their weekdays, every weekly/monthly/quarterly one, no as-needed ones. */
+export function itemsFor(list: ChecklistItem[], iso: string): ChecklistItem[] {
+  const day = weekday(iso)
+  return list.filter((item) => {
+    const every = everyOf(item)
+    if (every === 'asneeded') return false
+    if (every !== 'day') return true
+    return !item.days?.length || item.days.includes(day)
+  })
+}
+
+export const standing = (list: ChecklistItem[]) => list.filter((item) => everyOf(item) === 'asneeded')
+
+function addDaysIso(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
+}
+
+/** First day of the period a task's ticks are saved under: the day, its Sunday, the 1st of the month, or of the quarter. */
+export function periodStart(iso: string, every: Every): string {
+  if (every === 'week') return addDaysIso(iso, -weekday(iso)) // Sunday: BRDZ and Amazon scorecard weeks run Sun-Sat
+  if (every === 'month') return `${iso.slice(0, 7)}-01`
+  if (every === 'quarter') {
+    const m = Number(iso.slice(5, 7))
+    return `${iso.slice(0, 4)}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, '0')}-01`
+  }
+  return iso
+}
+
+/** Last day of that period. */
+export function periodEnd(iso: string, every: Every): string {
+  const start = periodStart(iso, every)
+  if (every === 'week') return addDaysIso(start, 6)
+  if (every === 'month' || every === 'quarter') {
+    const [y, m] = start.split('-').map(Number)
+    const months = every === 'month' ? 1 : 3
+    return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1 + months, 0, 12)).toISOString().slice(0, 10)
+  }
+  return iso
+}
+
+export const PERIOD_WORD: Record<Every, string> = { day: 'today', week: 'this week', month: 'this month', quarter: 'this quarter', asneeded: '' }
+
+/** Tick keys for a task: "id" for the first, "id.2", "id.3" ... for counted tasks. */
+export const tickKey = (id: string, n: number) => (n <= 1 ? id : `${id}.${n}`)
+export function ticksOf(item: ChecklistItem, done: Record<string, Done>): Done[] {
+  const out: Done[] = []
+  for (let n = 1; n <= timesOf(item); n++) { const d = done[tickKey(item.id, n)]; if (d) out.push(d) }
+  return out
+}
+
+export function dueMinutes(due: string | undefined): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(due || '').trim())
+  if (!m) return null
+  const mins = Number(m[1]) * 60 + Number(m[2])
+  return mins >= 0 && mins < 24 * 60 ? mins : null
+}
+
+export function dueLabel(due: string | undefined): string {
+  const mins = dueMinutes(due)
+  if (mins == null) return 'Any time'
+  const h = Math.floor(mins / 60)
+  const mm = String(mins % 60).padStart(2, '0')
+  return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+export type ItemState = 'done' | 'late' | 'soon' | 'open'
+
+/** done = the ticks saved for this task's period. nowDay/nowMinutes are local date and minute of the day. */
+export function itemState(item: ChecklistItem, done: Record<string, Done>, iso: string, nowDay: string, nowMinutes: number): ItemState {
+  if (ticksOf(item, done).length >= timesOf(item)) return 'done'
+  const every = everyOf(item)
+  if (every !== 'day') return periodEnd(iso, every) < nowDay ? 'late' : 'open'
+  if (iso < nowDay) return 'late'
+  if (iso > nowDay) return 'open'
+  const mins = dueMinutes(item.due)
+  if (mins == null) return 'open'
+  if (nowMinutes > mins) return 'late'
+  if (mins - nowMinutes <= 30) return 'soon'
+  return 'open'
+}
+
+/** doneByPeriod: ticks keyed by period start date (see periodStart). */
+export function doneFor(item: ChecklistItem, iso: string, doneByPeriod: Record<string, Record<string, Done>>): Record<string, Done> {
+  return doneByPeriod[periodStart(iso, everyOf(item))] || {}
+}
+
+export function summary(items: ChecklistItem[], doneByPeriod: Record<string, Record<string, Done>>, iso: string, nowDay: string, nowMinutes: number) {
+  let complete = 0
+  let late = 0
+  for (const item of items) {
+    const s = itemState(item, doneFor(item, iso, doneByPeriod), iso, nowDay, nowMinutes)
+    if (s === 'done') complete++
+    else if (s === 'late') late++
+  }
+  return { total: items.length, complete, late }
+}
+
+const EVERY_ORDER: Record<Every, number> = { day: 0, week: 1, month: 2, quarter: 3, asneeded: 4 }
+
+export function sections(items: ChecklistItem[]): { name: string; items: ChecklistItem[] }[] {
+  const out: { name: string; items: ChecklistItem[] }[] = []
+  for (const item of items) {
+    const name = item.section.trim() || 'Other'
+    let group = out.find((g) => g.name === name)
+    if (!group) { group = { name, items: [] }; out.push(group) }
+    group.items.push(item)
+  }
+  for (const g of out) g.items.sort((a, b) => EVERY_ORDER[everyOf(a)] - EVERY_ORDER[everyOf(b)] || (dueMinutes(a.due) ?? 9999) - (dueMinutes(b.due) ?? 9999))
+  return out
+}
+
+/** Clean a list typed on the page before it is saved. */
+export function cleanList(list: ChecklistItem[]): ChecklistItem[] {
+  const seen = new Set<string>()
+  const out: ChecklistItem[] = []
+  for (const raw of list) {
+    const text = String(raw.text || '').trim().slice(0, 200)
+    if (!text) continue
+    let id = String(raw.id || '').replace(/[^\w-]/g, '').slice(0, 40) || `i-${Math.random().toString(36).slice(2, 8)}`
+    while (seen.has(id)) id = `${id}-x`
+    seen.add(id)
+    const due = dueMinutes(raw.due) == null ? '' : String(raw.due).trim().padStart(5, '0')
+    const link = String(raw.link || '').trim()
+    const every: Every = raw.every && raw.every in EVERY_LABEL ? raw.every : 'day'
+    const days = every === 'day' ? (raw.days || []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : []
+    const times = every === 'asneeded' ? 1 : Math.max(1, Math.min(100, Math.floor(Number(raw.times) || 1)))
+    out.push({
+      id,
+      section: String(raw.section || '').trim().slice(0, 40) || 'Other',
+      text,
+      ...(due && every === 'day' ? { due } : {}),
+      ...(link.startsWith('/') ? { link: link.slice(0, 120) } : {}),
+      ...(days.length && days.length < 7 ? { days: [...new Set(days)].sort() } : {}),
+      ...(every !== 'day' ? { every } : {}),
+      ...(times > 1 ? { times } : {}),
+    })
+  }
+  return out
+}

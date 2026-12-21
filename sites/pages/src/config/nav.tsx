@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon } from '../components/Icons'
+import { ChecklistIcon, DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon } from '../components/Icons'
 
 export interface Dept {
   id: string
@@ -16,6 +16,7 @@ export const DEPARTMENTS: Dept[] = [
   { id: 'onboarding', name: 'Onboarding', desc: 'New-hire paperwork, training and ride-alongs', to: '/onboarding', live: true, icon: <OnboardingIcon /> },
   { id: 'dispatch', name: 'Dispatch', desc: 'Daily roster, routes, rescues and call-outs', to: '/dispatch', live: true, icon: <DispatchIcon /> },
   { id: 'planning', name: 'Planning', desc: 'Schedules, forecasts and weekly planning', to: '/planning', live: true, icon: <PlanningIcon /> },
+  { id: 'checklists', name: 'Checklists', desc: 'Daily task lists for dispatchers, managers and coordinators', to: '/checklists', live: true, icon: <ChecklistIcon /> },
 ]
 
 export const DISPATCH_TOOLS: Dept[] = [
