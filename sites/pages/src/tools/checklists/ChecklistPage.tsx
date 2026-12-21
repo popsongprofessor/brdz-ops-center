@@ -668,7 +668,7 @@ function SubmitDay({ submitted, left, late, future, tz, onSubmit }: {
   return (
     <form className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4" aria-label="Submit the day" onSubmit={(e) => { e.preventDefault(); void go() }}>
       <h3 className="text-base font-extrabold">End of day</h3>
-      <p className="mb-2 text-sm text-[var(--br-muted)]">Submit when the day is done. The day's report is emailed to Clifford and Orlando. You can only submit once a day.</p>
+      <p className="mb-2 text-sm text-[var(--br-muted)]">Submit when the day is done. The day's report is emailed to Clifford and Orlando. You can only submit once a day. If it isn't submitted by 11:30 PM, the report goes out then as it is.</p>
       <textarea className="mb-2 w-full rounded-lg border border-[var(--br-line)] px-2 py-1.5 text-sm" rows={2} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="End-of-day notes (optional)" aria-label="End-of-day notes" />
       {sure && left > 0 ? <div className="mb-2 text-sm font-bold text-[var(--br-bad)]" role="alert">{left} task{left === 1 ? ' is' : 's are'} not ticked{late ? ` (${late} late)` : ''}. Submit anyway?</div> : null}
       {error ? <div className="mb-2 text-sm font-bold text-[var(--br-bad)]" role="alert">{error}</div> : null}
