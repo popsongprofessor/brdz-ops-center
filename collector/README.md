@@ -108,3 +108,6 @@ addresses in the sink's `DISPATCH_REPORT_TO` property, then texts `DISPATCH_TEXT
 station time, it goes out as filled out so far and says it was not submitted (not on no-route days).
 Setup: `REPORT_KEY` as above, the current `CollectorSink.gs` deployed with `DISPATCH_REPORT_TO` set, then `DISPATCH_REPORT=live`.
 Look at one without sending: `node src/main.js --once dispatch-report DII5` (today's page so far, kept in `DATA_DIR/dispatch-report/`).
+
+`dispatch-week` (Mon 6:00 AM ET, later tries 6:20 and 7:00) emails the same addresses the week's red flags by dispatcher: tasks finished late and tasks marked
+not completed, both stations. Tasks nobody ticked are listed by station and day without a name. Look at one without sending: `node src/main.js --once dispatch-week DII5`.

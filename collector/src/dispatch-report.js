@@ -40,22 +40,22 @@ function build(station, date, checks, submit, auto = false) {
     else if (every === 'once') { if (t.dueDate !== date) continue; }
     else if (every === 'week') { if ((t.dueDow == null ? 6 : t.dueDow) !== dow(date)) continue; period = addDays(date, -dow(date)); }
     else { period = V.periodStart(date, every); if (V.dueDate(t, period) !== date) continue; }
-    const mins = V.minutes(t.due), hit = checks.entries.filter(e => e.id === t.id && e.period === period).sort((a, b) => a.at - b.at), one = V.judge(hit[goal - 1], date, mins, tz);
-    rows.push({ id: t.id, section: t.section, text: t.text, by: mins === null ? '' : V.clock(mins), goal, count: hit.length, ...one, who: hit.length ? hit[hit.length - 1].by : '', notes: hit.map(e => e.note).filter(Boolean) });
+    const mins = V.minutes(t.due), hit = checks.entries.filter(e => e.id === t.id && e.period === period).sort((a, b) => a.at - b.at), by = V.settle(hit, goal), one = V.judge(by, date, mins, tz);
+    rows.push({ id: t.id, section: t.section, text: t.text, by: mins === null ? '' : V.clock(mins), goal, count: V.finished(hit).length, ...one, who: (by || hit[hit.length - 1] || {}).by || '', notes: hit.map(e => e.note).filter(Boolean) });
   }
   const n = s => rows.filter(r => r.state === s).length;
-  return { station, date, submit, auto, rows, counts: { due: rows.length, ontime: n('ontime'), late: n('late'), missed: n('missed') } };
+  return { station, date, submit, auto, rows, counts: { due: rows.length, ontime: n('ontime'), late: n('late'), missed: n('missed'), notdone: n('notdone') } };
 }
 
 function render(r) {
   const { RED, GREEN, AMBER, GREY, LINE } = V.COLOR, esc = V.esc, c = r.counts, tz = STATIONS[r.station].tz, zone = STATIONS[r.station].zone;
   const subject = `${r.station} dispatch, ${long(r.date)}: ${c.ontime} of ${c.due} tasks done on time${r.auto ? ' (not submitted)' : ''}`;
   const small = t => `<div style="font-size:12px;color:${GREY};line-height:1.45">${t}</div>`, h2 = t => `<h2 style="font-size:16px;margin:26px 0 8px;color:#101828">${t}</h2>`;
-  const verdict = x => (x.state === 'ontime' ? ['On time', GREEN] : x.state === 'late' ? ['Late', AMBER] : [x.count ? `${x.count} of ${x.goal} done` : 'Not done', RED]);
+  const verdict = x => (x.state === 'ontime' ? ['On time', GREEN] : x.state === 'late' ? ['Late', AMBER] : x.state === 'notdone' ? ['Marked not completed', RED] : [x.count ? `${x.count} of ${x.goal} done` : 'Not done', RED]);
   const strong = ([t, color]) => `<span style="font-weight:600;color:${color}">${esc(t)}</span>`;
   const note = (label, t) => `<div style="margin:6px 0 0;padding:4px 0 4px 10px;border-left:3px solid #98A2B3;font-size:13px;line-height:1.45;color:#101828"><b>${label}:</b> ${esc(t).replace(/\n/g, '<br>')}</div>`;
   const s = r.submit, at = s && V.et(s.at, tz), when = s ? `${at.date === r.date ? '' : long(at.date) + ' '}${V.clock(at.mins)} ${zone}` : '';
-  const line = [`${c.late} late`, `${c.missed} not done`].join(', '), behind = r.rows.filter(x => x.state !== 'ontime');
+  const line = [`${c.late} late`, `${c.missed} not done`, c.notdone ? `${c.notdone} marked not completed` : ''].filter(Boolean).join(', '), behind = r.rows.filter(x => x.state !== 'ontime');
   let h = `<p style="font-size:18px;margin:0 0 4px;color:#101828"><b>${c.ontime} of ${c.due}</b> tasks done on time at ${r.station}</p><p style="font-size:14px;margin:0 0 4px">${line}</p>`
     + small(`${long(r.date)}. ${s ? `Submitted by ${esc(s.by)} at ${when}.` : r.auto ? `<b style="color:${RED}">Dispatch did not submit it by 11:30 PM ${zone}</b>, so this is what was filled out.` : 'Not submitted yet.'} Times are ${zone}.`) + (s && s.note ? note('End-of-day note', s.note) : '');
   if (behind.length) h += h2('Late or not done') + `<ul style="margin:0;padding-left:20px">${behind.map(x => `<li style="margin:0 0 6px;font-size:14px;line-height:1.45">${esc(x.text)}: ${strong(verdict(x))}${x.when ? ` (${esc(x.when)}${x.by ? `, due ${x.by}` : ''})` : x.by ? ` (due ${x.by})` : ''}</li>`).join('')}</ul>`;
@@ -114,4 +114,4 @@ async function preview({ dataDir, station, log = () => {}, now = Date.now(), dat
   const f = path.join(dirOf(dataDir), `preview-${station}-${date}.html`); fs.writeFileSync(f, mail.html, { mode: 0o600 });
   log(`dispatch-report (preview, not emailed): ${mail.subject} -> ${f}`); return { mail };
 }
-module.exports = { tick, preview, build, render, alertText };
+module.exports = { tick, preview, build, render, alertText, dayOf, submitted, START };
