@@ -11,8 +11,10 @@
  *      week (Sunday; weeks run Sun-Sat like Amazon's scorecard) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
  *      Entries whose period is between from and to (inclusive) are returned; use a Sunday as from.
  * POST /api/checklist  JSON
- *      { action: 'check',   station, date, list, id, by, note?, at? }   (note = write-up; at = when done, ms)
- *      { action: 'uncheck', station, date, list, id }
+ *      (check-offs are permanent: at = server time; 'note' changes only the write-up; 'uncheck' needs the owner PIN)
+ *      { action: 'check',   station, date, list, id, by, note? }   (note = write-up; today's page only; 409 if already ticked)
+ *      { action: 'note',    station, date, list, id, note }       (change the write-up only)
+ *      { action: 'uncheck', station, date, list, id }             (owner PIN)
  *      { action: 'save-list', station, list, items }      (items [] = back to the starting list)
  *
  *      { action: 'add-task', station, list, item }   (owner; item: text, section, every, due, dueDate, ...)
@@ -30,7 +32,7 @@
  * Check-offs are kept 400 days.
  */
 
-import { cleanList, makePatch, resolveList } from '../../src/tools/checklists/lists.ts'
+import { cleanList, makePatch, resolveList, tickablePeriods, tzFor } from '../../src/tools/checklists/lists.ts'
 
 const LISTS = new Set(['dispatcher', 'ops-manager', 'performance-coordinator', 'hr-manager'])
 const PER_STATION = new Set(['dispatcher'])
@@ -133,23 +135,45 @@ export async function onRequestPost({ request, env }) {
   const b = base(p || {})
   if (b.error) return json({ error: b.error }, 400)
 
-  if (p.action === 'check' || p.action === 'uncheck') {
+  if (p.action === 'check' || p.action === 'uncheck' || p.action === 'note') {
     if (!okDate(p.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
     if (!okId(p.id)) return json({ error: 'bad item id' }, 400)
     const key = doneKey(b.station, p.date, b.list, p.id)
-    if (p.action === 'uncheck') { await env.CHECKLISTS.delete(key); return json({ ok: true }) }
+    const have = await env.CHECKLISTS.get(key, 'json')
+    const note = String(p.note || '').trim().slice(0, 600)
+    const put = async (rec) => {
+      // KV metadata holds at most 1024 bytes: a long write-up stays in the value only (more: true).
+      const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by: rec.by, at: rec.at, saved: rec.saved, more: true }
+      await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
+    }
+    // Check-offs are permanent (Clifford, 2026-12-21). Undo: owner PIN only.
+    if (p.action === 'uncheck') {
+      const denied = await ownerCheck(request, env)
+      if (denied) return denied
+      await env.CHECKLISTS.delete(key)
+      return json({ ok: true })
+    }
+    // Only the write-up of a saved tick can change; who and when stay as saved.
+    if (p.action === 'note') {
+      if (!have) return json({ error: 'not ticked' }, 404)
+      const { note: _old, more: _more, ...keep } = have
+      const rec = { ...keep, ...(note ? { note } : {}) }
+      await put(rec)
+      return json({ ok: true, done: rec })
+    }
+    if (have) return json({ error: 'Already ticked. Only the write-up can be changed.', done: have }, 409)
     const by = String(p.by || '').trim().slice(0, 40)
     if (!by) return json({ error: 'say who did it' }, 400)
-    // at: when it was done, if the person entered it (weekly/quarterly tasks done earlier); else now.
+    // The tick goes on today's page only (or yesterday's until 4 AM), under the period the task files it in.
+    const base = String(p.id).replace(/\.\d+$/, '')
+    const tasks = [...((await readList(env, b)) || resolveList(b.list, null, b.station)), ...(await readAdded(env, b))]
+    const item = tasks.find((t) => t.id === base)
+    if (!item) return json({ error: 'unknown task' }, 400)
     const now = Date.now()
-    const given = Number(p.at)
-    const at = Number.isFinite(given) && given > now - KEEP_S * 1000 && given < now + 10 * 60e3 ? Math.floor(given) : now
-    const note = String(p.note || '').trim().slice(0, 600)
-    // saved: when the tick reached the server (at can be a typed completion time). Used by the weekly report.
-    const rec = { by, at, saved: now, ...(note ? { note } : {}) }
-    // KV metadata holds at most 1024 bytes: a long write-up stays in the value only (more: true).
-    const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by, at, saved: now, more: true }
-    await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
+    if (!tickablePeriods(item, now, tzFor(b.station)).includes(p.date)) return json({ error: 'Ticks can only be made for today, at the time the job is done.' }, 400)
+    // at = saved = when the tick reached the server. A time typed on the page is ignored.
+    const rec = { by, at: now, saved: now, ...(note ? { note } : {}) }
+    await put(rec)
     return json({ ok: true, done: rec })
   }
 

@@ -80,21 +80,37 @@ export async function checkOwnerPin(pin: string): Promise<string> {
   }
 }
 
-export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean, extra: { note?: string; at?: number } = {}): Promise<Done | null> {
+export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean, extra: { note?: string } = {}): Promise<Done | null> {
   const note = (extra.note || '').trim()
-  const rec: Done = { by, at: extra.at || Date.now(), ...(note ? { note } : {}) }
+  const rec: Done = { by, at: Date.now(), ...(note ? { note } : {}) }
   if (shared) {
-    const body = await post({ action: 'check', station, date, list, id, by, ...(note ? { note } : {}), ...(extra.at ? { at: extra.at } : {}) })
+    const body = await post({ action: 'check', station, date, list, id, by, ...(note ? { note } : {}) })
     if (body) return (body.done as Done) || rec
   }
   const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
+  if (all[id]) throw new Error('Already ticked. Only the write-up can be changed.')
   all[id] = rec
   writeJson(localDone(station, date, list), all)
   return rec
 }
 
+/** Change only the write-up of a saved tick (who and when stay). */
+export async function setNote(station: Scope, date: string, list: ListId, id: string, note: string, shared: boolean): Promise<Done | null> {
+  if (shared) {
+    const body = await post({ action: 'note', station, date, list, id, note: note.trim() })
+    if (body) return (body.done as Done) || null
+  }
+  const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
+  const have = all[id]
+  if (!have) return null
+  const { note: _old, ...keep } = have
+  all[id] = { ...keep, ...(note.trim() ? { note: note.trim() } : {}) }
+  writeJson(localDone(station, date, list), all)
+  return all[id]!
+}
+
 export async function clearDone(station: Scope, date: string, list: ListId, id: string, shared: boolean): Promise<void> {
-  if (shared && (await post({ action: 'uncheck', station, date, list, id }))) return
+  if (shared && (await post({ action: 'uncheck', station, date, list, id }, { 'X-Owner-Pin': ownerPin() }))) return
   const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
   delete all[id]
   writeJson(localDone(station, date, list), all)

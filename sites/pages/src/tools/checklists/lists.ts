@@ -344,7 +344,7 @@ export function itemsFor(list: ChecklistItem[], iso: string): ChecklistItem[] {
 
 export const standing = (list: ChecklistItem[]) => list.filter((item) => everyOf(item) === 'asneeded')
 
-function addDaysIso(iso: string, n: number): string {
+export function addDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
 }
@@ -516,3 +516,22 @@ export function cleanList(list: ChecklistItem[]): ChecklistItem[] {
   }
   return out
 }
+
+/* Check-offs are permanent (Clifford, 2026-12-21): the time is when it was ticked, never typed in, and only
+   the write-up can change. A tick can only be made for today (the station's own day), or for yesterday until
+   4 AM so a late close-out still counts on its own day. */
+export const GRACE_HOURS = 4
+export function localDayHour(ms: number, tz: string): { day: string; hour: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }
+}
+/** The days whose page may still take new ticks right now. */
+export function tickableDays(nowMs: number, tz: string): string[] {
+  const { day, hour } = localDayHour(nowMs, tz)
+  return hour < GRACE_HOURS ? [day, addDaysIso(day, -1)] : [day]
+}
+/** The periods a new tick of this task may be filed under right now. */
+export function tickablePeriods(item: ChecklistItem, nowMs: number, tz: string): string[] {
+  return [...new Set(tickableDays(nowMs, tz).map((d) => periodOf(item, d)))]
+}
+export const tzFor = (station: string): string => (station === 'DII4' ? 'America/Chicago' : 'America/New_York')
