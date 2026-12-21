@@ -52,6 +52,7 @@ export function ToolFrame({ tool }: { tool: MountedTool }) {
         ref={frame}
         title={tool.title}
         src={src}
+        allow="clipboard-write"
         className={`block w-full max-w-full border-0 ${dark ? '' : 'bg-[var(--br-bg)]'}`}
         style={dark ? { height: frameHeight, background: '#0E1422' } : { height: frameHeight }}
         onLoad={() => {

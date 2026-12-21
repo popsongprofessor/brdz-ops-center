@@ -13,8 +13,8 @@ import type { PaceRow } from '../pace/logic'
 export const PACE_SEND_LIVE = true
 
 export const PACE_CFG = { BEHIND_MIN: 60, COOLDOWN_MIN: 120, SLOW_RATIO: 0.95, GAP_REASON_MIN: 20, MSG_MAX: 600, MSG_MIN: 20 }
-const SIGN = ' - BRDZ Dispatch'
-const BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? Reply and let us know.'
+const SIGN = ' - BRDZ Robot'
+const BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? If so, let us know in your dispatch chat.'
 const PENDING_KEY = 'pcPending'
 
 export interface PaceGaps { count: number; lostMin: number; longestMin?: number; longestAt?: number | null; stalledMin?: number }

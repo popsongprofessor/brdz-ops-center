@@ -17,8 +17,8 @@
   var CFG = { BEHIND_MIN: 60, COOLDOWN_MIN: 120, SLOW_RATIO: 0.95, GAP_EXCESS_MIN: 15, GAP_REASON_MIN: 20, LATE_GRACE_MIN: 15, MSG_MAX: 600, MSG_MIN: 20, REQUEST_EXPIRE_MIN: 30 };
   var FROM = { inboxId: 'PNX0ANYmnR', name: 'Operations', number: '+16163334085', display: '(555) 555-0100' };
   var STATIONS = { DII5: { tz: 'America/New_York', zone: 'ET' }, DII4: { tz: 'America/Chicago', zone: 'CT' } };
-  var SIGN = ' - BRDZ Dispatch';
-  var BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? Reply and let us know.';
+  var SIGN = ' - BRDZ Robot';   // Clifford, Dec 21 2026 (was BRDZ Dispatch)
+  var BARRIER_Q = 'Are you running into any barriers out there, or could you use any assistance? If so, let us know in your dispatch chat.';
   var PHONE_TYPES = { route: 'Route-assigned phone (Cortex)', personal: 'Personal phone (Cortex Associates)' };
 
   function fmtMin(m) { if (m === null || m === undefined || !isFinite(m)) return ''; var t = Math.round(m), h = Math.floor(t / 60) % 24, mm = ((t % 60) + 60) % 60; return ((h + 11) % 12 + 1) + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (h < 12 ? 'AM' : 'PM'); }
