@@ -47,7 +47,7 @@ async function call(init?: RequestInit, query = ''): Promise<Record<string, unkn
 
 function localItems(station: Scope, list: ListId): ChecklistItem[] | null {
   const v = readJson<unknown>(localList(station, list), null)
-  return v && (!Array.isArray(v) || v.length) ? resolveList(list, v) : null
+  return v && (!Array.isArray(v) || v.length) ? resolveList(list, v, station) : null
 }
 
 export async function loadChecklist(station: Scope, date: string, list: ListId): Promise<Loaded> {
@@ -103,7 +103,7 @@ export async function clearDone(station: Scope, date: string, list: ListId, id: 
 /** items null = back to the starting list. */
 export async function saveList(station: Scope, list: ListId, items: ChecklistItem[] | null, shared: boolean): Promise<void> {
   if (shared && (await post({ action: 'save-list', station, list, items: items || [] }, { 'X-Owner-Pin': ownerPin() }))) return
-  writeJson(localList(station, list), items && items.length ? makePatch(list, items) : null)
+  writeJson(localList(station, list), items && items.length ? makePatch(list, items, station) : null)
 }
 
 const NAME_KEY = 'brdzChecklist:name'

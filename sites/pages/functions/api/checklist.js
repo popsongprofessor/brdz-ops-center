@@ -59,7 +59,7 @@ const addedKey = (s, l) => `added:${s}:${l}`
 // The owner's edits are stored as changes against the list in code; items = that list with them applied, or null.
 async function readList(env, b) {
   const v = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
-  return v && (!Array.isArray(v) || v.length) ? resolveList(b.list, v) : null
+  return v && (!Array.isArray(v) || v.length) ? resolveList(b.list, v, b.station) : null
 }
 async function readAdded(env, b) {
   const v = await env.CHECKLISTS.get(addedKey(b.station, b.list), 'json')
@@ -92,7 +92,7 @@ export async function onRequestGet({ request, env }) {
     entries.sort((x, y) => x.at - y.at)
     const edited = await readList(env, b)
     const added = await readAdded(env, b)
-    return json({ entries, items: edited, added, tasks: [...(edited || resolveList(b.list, null)), ...added] })
+    return json({ entries, items: edited, added, tasks: [...(edited || resolveList(b.list, null, b.station)), ...added] })
   }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const submitted = SUBMIT_LISTS.has(b.list) ? (await env.CHECKLISTS.get(submitKey(b.station, q.date, b.list), 'json')) || null : null
@@ -191,7 +191,7 @@ export async function onRequestPost({ request, env }) {
     if (!Array.isArray(p.items) || p.items.length > 100) return json({ error: 'items must be a list of up to 100' }, 400)
     if (!p.items.length) { await env.CHECKLISTS.delete(listKey(b.station, b.list)); return json({ ok: true }) }
     for (const it of p.items) if (!it || !okId(it.id) || !String(it.text || '').trim()) return json({ error: 'every item needs an id and text' }, 400)
-    const body = JSON.stringify(makePatch(b.list, p.items))
+    const body = JSON.stringify(makePatch(b.list, p.items, b.station))
     if (body.length > 40000) return json({ error: 'list too long' }, 400)
     await env.CHECKLISTS.put(listKey(b.station, b.list), body)
     return json({ ok: true })

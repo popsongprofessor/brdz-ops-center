@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JS Pages Function
 import { onRequestGet, onRequestPost } from '../../../functions/api/checklist.js'
 import { AppRoutes } from '../../App'
-import { cleanList, CODE_LISTS, DEFAULT_LISTS, makePatch, resolveList, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodOf, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
+import { cleanList, CODE_LISTS, defaultList, DEFAULT_LISTS, makePatch, resolveList, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodOf, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
 
 function fakeKv() {
   const store = new Map<string, { value: string; metadata?: unknown }>()
@@ -85,6 +85,19 @@ describe('checklist logic', () => {
     expect(sat).toContain('d-love-letter')
     expect(list.find((i) => i.id === 'd-scheduling')).toMatchObject({ due: '13:00' })
     expect(standing(list).map((i) => i.id)).toContain('d-discord')
+    const dii4 = defaultList('dispatcher', 'DII4')
+    const due = (l: typeof list, id: string) => l.find((i) => i.id === id)!.due
+    expect(due(dii4, 'd-edv-charge')).toBe('09:30')
+    expect(due(list, 'd-edv-charge')).toBe('08:45')
+    expect(due(dii4, 'd-ld-leaves')).toBe('21:45')
+    expect(due(dii4, 'd-love-letter')).toBe('22:30')
+    expect(due(dii4, 'd-vto-offer')).toBe('09:00')
+    expect(dii4.map((i) => i.id)).toEqual(list.map((i) => i.id))
+    expect(defaultList('dispatcher', 'DII5')).toBe(list)
+    // A DII4 owner edit is stored against the DII4 times, so unchanged times stay DII4's.
+    const p4 = makePatch('dispatcher', dii4.map((i) => (i.id === 'd-bags' ? { ...i, text: 'Make bags' } : i)), 'DII4')
+    expect(p4.changed).toEqual({ 'd-bags': { text: 'Make bags' } })
+    expect(due(resolveList('dispatcher', p4, 'DII4'), 'd-bags')).toBe('10:45')
     expect(sat).not.toContain('d-discord')
   })
 
@@ -366,7 +379,7 @@ describe('checklist page', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/checklists/dispatcher']}><AppRoutes /></MemoryRouter>)
     expect(await screen.findByText(/save on this device only/)).toBeInTheDocument()
-    const box = screen.getByRole('checkbox', { name: /Offer VTO/ })
+    const box = screen.getByRole('checkbox', { name: /VTO offered and assigned/ })
     await user.click(box)
     await user.type(screen.getByLabelText(/Write-up/), 'Offer posted')
     await user.click(screen.getByRole('button', { name: 'Mark done' }))
