@@ -54,6 +54,19 @@ function gatePage(message, next) {
 </form></body></html>`
 }
 
+/**
+ * The weekly Ops Manager report runs on the Mac mini, which has no PIN cookie. It may read one thing:
+ * a date range of the Ops Manager check-offs, with header X-Report-Key equal to the Pages secret REPORT_KEY.
+ * GET only, that list only. Without REPORT_KEY set, this door stays shut.
+ */
+async function isReportRead(request, url, env) {
+  if (!env.REPORT_KEY || request.method !== 'GET' || url.pathname !== '/api/checklist') return false
+  const q = url.searchParams
+  if (q.get('list') !== 'ops-manager' || !q.get('from') || !q.get('to')) return false
+  const hash = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].join()
+  return (await hash(request.headers.get('X-Report-Key') || '')) === (await hash(String(env.REPORT_KEY)))
+}
+
 function html(body, status = 200, extra = {}) {
   return new Response(body, {
     status,
@@ -67,6 +80,8 @@ export async function onRequest(context) {
 
   // Not configured: fail closed rather than leave the site open.
   if (!env.GATE_PIN) return html('Site locked: GATE_PIN is not set.', 503)
+
+  if (await isReportRead(request, url, env)) return next()
 
   const expected = await token(env)
 

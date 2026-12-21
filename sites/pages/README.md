@@ -117,3 +117,8 @@ npx wrangler pages secret put OWNER_PIN --project-name big-red-operations-center
 
 (or Cloudflare: big-red-operations-center > Settings > Variables and Secrets > Add > Type Secret, name `OWNER_PIN`,
 for Production and Preview). Until it is set, Edit list says the owner PIN is not set up yet.
+
+## Weekly Ops Manager report
+
+The Mac mini collector emails the report. It reads the week's Ops Manager check-offs from `/api/checklist` (range read, GET only)
+with header `X-Report-Key`, which must equal the Pages secret `REPORT_KEY`. That key opens nothing else. Unset = no access.
