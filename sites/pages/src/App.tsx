@@ -11,6 +11,7 @@ import { OnboardingPage } from './pages/OnboardingPage'
 import { PlanningPage } from './pages/PlanningPage'
 import { ToolPage } from './tools/mount/ToolPage'
 import { DispatchBoardPage } from './tools/dispatch-board/DispatchBoardPage'
+import { ChecklistPage } from './tools/checklists/ChecklistPage'
 
 export function AppRoutes() {
   return (
@@ -21,6 +22,7 @@ export function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route path="dispatch" element={<DispatchPage />} />
           <Route path="dispatch/board" element={<DispatchBoardPage />} />
+          <Route path="dispatch/checklists" element={<ChecklistPage />} />
           <Route path="dispatch/:tool" element={<ToolPage />} />
           <Route path="planning" element={<PlanningPage />} />
           <Route path="planning/:tool" element={<ToolPage />} />

@@ -94,3 +94,16 @@ npx wrangler pages deploy dist --project-name big-red-operations-center --branch
 ```
 
 Wrangler picks up `./functions` automatically when it's run from this folder.
+
+## Daily Checklists storage (KV)
+
+`/dispatch/checklists` (Dispatcher and Manager checklists) saves ticks and edited lists through
+`functions/api/checklist.js`, which needs a Workers KV namespace bound to the Pages project as `CHECKLISTS`.
+Until it is bound, the page still works but saves on each device only (it says so on the page).
+
+```
+npx wrangler kv namespace create brdz-checklists
+```
+
+Then in Cloudflare: Workers & Pages > big-red-operations-center > Settings > Bindings > Add > KV namespace,
+variable name `CHECKLISTS`, namespace `brdz-checklists`, for Production and Preview. Redeploy after binding.

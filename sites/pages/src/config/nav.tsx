@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon } from '../components/Icons'
+import { ChecklistIcon, DispatchIcon, DvicIcon, EdvIcon, FleetIcon, LateIcon, MorningIcon, OnboardingIcon, PeopleIcon, PlanningIcon } from '../components/Icons'
 
 export interface Dept {
   id: string
@@ -20,6 +20,7 @@ export const DEPARTMENTS: Dept[] = [
 
 export const DISPATCH_TOOLS: Dept[] = [
   { id: 'board', name: 'Daily Dispatch Board', desc: 'The whole day in one place: roster, time off and backups, swaps, stamped route sheets and stand-up times', to: '/dispatch/board', live: true, icon: <DispatchIcon /> },
+  { id: 'checklists', name: 'Daily Checklists', desc: 'Dispatcher and Manager task lists: tick each task, see what is done and what is late', to: '/dispatch/checklists', live: true, icon: <ChecklistIcon /> },
   { id: 'dvic', name: 'DVIC 90-Second Compliance', desc: "Today's pre-trip inspections", to: '/dispatch/dvic', live: true, icon: <DvicIcon /> },
   { id: 'late-rts', name: 'Late RTS Risk', desc: "Possible sweeper areas, and who's at risk on the road", to: '/dispatch/late-rts', live: true, icon: <LateIcon /> },
   { id: 'edv-map', name: 'EDV Mileage Map', desc: "Today's EDV routes by planned miles, van charge and long-route picks", to: '/dispatch/edv-map', live: true, icon: <EdvIcon /> },

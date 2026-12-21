@@ -41,3 +41,6 @@ export function EdvIcon() {
 export function VanIcon() {
   return <Icon><rect x="1" y="6" width="14" height="10" rx="1" /><path d="M15 9h4l3 3v4h-7z" /><circle cx="5.5" cy="18" r="2" /><circle cx="18.5" cy="18" r="2" /></Icon>
 }
+export function ChecklistIcon() {
+  return <Icon><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><path d="M3 6l1.5 1.5L7 5" /><path d="M3 12l1.5 1.5L7 11" /><path d="M3 18l1.5 1.5L7 17" /></Icon>
+}
