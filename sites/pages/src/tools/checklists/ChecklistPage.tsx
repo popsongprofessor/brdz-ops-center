@@ -5,10 +5,10 @@ import { useStation } from '../../context/StationContext'
 import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { clock, localMinutes, longDate, todayIn } from '../../lib/time'
 import { NotFoundPage } from '../../pages/ComingSoonPage'
-import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, submitDay, type Scope, type Submitted } from './api'
+import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, setNote, submitDay, type Scope, type Submitted } from './api'
 import {
   checklistDef, cleanList, DAY_SHORT, defaultList, doneFor, dueDate, dueLabel, EVERY_LABEL, everyOf, itemsFor, itemState, PERIOD_WORD,
-  periodOf, periodStart, sections, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
+  periodOf, sections, tickableDays, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
   type ChecklistItem, type Done, type Every, type ItemState, type ListId,
 } from './lists'
 
@@ -63,22 +63,6 @@ function addDays(iso: string, n: number): string {
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
 }
 
-/** Wall-clock "YYYY-MM-DDTHH:MM" in tz -> epoch ms (for the "completed" date/time box). */
-function wallToMs(value: string, tz: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
-  if (!m) return null
-  const guess = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!)
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess))
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value)
-  const asTz = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'))
-  return guess - (asTz - guess)
-}
-
-function msToWall(ms: number, tz: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms))
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || '00'
-  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
-}
 
 interface ListData { items: ChecklistItem[]; base: ChecklistItem[]; added: ChecklistItem[]; submitted: Submitted | null; custom: boolean; done: Record<string, Record<string, Done>>; shared: boolean }
 
@@ -134,34 +118,25 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
   return { data, error, reload, patch, setAdded, setSubmitted }
 }
 
-/** The box that opens when a task is ticked: optional write-up, and for non-daily tasks when it was done. */
-function TickPanel({ item, tz, initial, onSave, onCancel, busy }: {
+/** The box that opens when a task is ticked: optional write-up. The time is when it's saved and can't be changed. */
+function TickPanel({ item, initial, onSave, onCancel, busy }: {
   item: ChecklistItem
-  tz: string
   initial?: Done
-  onSave: (note: string, at: number | undefined) => void
+  onSave: (note: string) => void
   onCancel: () => void
   busy: boolean
 }) {
-  const daily = everyOf(item) === 'day'
   const [note, setNote] = useState(initial?.note || '')
-  const [when, setWhen] = useState(() => msToWall(initial?.at || Date.now(), tz))
-  const max = msToWall(Date.now(), tz)
   return (
     <form
       className="mt-2 rounded-lg border border-[var(--br-line)] bg-[var(--br-bg)] p-3"
-      onSubmit={(e) => { e.preventDefault(); onSave(note, daily && !initial ? undefined : wallToMs(when, tz) ?? undefined) }}
+      onSubmit={(e) => { e.preventDefault(); onSave(note) }}
     >
       <label className="block text-sm font-bold" htmlFor={`note-${item.id}`}>Write-up <span className="font-normal text-[var(--br-muted)]">(optional)</span></label>
       <textarea id={`note-${item.id}`} className="mt-1 w-full rounded-lg border border-[var(--br-line)] bg-white px-2 py-1.5 text-sm" rows={2} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was done, anything to follow up" autoFocus />
-      {!daily || initial ? (
-        <label className="mt-2 block text-sm font-bold">
-          Completed
-          <input type="datetime-local" className="ml-2 rounded-lg border border-[var(--br-line)] bg-white px-2 py-1 font-normal" value={when} max={max} onChange={(e) => setWhen(e.target.value)} aria-label="Completed date and time" />
-        </label>
-      ) : null}
+      {!initial ? <div className="mt-1 text-[13px] text-[var(--br-muted)]">The check-off is saved with the time you press Mark done, and can't be changed after. Only the write-up can be edited.</div> : null}
       <div className="mt-2 flex gap-2">
-        <button type="submit" className={btnPrimary} disabled={busy}>{initial ? 'Save' : 'Mark done'}</button>
+        <button type="submit" className={btnPrimary} disabled={busy}>{initial ? 'Save write-up' : 'Mark done'}</button>
         <button type="button" className={btn} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -228,24 +203,40 @@ export function ChecklistPage() {
   const where = def.perStation ? ctxStation : 'both stations'
   const setItemError = (id: string, msg: string) => setErrors((e) => ({ ...e, [id]: msg }))
 
-  /** Save a tick (new, or a change to a saved one) with its write-up and time. */
-  async function saveTick(item: ChecklistItem, key: string | null, note: string, at: number | undefined) {
+  // New ticks only on today's page (or yesterday's until 4 AM). Times are the save time and permanent.
+  const canTick = tickableDays(now, tz).includes(date)
+  const owner = !!ownerPin()
+
+  /** Save a new tick, or change the write-up of a saved one (its who and when stay). */
+  async function saveTick(item: ChecklistItem, key: string | null, note: string) {
     if (!main.data) return
-    if (!name) { setItemError(item.id, 'Type your name at the top first, so the check-off shows who did it.'); return }
     const every = everyOf(item)
-    // Non-daily ticks file under the period of the day they were done; daily ones under the day shown.
-    const period = every === 'day' ? date : every === 'once' ? periodOf(item, date) : periodStart(at ? todayIn(tz, at) : date, every)
-    const have = byPeriod[period] || {}
-    let k = key
-    if (!k) {
-      for (let i = 1; i <= timesOf(item); i++) if (!have[tickKey(item.id, i)]) { k = tickKey(item.id, i); break }
-      if (!k) { setItemError(item.id, `Already logged ${timesOf(item)} times ${PERIOD_WORD[every]}.`); return }
+    // Daily ticks file under the day shown; others under the period of that day (one-time: their due date).
+    const period = every === 'day' ? date : periodOf(item, date)
+    if (key) {
+      setBusy(item.id)
+      try {
+        const rec = await setNote(scope, period, list, key, note, main.data.shared)
+        if (rec) main.patch(period, key, rec)
+        setOpen('')
+      } catch (err) {
+        setItemError(item.id, `Didn't save: ${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        setBusy('')
+      }
+      return
     }
+    if (!name) { setItemError(item.id, 'Type your name at the top first, so the check-off shows who did it.'); return }
+    if (!canTick) { setItemError(item.id, "Ticks can only be made on today's page."); return }
+    const have = byPeriod[period] || {}
+    let k: string | null = null
+    for (let i = 1; i <= timesOf(item); i++) if (!have[tickKey(item.id, i)]) { k = tickKey(item.id, i); break }
+    if (!k) { setItemError(item.id, `Already logged ${timesOf(item)} times ${PERIOD_WORD[every]}.`); return }
     setItemError(item.id, '')
     setBusy(item.id)
     try {
       if (!def!.person) rememberName(name)
-      const rec = await setDone(scope, period, list, k, name, main.data.shared, { note, at })
+      const rec = await setDone(scope, period, list, k, name, main.data.shared, { note })
       if (rec) main.patch(period, k, rec)
       setOpen('')
     } catch (err) {
@@ -359,11 +350,9 @@ export function ChecklistPage() {
             type="checkbox"
             className="mt-1 size-5 shrink-0 accent-[var(--br-red)]"
             checked={logs.length > 0}
-            disabled={busy === item.id}
-            onChange={() => {
-              if (logs.length) void removeTick(item, period, logs[0]!.key)
-              else setOpen(isOpen ? '' : item.id)
-            }}
+            disabled={busy === item.id || logs.length > 0 || !canTick}
+            title={logs.length ? 'Check-offs are permanent' : !canTick ? "Ticks can only be made on today's page" : undefined}
+            onChange={() => { if (!logs.length) setOpen(isOpen ? '' : item.id) }}
           />
         )}
         <div className="min-w-0 flex-1">
@@ -385,18 +374,18 @@ export function ChecklistPage() {
                   <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-red)]" onClick={() => setOpen(open === `${item.id}|${l.key}` ? '' : `${item.id}|${l.key}`)}>
                     {l.rec.note ? 'Edit' : 'Add write-up'}
                   </button>
-                  {counted ? <> · <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-muted)]" onClick={() => void removeTick(item, period, l.key)}>Remove</button></> : null}
+                  {owner ? <> · <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-semibold text-[var(--br-muted)]" onClick={() => { if (window.confirm('Undo this check-off? (owner only)')) void removeTick(item, period, l.key) }}>Undo (owner)</button></> : null}
                   {open === `${item.id}|${l.key}` ? (
-                    <TickPanel item={item} tz={tz} initial={l.rec} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note, at) => void saveTick(item, l.key, note, at ?? l.rec.at)} />
+                    <TickPanel item={item} initial={l.rec} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note) => void saveTick(item, l.key, note)} />
                   ) : null}
                 </li>
               ))}
             </ul>
           ) : null}
-          {counted && !doneNow && !isOpen ? (
+          {counted && !doneNow && !isOpen && canTick ? (
             <button type="button" className={`${btn} mt-1.5 !py-1 text-[13px]`} onClick={() => setOpen(item.id)}>Log one</button>
           ) : null}
-          {isOpen ? <TickPanel item={item} tz={tz} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note, at) => void saveTick(item, null, note, at)} /> : null}
+          {isOpen ? <TickPanel item={item} busy={busy === item.id} onCancel={() => setOpen('')} onSave={(note) => void saveTick(item, null, note)} /> : null}
           {errors[item.id] ? <div className="mt-1 text-[13px] font-semibold text-[var(--br-bad)]" role="alert">{errors[item.id]}</div> : null}
         </div>
       </li>

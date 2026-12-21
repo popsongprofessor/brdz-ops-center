@@ -101,6 +101,7 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-rts-coaching', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All in-person coaching complete' },
   { id: 'd-vans-clean', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All vans clean' },
   { id: 'd-clock-out', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Clock drivers out by their projected RTS time' },
+  { id: 'd-signout-upload', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Upload the sign-out sheet to the timecard channels' },
   { id: 'd-love-letter', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Post the Love Letter within 15 minutes of the last driver signing out', link: '/dispatch/love-letter' },
 
   // Standing rules: apply all day, every day. Ticked once a day to show they were looked over.
@@ -221,7 +222,7 @@ const DISPATCHER_DII4_DUE: Record<string, string> = {
   'd-cart': '19:00', 'd-rescues': '20:00',
   'd-ld-rts': '20:30', 'd-ld-inside': '21:30', 'd-ld-leaves': '21:45',
   'd-rts-coaching': '22:30', 'd-close-out': '22:30', 'd-vans-clean': '22:30', 'd-clock-out': '22:30', 'd-love-letter': '22:30',
-  'd-ongoing-review': '22:30', 'd-netradyne-fixed': '22:30',
+  'd-ongoing-review': '22:30', 'd-netradyne-fixed': '22:30', 'd-signout-upload': '22:30',
 }
 
 /** The starting list in code for a station (station matters only for the Dispatcher list). */
@@ -344,7 +345,7 @@ export function itemsFor(list: ChecklistItem[], iso: string): ChecklistItem[] {
 
 export const standing = (list: ChecklistItem[]) => list.filter((item) => everyOf(item) === 'asneeded')
 
-function addDaysIso(iso: string, n: number): string {
+export function addDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
 }
@@ -516,3 +517,22 @@ export function cleanList(list: ChecklistItem[]): ChecklistItem[] {
   }
   return out
 }
+
+/* Check-offs are permanent (Clifford, 2026-12-21): the time is when it was ticked, never typed in, and only
+   the write-up can change. A tick can only be made for today (the station's own day), or for yesterday until
+   4 AM so a late close-out still counts on its own day. */
+export const GRACE_HOURS = 4
+export function localDayHour(ms: number, tz: string): { day: string; hour: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }
+}
+/** The days whose page may still take new ticks right now. */
+export function tickableDays(nowMs: number, tz: string): string[] {
+  const { day, hour } = localDayHour(nowMs, tz)
+  return hour < GRACE_HOURS ? [day, addDaysIso(day, -1)] : [day]
+}
+/** The periods a new tick of this task may be filed under right now. */
+export function tickablePeriods(item: ChecklistItem, nowMs: number, tz: string): string[] {
+  return [...new Set(tickableDays(nowMs, tz).map((d) => periodOf(item, d)))]
+}
+export const tzFor = (station: string): string => (station === 'DII4' ? 'America/Chicago' : 'America/New_York')

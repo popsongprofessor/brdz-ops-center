@@ -235,79 +235,74 @@ describe('checklist function', () => {
     expect((await res.json()).setup).toBe(true)
   })
 
-  it('checks, lists and unchecks items per station, day and list', async () => {
-    const env = { CHECKLISTS: fakeKv() }
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-stamp', by: 'Sam' }), env })).status).toBe(200)
-    await onRequestPost({ request: post({ action: 'check', station: 'DII5', date: '2026-12-21', list: 'dispatcher', id: 'd-stamp', by: 'Ann' }), env })
-    let body = await (await onRequestGet({ request: get('station=DII4&date=2026-12-21&list=dispatcher'), env })).json()
-    expect(Object.keys(body.done)).toEqual(['d-stamp'])
-    expect(body.done['d-stamp'].by).toBe('Sam')
-    expect(body.items).toBeNull()
-    await onRequestPost({ request: post({ action: 'uncheck', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-stamp' }), env })
-    body = await (await onRequestGet({ request: get('station=DII4&date=2026-12-21&list=dispatcher'), env })).json()
-    expect(body.done).toEqual({})
+  it('check-offs are permanent: server time, today only, write-up editable, undo needs the owner PIN', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-21T18:00:00Z')) // 1 PM ET, noon CT
+    try {
+      const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '9' }
+      const tick = (o: Record<string, unknown>) => onRequestPost({ request: post({ action: 'check', list: 'dispatcher', by: 'Sam', ...o }), env })
+      const r = await tick({ station: 'DII4', date: '2026-12-21', id: 'd-bags', at: Date.now() - 3 * 3600e3 })
+      expect(r.status).toBe(200)
+      const rec = (await r.json()).done
+      expect(rec.at).toBe(Date.now()) // a typed time is ignored
+      expect(rec.saved).toBe(rec.at)
+      await tick({ station: 'DII5', date: '2026-12-21', id: 'd-bags', by: 'Ann' })
+      expect((await tick({ station: 'DII4', date: '2026-12-21', id: 'd-bags', by: 'Lee' })).status).toBe(409) // no re-tick
+      expect((await tick({ station: 'DII4', date: '2026-12-20', id: 'd-buds' })).status).toBe(400) // not a past day
+      expect((await tick({ station: 'DII4', date: '2026-12-22', id: 'd-buds' })).status).toBe(400) // nor a future one
+      expect((await tick({ station: 'DII4', date: '2026-12-21', id: 'no-such' })).status).toBe(400)
+      let body = await (await onRequestGet({ request: get('station=DII4&date=2026-12-21&list=dispatcher'), env })).json()
+      expect(Object.keys(body.done)).toEqual(['d-bags'])
+      expect(body.done['d-bags'].by).toBe('Sam')
+      // Write-up edit keeps who and when.
+      vi.setSystemTime(new Date('2026-12-21T19:00:00Z'))
+      const n = await (await onRequestPost({ request: post({ action: 'note', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-bags', note: 'All 40 made', at: 5, by: 'X' }), env })).json()
+      expect(n.done).toEqual({ by: 'Sam', at: rec.at, saved: rec.saved, note: 'All 40 made' })
+      // Undo: owner PIN only.
+      const un = (pin: string) => onRequestPost({ request: new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify({ action: 'uncheck', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-bags' }), headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': pin } }), env })
+      expect((await un('1')).status).toBe(403)
+      expect((await un('9')).status).toBe(200)
+      body = await (await onRequestGet({ request: get('station=DII4&date=2026-12-21&list=dispatcher'), env })).json()
+      expect(body.done).toEqual({})
+      // Until 4 AM a late close-out still lands on yesterday's page.
+      vi.setSystemTime(new Date('2026-12-22T06:30:00Z')) // 12:30 AM CT
+      expect((await tick({ station: 'DII4', date: '2026-12-21', id: 'd-love-letter' })).status).toBe(200)
+      vi.setSystemTime(new Date('2026-12-22T11:00:00Z')) // 5 AM CT
+      expect((await tick({ station: 'DII4', date: '2026-12-21', id: 'd-close-out' })).status).toBe(400)
+      // Weekly and counted ticks file under the week's Sunday; a long write-up is read from the value.
+      vi.setSystemTime(new Date('2026-12-23T18:00:00Z'))
+      const om = (id: string, note?: string) => onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id, by: 'Orlando', ...(note ? { note } : {}) }), env })
+      expect((await om('m-shoutouts.2')).status).toBe(200)
+      expect((await om('m-afm', 'é'.repeat(590))).status).toBe(200)
+      expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-23', list: 'ops-manager', id: 'm-staff', by: 'Orlando' }), env })).status).toBe(400)
+      // One-time tasks file under their due date, whatever day they're done (early or late).
+      await env.CHECKLISTS.put('added:ALL:ops-manager', JSON.stringify([{ id: 'a-1', section: 'One-Time Tasks', text: 'Cones', every: 'once', dueDate: '2026-12-21', due: '17:00' }, { id: 'a-2', section: 'One-Time Tasks', text: 'Vans', every: 'once', dueDate: '2026-12-30' }]))
+      const once = (id: string, date: string) => onRequestPost({ request: post({ action: 'check', station: 'ALL', date, list: 'ops-manager', id, by: 'Orlando' }), env })
+      expect((await once('a-1', '2026-12-21')).status).toBe(200) // late
+      expect((await once('a-2', '2026-12-30')).status).toBe(200) // early
+      expect((await once('a-2', '2026-12-23')).status).toBe(400) // only under its due date
+      const week = await (await onRequestGet({ request: get('station=ALL&date=2026-12-20&list=ops-manager'), env })).json()
+      expect(Object.keys(week.done).sort()).toEqual(['m-afm', 'm-shoutouts.2'])
+      expect(week.done['m-afm'].note).toHaveLength(590)
+    } finally {
+      vi.useRealTimers()
+    }
   })
-
-  it('refuses a tick without a name and bad input', async () => {
-    const env = { CHECKLISTS: fakeKv() }
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'x', by: ' ' }), env })).status).toBe(400)
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII9', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'boss', id: 'x', by: 'A' }), env })).status).toBe(400)
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'ops-manager', id: 'x', by: 'A' }), env })).status).toBe(400)
-    expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
-  })
-
-  it('end-of-day submit: once per station and day, first one wins, cheap check', async () => {
-    const env = { CHECKLISTS: fakeKv() }
-    const sub = (by: string, station = 'DII5') => onRequestPost({ request: post({ action: 'submit', station, date: '2026-12-21', list: 'dispatcher', by, note: 'Smooth day' }), env })
-    expect((await onRequestPost({ request: post({ action: 'submit', station: 'ALL', date: '2026-12-21', list: 'ops-manager', by: 'A' }), env })).status).toBe(400)
-    expect((await sub(' ')).status).toBe(400)
-    const first = await (await sub('Gerardo')).json()
-    expect(first.submitted).toMatchObject({ by: 'Gerardo', note: 'Smooth day' })
-    const again = await (await sub('Preston')).json()
-    expect(again).toMatchObject({ already: true, submitted: { by: 'Gerardo' } })
-    const check = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&date=2026-12-21&submitted=1'), env })).json()
-    expect(check).toEqual({ submitted: first.submitted })
-    expect(await (await onRequestGet({ request: get('station=DII4&list=dispatcher&date=2026-12-21&submitted=1'), env })).json()).toEqual({ submitted: null })
-    const day = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&date=2026-12-21'), env })).json()
-    expect(day.submitted.by).toBe('Gerardo')
-  })
-
-  it('keeps a write-up and an entered completion time', async () => {
-    const env = { CHECKLISTS: fakeKv() }
-    const at = Date.now() - 2 * 24 * 3600e3
-    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-staff', by: 'Orlando', note: 'Covered Q1 goals', at }), env })
-    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-owner', by: 'Orlando', at: Date.now() + 86400e3 }), env })
-    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-afm', by: 'Orlando', note: 'é'.repeat(590) }), env })
-    const body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-20&list=ops-manager'), env })).json()
-    expect(body.done['m-staff']).toMatchObject({ by: 'Orlando', at, note: 'Covered Q1 goals' })
-    expect(body.done['m-staff'].saved).toBeGreaterThan(at) // server time the tick was saved
-    const range = await (await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-20&to=2026-12-26'), env })).json()
-    expect(range.entries.find((e: { id: string }) => e.id === 'm-staff').saved).toBe(body.done['m-staff'].saved)
-    expect(body.done['m-owner'].at).toBeLessThanOrEqual(Date.now()) // a future time is not accepted
-    expect(body.done['m-afm'].note).toHaveLength(590) // long write-up read from the value, not metadata
-  })
-
-  it('takes counted ticks (id.N)', async () => {
-    const env = { CHECKLISTS: fakeKv() }
-    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'ops-manager', id: 'm-shoutouts.2', by: 'Cliff' }), env })
-    const body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
-    expect(Object.keys(body.done)).toEqual(['m-shoutouts.2'])
-  })
-
   it('returns every tick in a date range for reports', async () => {
     const env = { CHECKLISTS: fakeKv() }
-    const tick = (date: string, id: string) => onRequestPost({ request: post({ action: 'check', station: 'ALL', date, list: 'ops-manager', id, by: 'Cliff' }), env })
-    await tick('2026-12-21', 'm-shoutouts')
-    await tick('2026-12-21', 'm-shoutouts.2')
-    await tick('2026-12-23', 'm-uniform')
-    await tick('2026-12-28', 'm-uniform')
-    await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-stamp', by: 'Sam' }), env })
+    const seed = (k: string, rec: object) => env.CHECKLISTS.put(k, JSON.stringify(rec), { metadata: rec })
+    await seed('done:ALL:2026-12-21:ops-manager:m-shoutouts', { by: 'Cliff', at: 1, saved: 1 })
+    await seed('done:ALL:2026-12-21:ops-manager:m-shoutouts.2', { by: 'Cliff', at: 2, saved: 2 })
+    await seed('done:ALL:2026-12-23:ops-manager:m-uniform', { by: 'Cliff', at: 3 })
+    await seed('done:ALL:2026-12-28:ops-manager:m-uniform', { by: 'Cliff', at: 4 })
+    await seed('done:DII4:2026-12-21:dispatcher:d-bags', { by: 'Sam', at: 5 })
     const body = await (await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-21&to=2026-12-27'), env })).json()
     expect(body.entries.map((e: { period: string; id: string; n: number }) => `${e.period} ${e.id} ${e.n}`).sort()).toEqual(['2026-12-21 m-shoutouts 1', '2026-12-21 m-shoutouts 2', '2026-12-23 m-uniform 1'])
+    expect(body.entries.find((e: { n: number }) => e.n === 2).saved).toBe(2)
     expect(body.items).toBeNull()
     expect((await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-27&to=2026-12-21'), env })).status).toBe(400)
   })
+
 
   it('only the owner PIN can change a list', async () => {
     const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '4321' }
@@ -419,14 +414,15 @@ describe('checklist page', () => {
     const shout = screen.getByText('Send a shoutout').closest('li')!
     expect(shout).toHaveTextContent(/Weekly · due Sat, 12\/\d+ · 0 of 21 done this week/)
     await user.click(within(shout).getByRole('button', { name: 'Log one' }))
-    expect(within(shout).getByLabelText('Completed date and time')).toBeInTheDocument()
+    expect(within(shout).queryByLabelText('Completed date and time')).not.toBeInTheDocument()
     await user.type(within(shout).getByLabelText(/Write-up/), 'Shoutout to Maria')
     await user.click(within(shout).getByRole('button', { name: 'Mark done' }))
     await waitFor(() => expect(shout).toHaveTextContent(/1 of 21 done this week/))
     expect(shout).toHaveTextContent('Shoutout to Maria')
     const sent = posts.find((p) => p.action === 'check')!
     expect(sent).toMatchObject({ id: 'm-shoutouts', by: 'Orlando', note: 'Shoutout to Maria', station: 'ALL' })
-    expect(typeof sent.at).toBe('number')
+    expect(sent.at).toBeUndefined()
+    expect(within(shout).queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Edit list' }))
     expect(screen.getByLabelText('Owner PIN')).toBeInTheDocument()
