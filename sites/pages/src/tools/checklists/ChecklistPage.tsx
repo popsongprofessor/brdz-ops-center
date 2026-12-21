@@ -5,7 +5,7 @@ import { useStation } from '../../context/StationContext'
 import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { clock, localMinutes, longDate, todayIn } from '../../lib/time'
 import { NotFoundPage } from '../../pages/ComingSoonPage'
-import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, type Scope } from './api'
+import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, submitDay, type Scope, type Submitted } from './api'
 import {
   checklistDef, cleanList, DAY_SHORT, DEFAULT_LISTS, doneFor, dueDate, dueLabel, EVERY_LABEL, everyOf, itemsFor, itemState, PERIOD_WORD,
   periodOf, periodStart, sections, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
@@ -80,7 +80,7 @@ function msToWall(ms: number, tz: string): string {
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
 }
 
-interface ListData { items: ChecklistItem[]; base: ChecklistItem[]; added: ChecklistItem[]; custom: boolean; done: Record<string, Record<string, Done>>; shared: boolean }
+interface ListData { items: ChecklistItem[]; base: ChecklistItem[]; added: ChecklistItem[]; submitted: Submitted | null; custom: boolean; done: Record<string, Record<string, Done>>; shared: boolean }
 
 /* KV listings can lag a write by up to a minute, so ticks made here are laid over fresh loads for 2 minutes. */
 const RECENT_MS = 120_000
@@ -108,7 +108,7 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
         if (r.rec) bucket[r.key] = r.rec
         else delete bucket[r.key]
       }
-      setData({ items, base, added: got.added, custom: !!got.items, done, shared: got.shared })
+      setData({ items, base, added: got.added, submitted: got.submitted, custom: !!got.items, done, shared: got.shared })
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -130,7 +130,8 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
   const setAdded = useCallback((added: ChecklistItem[]) => {
     setData((d) => (d ? { ...d, added, items: [...d.base, ...added] } : d))
   }, [])
-  return { data, error, reload, patch, setAdded }
+  const setSubmitted = useCallback((submitted: Submitted) => setData((d) => (d ? { ...d, submitted } : d)), [])
+  return { data, error, reload, patch, setAdded, setSubmitted }
 }
 
 /** The box that opens when a task is ticked: optional write-up, and for non-daily tasks when it was done. */
@@ -481,6 +482,20 @@ export function ChecklistPage() {
             </section>
           ))}
           {ongoing}
+          {def.submit ? (
+            <SubmitDay
+              submitted={main.data.submitted}
+              left={sum.total - sum.complete}
+              late={sum.late}
+              future={date > today}
+              tz={tz}
+              onSubmit={async (note) => {
+                if (!name) throw new Error('Type your name at the top first, so the report shows who submitted it.')
+                rememberName(name)
+                main.setSubmitted(await submitDay(scope, date, list, name, note, main.data!.shared))
+              }}
+            />
+          ) : null}
           {adding ? (
             <AddTaskForm
               sections={[...new Set(main.data.items.map((it) => it.section))]}
@@ -617,6 +632,50 @@ function AddTaskForm({ sections, added, today, onAdd, onDelete, onClose }: {
           </ul>
         </div>
       ) : null}
+    </form>
+  )
+}
+
+/** End-of-day submit (Dispatcher). Once submitted, the Mac mini emails the day's report to Clifford and Orlando. */
+function SubmitDay({ submitted, left, late, future, tz, onSubmit }: {
+  submitted: Submitted | null
+  left: number
+  late: number
+  future: boolean
+  tz: string
+  onSubmit: (note: string) => Promise<void>
+}) {
+  const [note, setNote] = useState('')
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (submitted) {
+    return (
+      <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-[var(--br-good-bg)] p-4" aria-label="Day submitted">
+        <div className="font-extrabold text-[var(--br-good)]">Submitted {whenLabel(submitted.at, tz)} by {submitted.by}</div>
+        <div className="text-sm text-[var(--br-muted)]">The day's report goes to Clifford and Orlando by email.</div>
+        {submitted.note ? <div className="mt-1 text-sm">{submitted.note}</div> : null}
+      </section>
+    )
+  }
+  if (future) return null
+  async function go() {
+    if (left > 0 && !sure) { setSure(true); return }
+    setBusy(true)
+    setError('')
+    try { await onSubmit(note) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
+  }
+  return (
+    <form className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4" aria-label="Submit the day" onSubmit={(e) => { e.preventDefault(); void go() }}>
+      <h3 className="text-base font-extrabold">End of day</h3>
+      <p className="mb-2 text-sm text-[var(--br-muted)]">Submit when the day is done. The day's report is emailed to Clifford and Orlando. You can only submit once a day.</p>
+      <textarea className="mb-2 w-full rounded-lg border border-[var(--br-line)] px-2 py-1.5 text-sm" rows={2} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="End-of-day notes (optional)" aria-label="End-of-day notes" />
+      {sure && left > 0 ? <div className="mb-2 text-sm font-bold text-[var(--br-bad)]" role="alert">{left} task{left === 1 ? ' is' : 's are'} not ticked{late ? ` (${late} late)` : ''}. Submit anyway?</div> : null}
+      {error ? <div className="mb-2 text-sm font-bold text-[var(--br-bad)]" role="alert">{error}</div> : null}
+      <div className="flex gap-2">
+        <button type="submit" className={btnPrimary} disabled={busy}>{sure && left > 0 ? 'Yes, submit the day' : 'Submit the day'}</button>
+        {sure ? <button type="button" className={btn} onClick={() => setSure(false)}>Not yet</button> : null}
+      </div>
     </form>
   )
 }

@@ -48,13 +48,15 @@ export interface ChecklistDef {
   live: boolean
   /** The one person who works this list: no name box, the page greets them and ticks are saved in their name. */
   person?: string
+  /** true = an end-of-day Submit button; the Mac mini then emails the day's report (Dispatcher). */
+  submit?: boolean
 }
 
 /* Checklists category (Clifford, 2026-12-21). One Dispatcher checklist, switched between DII4 and DII5
    with the station toggle. Ops Manager built first. Lists that cover both stations use Eastern time. */
 export const CHECKLISTS: ChecklistDef[] = [
   { id: 'ops-manager', name: 'Ops Manager Checklist', desc: "Orlando's daily, weekly, monthly and quarterly tasks", perStation: false, live: true, person: 'Orlando' },
-  { id: 'dispatcher', name: 'Dispatcher Checklist', desc: 'Daily dispatch SOP, morning to close. Same tasks at DII4 and DII5 in local time', perStation: true, live: true },
+  { id: 'dispatcher', name: 'Dispatcher Checklist', desc: 'Daily dispatch SOP, morning to close. Same tasks at DII4 and DII5 in local time', perStation: true, live: true, submit: true },
   { id: 'performance-coordinator', name: 'Performance Coordinator Checklist', desc: 'Scorecard, coaching, safety and quality follow-ups', perStation: false, live: false },
   { id: 'hr-manager', name: 'HR Manager Checklist', desc: 'Swaps, write-ups, HR flags, onboarding and trainers', perStation: false, live: false },
 ]
@@ -66,50 +68,51 @@ export const SHARED_TZ = { tz: 'America/New_York', zone: 'ET' }
 // From the "DII5 DAILY DISPATCH" Asana project (Clifford, 2026-12-21). The same list runs at both stations,
 // with the same clock times in each station's own time zone (DII5 Eastern, DII4 Central). Every day.
 const DISPATCHER: ChecklistItem[] = [
-  { id: 'd-edv-charge', section: 'Morning (8:00 to 10:45)', due: '08:30', text: 'Check EDV charge and swap vans if needed', link: '/dispatch/edv-map' },
-  { id: 'd-9mo-plan', section: 'Morning (8:00 to 10:45)', due: '09:00', text: 'Build the 9mo plan' },
-  { id: 'd-wave-times', section: 'Morning (8:00 to 10:45)', due: '09:15', text: 'Post wave times and stand-up times', link: '/dispatch/board' },
-  { id: 'd-bags', section: 'Morning (8:00 to 10:45)', due: '10:10', text: 'Create bags and swap people into dispatch-preferred routes (9:20 to 10:10)', link: '/dispatch/board' },
-  { id: 'd-standup-1', section: 'Morning (8:00 to 10:45)', due: '10:25', text: 'First stand-up (10:45 and 10:50 waves): check uniforms, PAGE+ SUMs' },
-  { id: 'd-standup-2', section: 'Morning (8:00 to 10:45)', due: '10:45', text: 'Second stand-up (11:05, 11:10, 11:15 and 11:30 waves): check uniforms, PAGE+ SUMs' },
+  { id: 'd-edv-charge', section: 'Morning (8:30 to stand-up)', due: '08:45', text: 'Check EDV charge and swap vans if needed', link: '/dispatch/edv-map' },
+  { id: 'd-vto-offer', section: 'Morning (8:30 to stand-up)', due: '09:00', text: 'Offer VTO', link: '/dispatch/board' },
+  { id: 'd-wave-times', section: 'Morning (8:30 to stand-up)', due: '09:30', text: 'Post wave times and stand-up times', link: '/dispatch/board' },
+  { id: 'd-bags', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create bags' },
+  { id: 'd-sweeper-plan', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create sweeper plan' },
 
-  { id: 'd-vto-channel', section: 'Loadout (10:45 to 12:30)', due: '12:05', text: 'Confirm everyone has left, then delete the VTO channel so drivers see the rules and the tenured drivers list' },
-  { id: 'd-love-letter-1', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Post the FIRST Love Letter right after loadout', link: '/dispatch/love-letter' },
-  { id: 'd-buds', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Release BUDs (or keep them for extra tasks)' },
-  { id: 'd-duties', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Agree who (Dispatch or AD) handles outside duties today: Netradyne downgrades, inventory, HR items. Keep the safety phone and problem phone separate' },
+  { id: 'd-standup', section: 'Loadout (stand-up to 1:00)', due: '12:00', text: 'Stand-up: check uniforms, PAGE+' },
+  { id: 'd-loadout', section: 'Loadout (stand-up to 1:00)', due: '13:00', text: 'Successful loadout with 95%+ OTD, or give the reason why not' },
+  { id: 'd-vto-channel', section: 'Loadout (stand-up to 1:00)', due: '12:05', text: 'Delete the VTO channel so drivers see the rules and the tenured drivers list' },
+  { id: 'd-love-letter-1', section: 'Loadout (stand-up to 1:00)', due: '12:30', text: 'Post the FIRST Love Letter right after loadout', link: '/dispatch/love-letter' },
+  { id: 'd-buds', section: 'Loadout (stand-up to 1:00)', due: '12:30', text: 'Release BUDs (or keep them for extra tasks)' },
+  { id: 'd-day-plan', section: 'Loadout (stand-up to 1:00)', due: '12:30', text: 'Build the plan for the day with the Assistant Dispatcher, so it is clear who is in charge of which tasks' },
+  { id: 'd-scheduling', section: 'Loadout (stand-up to 1:00)', due: '13:00', text: 'Update Scheduling for call-outs and VTO (it locks after 1:00)' },
 
-  { id: 'd-scheduling', section: 'On-Road (12:30 to 6:00)', due: '13:00', text: 'Update Scheduling for call-outs and VTO by 1:00 (it locks after 1)' },
-  { id: 'd-ementor', section: 'On-Road (12:30 to 6:00)', due: '14:00', text: 'Check everyone is signed into eMentor and Netradynes are active by 2:00' },
-  { id: 'd-rescue-plan', section: 'On-Road (12:30 to 6:00)', due: '14:00', text: 'Make rescue and sweeper plans', link: '/dispatch/late-rts' },
-  { id: 'd-outside-duties', section: 'On-Road (12:30 to 6:00)', due: '17:00', text: 'Outside duties until 5:00: Netradyne downgrades, inventory, HR items' },
-  { id: 'd-roster', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: "When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs", link: '/dispatch/board' },
-  { id: 'd-pre-vto', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: 'Decide whether PRE VTO is needed' },
-  { id: 'd-desk', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: 'Organize the desk and prep the cart to go outside' },
-  { id: 'd-8h-routes', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Roster the right drivers to 8-hour and 10-hour routes (only fast drivers on 8-hour routes; use the list)', link: '/dispatch/board' },
-  { id: 'd-pace', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Monitor safety and send pace updates', link: '/dispatch/late-rts' },
-  { id: 'd-clock-out', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Clock drivers out by their projected RTS time (8-hour or 10-hour routes)' },
-  { id: 'd-rts-coaching-plan', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Plan RTS in-person coaching: who, and on what (Netradyne events, customer feedback, contact compliance, DVIC, pace)' },
-  { id: 'd-cart', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'AD or Dispatch goes outside with the cart while the other finishes computer work' },
-  { id: 'd-ecoaching', section: 'On-Road (12:30 to 6:00)', due: '19:30', text: 'Send electronic coaching (9mo app)' },
+  { id: 'd-netradyne', section: 'On the Road (1:00 to 6:00)', due: '14:00', text: 'Check Netradynes are active' },
+  { id: 'd-desk', section: 'On the Road (1:00 to 6:00)', due: '17:30', text: 'Organize the desk and prep the cart to go outside' },
+  { id: 'd-roster', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs', link: '/dispatch/board' },
+  { id: 'd-pre-vto', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Decide whether PRE VTO is needed' },
+  { id: 'd-pace', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Monitor safety and send pace updates', link: '/dispatch/late-rts' },
+  { id: 'd-rts-coaching-plan', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Plan RTS in-person coaching: who, and on what (Netradyne events, quality, DVIC, pace)' },
+  { id: 'd-cart', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'AD or Dispatch goes outside with the cart while the other finishes computer work' },
+  { id: 'd-ecoaching', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Send electronic coaching (9mo app)' },
 
-  { id: 'd-rescues', section: 'RTS & Close (6:00 to 10:00)', due: '18:00', text: 'Send rescues as drivers finish (25+ stops left or real issues)', link: '/dispatch/late-rts' },
-  { id: 'd-container', section: 'RTS & Close (6:00 to 10:00)', due: '19:00', text: 'At the container: greet drivers, in-person coaching, check vans, guide parking into lanes' },
-  { id: 'd-ld-rts', section: 'RTS & Close (6:00 to 10:00)', due: '20:00', text: 'LD comes back to help at RTS: check bags, clean vans as they arrive, greet drivers' },
-  { id: 'd-ld-inside', section: 'RTS & Close (6:00 to 10:00)', due: '20:50', text: 'LD goes inside: put up bags, charge phones, check EDV charging' },
-  { id: 'd-close-out', section: 'RTS & Close (6:00 to 10:00)', due: '21:00', text: 'Close out: final EDV charging check, count and check bags, charge phones' },
-  { id: 'd-slow-drivers', section: 'RTS & Close (6:00 to 10:00)', due: '21:00', text: 'Report slow drivers directly to Orlando for next-day results' },
+  { id: 'd-rescues', section: 'RTS & Close (6:00 to 10:00)', due: '18:00', text: 'Send rescues as drivers finish', link: '/dispatch/late-rts' },
+  { id: 'd-ld-rts', section: 'RTS & Close (6:00 to 10:00)', due: '20:00', text: 'LD is brought back to RTS: check bags, clean vans as they arrive, greet drivers' },
+  { id: 'd-ld-inside', section: 'RTS & Close (6:00 to 10:00)', due: '21:00', text: 'LD goes inside: put up bags, charge phones, check EDV charging' },
   { id: 'd-ld-leaves', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'LD leaves NO LATER than 9:15 PM' },
   { id: 'd-pre-vto-open', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'Open PRE VTO after the last driver is back, or by 9:15 PM' },
+  { id: 'd-close-out', section: 'RTS & Close (6:00 to 10:00)', due: '21:30', text: 'Close out: final EDV charging check, count and check bags, charge phones' },
+  { id: 'd-rts-coaching', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All in-person coaching complete' },
+  { id: 'd-vans-clean', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All vans clean' },
+  { id: 'd-clock-out', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Clock drivers out by their projected RTS time' },
   { id: 'd-love-letter', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Post the Love Letter within 15 minutes of the last driver signing out', link: '/dispatch/love-letter' },
-  { id: 'd-coaching-logged', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Coaching done today and logged in the 9mo app (at least 15 a day)' },
 
   // Standing rules: apply all day, every day. Ticked once a day to show they were looked over.
   { id: 'd-ongoing-review', section: 'Ongoing', due: '10:00', text: 'Looked over the standing rules today' },
-  { id: 'd-discord', section: 'Ongoing', every: 'asneeded', text: 'Answer Discord messages within 5 minutes' },
+  { id: 'd-discord', section: 'Ongoing', every: 'asneeded', text: 'Answer Discord messages within 3 minutes' },
+  { id: 'd-netradyne-call', section: 'Ongoing', every: 'asneeded', text: 'Call about Netradyne alerts within 30 seconds of the alert' },
+  { id: 'd-pace-updates', section: 'Ongoing', every: 'asneeded', text: 'Give drivers pace updates', link: '/dispatch/late-rts' },
+  { id: 'd-downgrades', section: 'Ongoing', every: 'asneeded', text: 'Recommend driver downgrades as needed' },
+  { id: 'd-greet', section: 'Ongoing', every: 'asneeded', text: 'Greet drivers' },
   { id: 'd-fleet', section: 'Ongoing', every: 'asneeded', text: 'Report every fleet issue to Daily Fleet (message Jared or Orlando right away)', link: '/fleet/vehicle-flags' },
   { id: 'd-policies', section: 'Ongoing', every: 'asneeded', text: 'Stay current on policies: injury, attendance, bonuses, overtime' },
   { id: 'd-rescue-rule', section: 'Ongoing', every: 'asneeded', text: 'Rescues only for drivers with 25+ stops left OR real issues (no splitting 10 to 20 stops)' },
-  { id: 'd-uniforms', section: 'Ongoing', every: 'asneeded', text: 'Check uniforms at every stand-up; escalate to Gerardo, then Orlando, then Cliff' },
+  { id: 'd-uniforms', section: 'Ongoing', every: 'asneeded', text: 'Check uniforms at every stand-up; escalate to Orlando, then Cliff' },
   { id: 'd-ld-rule', section: 'Ongoing', every: 'asneeded', text: 'The LD is the last "driver" to clock out or helps dispatch at RTS, and is clocked out by 9:15 PM' },
 ]
 

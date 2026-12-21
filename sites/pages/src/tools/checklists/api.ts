@@ -12,11 +12,15 @@ export interface Loaded {
   items: ChecklistItem[] | null
   /** Tasks the owner added with "Add task" (kept apart from the list). */
   added: ChecklistItem[]
+  /** End-of-day submit for this day (Dispatcher), or null. */
+  submitted: Submitted | null
   shared: boolean
 }
+export interface Submitted { by: string; at: number; note?: string }
 
 const localDone = (st: Scope, d: string, l: ListId) => `brdzChecklist:done:${st}:${d}:${l}`
 const localList = (st: Scope, l: ListId) => `brdzChecklist:list:${st}:${l}`
+const localSubmit = (st: Scope, d: string, l: ListId) => `brdzChecklist:submit:${st}:${d}:${l}`
 const localAdded = (st: Scope, l: ListId) => `brdzChecklist:added:${st}:${l}`
 
 function readJson<T>(key: string, fallback: T): T {
@@ -50,9 +54,9 @@ export async function loadChecklist(station: Scope, date: string, list: ListId):
   const q = new URLSearchParams({ station, date, list }).toString()
   const body = await call(undefined, `?${q}`)
   if (!body) {
-    return { done: readJson(localDone(station, date, list), {}), items: localItems(station, list), added: readJson<ChecklistItem[]>(localAdded(station, list), []), shared: false }
+    return { done: readJson(localDone(station, date, list), {}), items: localItems(station, list), added: readJson<ChecklistItem[]>(localAdded(station, list), []), submitted: readJson<Submitted | null>(localSubmit(station, date, list), null), shared: false }
   }
-  return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, added: (body.added as ChecklistItem[]) || [], shared: true }
+  return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, added: (body.added as ChecklistItem[]) || [], submitted: (body.submitted as Submitted | null) || null, shared: true }
 }
 
 const post = (payload: Record<string, unknown>, extra: Record<string, string> = {}) =>
@@ -125,4 +129,17 @@ export async function removeTask(station: Scope, list: ListId, id: string, share
   const next = readJson<ChecklistItem[]>(localAdded(station, list), []).filter((it) => it.id !== id)
   writeJson(localAdded(station, list), next)
   return next
+}
+
+/** End-of-day submit. The first submit for a station and day wins; returns the one that stands. */
+export async function submitDay(station: Scope, date: string, list: ListId, by: string, note: string, shared: boolean): Promise<Submitted> {
+  if (shared) {
+    const body = await post({ action: 'submit', station, date, list, by, note })
+    if (body) return body.submitted as Submitted
+  }
+  const have = readJson<Submitted | null>(localSubmit(station, date, list), null)
+  if (have) return have
+  const rec: Submitted = { by, at: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) }
+  writeJson(localSubmit(station, date, list), rec)
+  return rec
 }

@@ -57,12 +57,15 @@ function gatePage(message, next) {
 /**
  * The weekly Ops Manager report runs on the Mac mini, which has no PIN cookie. It may read one thing:
  * a date range of the Ops Manager check-offs, with header X-Report-Key equal to the Pages secret REPORT_KEY.
- * GET only, that list only. Without REPORT_KEY set, this door stays shut.
+ * GET only: the Ops Manager range read, and the Dispatcher range read / submitted check per station. Without REPORT_KEY set, this door stays shut.
  */
 async function isReportRead(request, url, env) {
   if (!env.REPORT_KEY || request.method !== 'GET' || url.pathname !== '/api/checklist') return false
   const q = url.searchParams
-  if (q.get('list') !== 'ops-manager' || !q.get('from') || !q.get('to')) return false
+  const opsRange = q.get('list') === 'ops-manager' && q.get('from') && q.get('to')
+  // Dispatcher daily report (Mac mini): a station's range read, or its "was today submitted?" check.
+  const dispatch = q.get('list') === 'dispatcher' && /^DII[45]$/.test(q.get('station') || '') && ((q.get('from') && q.get('to')) || (q.get('date') && q.get('submitted') === '1'))
+  if (!opsRange && !dispatch) return false
   const hash = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].join()
   return (await hash(request.headers.get('X-Report-Key') || '')) === (await hash(String(env.REPORT_KEY)))
 }

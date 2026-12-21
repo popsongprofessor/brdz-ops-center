@@ -38,4 +38,17 @@ describe('weekly report read', () => {
     expect((await ask('/api/checklist?station=ALL&list=ops-manager&date=2026-12-21', key)).status).toBe(401)
     expect((await ask(RANGE, key, env, 'POST')).status).toBe(401)
   })
+  it('lets the Mac mini read a dispatcher station: range and the submitted check, GET only', async () => {
+    const key = { 'X-Report-Key': 'k' }
+    const r = await ask('/api/checklist?station=DII5&list=dispatcher&from=2026-12-21&to=2026-12-21', key)
+    expect(r.status).toBe(200)
+    expect((await r.json()).tasks.some((t: { id: string }) => t.id === 'd-vto-offer')).toBe(true)
+    const s = await ask('/api/checklist?station=DII4&list=dispatcher&date=2026-12-21&submitted=1', key)
+    expect(s.status).toBe(200)
+    expect(await s.json()).toEqual({ submitted: null })
+    expect((await ask('/api/checklist?station=DII5&list=dispatcher&date=2026-12-21', key)).status).toBe(401)
+    expect((await ask('/api/checklist?station=ALL&list=dispatcher&date=2026-12-21&submitted=1', key)).status).toBe(401)
+    expect((await ask('/api/checklist?station=DII5&list=dispatcher&date=2026-12-21&submitted=1')).status).toBe(401)
+    expect((await ask('/api/checklist?station=DII5&list=dispatcher&date=2026-12-21&submitted=1', key, env, 'POST')).status).toBe(401)
+  })
 })
