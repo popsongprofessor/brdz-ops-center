@@ -111,6 +111,11 @@ test('ops report: weekend catch-up on the next Sunday belongs to the week it cov
   assert.deepStrictEqual(T('2026-12-20', []).map(r => r.id), ['m-rts']);   // Dec 25 and 26: no routes, nothing to catch up
 });
 
+test('ops report: a week before check-offs began has nothing due', () => {
+  const mail = V.render(V.build({ week: { start: '2026-12-13', end: '2026-12-19', week: 51 }, cortex: {} }, { tasks: TASKS, entries: [] }, { noRouteDay }));
+  assert.match(mail.html, /Check-offs began Dec 21, so this week shows the numbers only/); assert.doesNotMatch(mail.html, /Missed|undefined/); assert.strictEqual(mail.subject, 'Ops Manager week 51: numbers only');
+});
+
 test('ops report: DC DPMO target is under 2,000', () => {
   const met = v => V.results({ week: { week: 1 }, cortex: { DII5: { now: { days: 7, dcDpmo: v, rtsDpmo: 1, dsb: 0 } } } })[0].DII5.met;
   assert.deepStrictEqual([met(1999), met(2000)], [true, false]);
