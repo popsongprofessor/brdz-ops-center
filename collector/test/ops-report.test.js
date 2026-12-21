@@ -93,6 +93,13 @@ test('ops report: monthly and quarterly due dates, and write-ups', () => {
   assert.match(r.html, /Schedule: <b>0 of 1<\/b>, was due Jan 15/); assert.match(r.html, /Tue: Talked &lt;b&gt;/);
 });
 
+test('ops report: capacity target doubles the station lead over 100%', () => {
+  const row = (score, station) => { const c = V.results({ week: { week: 1 }, cortex: { DII5: { reliability: { score, station, published: true } } } }).find(r => r.label === 'Capacity reliability').DII5; return [c.met, c.note]; };
+  assert.deepStrictEqual(row(105, 103), [false, 'target 106%, station 103%']);
+  assert.deepStrictEqual(row(106, 103), [true, 'target 106%, station 103%']);
+  assert.deepStrictEqual([row(100, 96.4)[0], row(99.2, 96)[0], row(101, null)[0]], [true, false, null]);
+});
+
 test('ops report: practice mode sends nothing; a failed send is tried again', async () => {
   const dataDir = tmp(), s = { fail: true }, o = { browser: fakeBrowser(), sink: sink(s), dataDir, now: MON, fetchImpl: site([]) };
   assert.ok((await R.run({ ...o, live: false })).dryRun); assert.strictEqual(s.sent, undefined);
