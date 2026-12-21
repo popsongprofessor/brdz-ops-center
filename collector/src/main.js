@@ -21,6 +21,9 @@ Object.assign(JOBS, { 'hr-swap-exec': require('./jobs/hr-swap-exec'), 'hr-writeu
 // Weekly Ops Manager report email (Mon 6 AM ET).
 Object.assign(JOBS, { 'ops-report': require('./jobs/ops-report'), 'ops-report-pull': { run: o => require('./jobs/ops-report').pull(o) } });
 
+// Daily Dispatcher checklist report: --once only builds the page (nothing sent); real sends follow dispatch's Submit, polled below.
+JOBS['dispatch-report'] = { run: o => require('./dispatch-report').preview(o) };
+
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const logFile = path.join(DATA_DIR, 'collector.log');
@@ -210,6 +213,15 @@ async function main() {
       catch (e) { log('reminder-texts: ' + e.message); } finally { busyRem = false; }
     }, 60000);
     setInterval(() => RT.prune(DATA_DIR), 6 * 3600000);
+  }
+  // Dispatcher checklist Submit (Clifford, 2026-12-21): once a minute; each station's submitted day -> one email + a short text. Off unless DISPATCH_REPORT=live.
+  if (env('DISPATCH_REPORT') === 'live') {
+    const DR = require('./dispatch-report'); let busyReport = false;
+    log('dispatch-report: LIVE (emails the Dispatcher checklist report after Submit)');
+    setInterval(async () => {
+      if (busyReport) return;
+      busyReport = true; try { await DR.tick({ dataDir: DATA_DIR, sink, log }); } catch (e) { log('dispatch-report: ' + e.message); } finally { busyReport = false; }
+    }, 60000);
   }
   pruneCaptures(); setInterval(pruneCaptures, 6 * 3600000);
   const stop = async () => { log('collector stopping'); await browser.close(); process.exit(0); };

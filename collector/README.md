@@ -100,3 +100,10 @@ Monthly and quarterly tasks are reported for the period the week started in. Lat
 Setup: Pages secret `REPORT_KEY` (same value in `.env`), the sink web app with `REPORT_TO` set, the "BRDZ OPS WEEKLY LOVE LETTER" sheet in the
 sink's `READ_SHEETS` and shared to brdzstummec as Viewer, then `OPS_REPORT=live`. Try it: `node src/main.js --once ops-report DII5`
 (without `live` nothing is sent; the page is kept in `DATA_DIR/ops-report/`).
+
+## Daily Dispatcher report
+
+When dispatch presses Submit on the Dispatcher checklist, `src/dispatch-report.js` (looks once a minute, both stations) emails that station's day to the
+addresses in the sink's `DISPATCH_REPORT_TO` property, then texts `DISPATCH_TEXT_TO` that it is there. One report per station per day; no Submit, no report.
+Setup: `REPORT_KEY` as above, the current `CollectorSink.gs` deployed with `DISPATCH_REPORT_TO` set, then `DISPATCH_REPORT=live`.
+Look at one without sending: `node src/main.js --once dispatch-report DII5` (today's page so far, kept in `DATA_DIR/dispatch-report/`).

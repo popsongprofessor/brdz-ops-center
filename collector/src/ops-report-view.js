@@ -7,7 +7,7 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Fe
 const addDays = (d, k) => new Date(Date.parse(d + 'T12:00:00Z') + k * 864e5).toISOString().slice(0, 10);
 const dow = d => new Date(d + 'T12:00:00Z').getUTCDay();
 const nice = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
-const et = ms => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value; }); return { date: `${o.year}-${o.month}-${o.day}`, mins: +o.hour * 60 + +o.minute }; };
+const et = (ms, tz = TZ) => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value; }); return { date: `${o.year}-${o.month}-${o.day}`, mins: +o.hour * 60 + +o.minute }; };
 const int = v => Math.round(v).toLocaleString('en-US'), pct = v => (Math.round(v * 10) / 10) + '%';
 
 // stale = the number is from another time than the report week, so it is shown but not held against a checked-off task.
@@ -52,11 +52,11 @@ const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2
 const dayOf = d => DAY[dow(d)];
 // One thing that was due on `date` (by `mins`, else by the end of that day) against the tick that finished it.
 // `at` is when it was done and can be typed in; `saved` (when the tick was really made) only adds a "logged later" remark.
-function judge(tick, date, mins) {
-  const over = ms => { const a = et(ms); return a.date > date || (a.date === date && mins !== null && a.mins > mins); };
+function judge(tick, date, mins, tz = TZ) {
+  const over = ms => { const a = et(ms, tz); return a.date > date || (a.date === date && mins !== null && a.mins > mins); };
   if (!tick) return { date, state: 'missed' };
-  const a = et(tick.at), out = { date, state: over(tick.at) ? 'late' : 'ontime', when: `${a.date === date ? '' : dayOf(a.date) + ' '}${clock(a.mins)}` };
-  if (out.state === 'ontime' && tick.saved && over(tick.saved)) out.logged = `${dayOf(et(tick.saved).date)} ${clock(et(tick.saved).mins)}`;
+  const a = et(tick.at, tz), out = { date, state: over(tick.at) ? 'late' : 'ontime', when: `${a.date === date ? '' : dayOf(a.date) + ' '}${clock(a.mins)}` };
+  if (out.state === 'ontime' && tick.saved && over(tick.saved)) out.logged = `${dayOf(et(tick.saved, tz).date)} ${clock(et(tick.saved, tz).mins)}`;
   return out;
 }
 // Every task the list tracks. A daily task is due once per day it applies (routes running, check-offs begun); a weekly one is due
@@ -163,4 +163,4 @@ function render(r) {
   const text = [subject, '', ...r.behind.map(t => { const v = verdict(t); return `${t.text}: ${[v.text, ...v.detail].join('. ')}`; })].join('\n');
   return { subject, html, text };
 }
-module.exports = { build, render, results, tasks, START };
+module.exports = { build, render, results, tasks, START, judge, periodStart, dueDate, minutes, clock, esc, et, COLOR: { RED, GREEN, AMBER, GREY, LINE } };
