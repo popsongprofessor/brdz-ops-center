@@ -107,3 +107,13 @@ npx wrangler kv namespace create brdz-checklists
 
 Then in Cloudflare: Workers & Pages > big-red-operations-center > Settings > Bindings > Add > KV namespace,
 variable name `CHECKLISTS`, namespace `brdz-checklists`, for Production and Preview. Redeploy after binding.
+
+Only the owner can change a checklist's tasks. Set the owner PIN (separate from the site PIN, reusable by other
+tools later) as an encrypted secret, typed by the owner, never pasted in chat:
+
+```
+npx wrangler pages secret put OWNER_PIN --project-name big-red-operations-center
+```
+
+(or Cloudflare: big-red-operations-center > Settings > Variables and Secrets > Add > Type Secret, name `OWNER_PIN`,
+for Production and Preview). Until it is set, Edit list says the owner PIN is not set up yet.

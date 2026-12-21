@@ -47,7 +47,26 @@ export async function loadChecklist(station: Scope, date: string, list: ListId):
   return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, shared: true }
 }
 
-const post = (payload: Record<string, unknown>) => call({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+const post = (payload: Record<string, unknown>, extra: Record<string, string> = {}) =>
+  call({ method: 'POST', headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(payload) })
+
+/* Owner PIN (Clifford only edits lists). Kept for this browser tab only. */
+const OWNER_KEY = 'brdzOwnerPin'
+export function ownerPin(): string { try { return sessionStorage.getItem(OWNER_KEY) || '' } catch { return '' } }
+export function forgetOwnerPin() { try { sessionStorage.removeItem(OWNER_KEY) } catch { /* blocked */ } }
+
+/** Checks the owner PIN with the site. Returns '' when it is right, else the reason. */
+export async function checkOwnerPin(pin: string): Promise<string> {
+  try {
+    const res = await fetch('/api/checklist', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': pin }, body: JSON.stringify({ action: 'owner-check' }) })
+    if (!(res.headers.get('Content-Type') || '').includes('application/json')) return import.meta.env.DEV ? '' : 'The site could not check the PIN.'
+    const body = (await res.json()) as Record<string, unknown>
+    if (res.ok && body.owner) { try { sessionStorage.setItem(OWNER_KEY, pin) } catch { /* blocked */ } return '' }
+    return String(body.error || `HTTP ${res.status}`)
+  } catch {
+    return 'The site could not be reached to check the PIN.'
+  }
+}
 
 export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean): Promise<Done | null> {
   const rec: Done = { by, at: Date.now() }
@@ -70,7 +89,7 @@ export async function clearDone(station: Scope, date: string, list: ListId, id: 
 
 /** items null = back to the starting list. */
 export async function saveList(station: Scope, list: ListId, items: ChecklistItem[] | null, shared: boolean): Promise<void> {
-  if (shared && (await post({ action: 'save-list', station, list, items: items || [] }))) return
+  if (shared && (await post({ action: 'save-list', station, list, items: items || [] }, { 'X-Owner-Pin': ownerPin() }))) return
   writeJson(localList(station, list), items)
 }
 

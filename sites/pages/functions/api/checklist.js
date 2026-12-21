@@ -9,7 +9,11 @@
  *      { action: 'uncheck', station, date, list, id }
  *      { action: 'save-list', station, list, items }      (items [] = back to the starting list)
  *
- * Runs behind the site PIN (functions/_middleware.js).
+ *      { action: 'owner-check' }                        (is the X-Owner-Pin header right?)
+ *
+ * Runs behind the site PIN (functions/_middleware.js). Only the owner may change a list (Clifford,
+ * 2026-12-21): save-list needs header X-Owner-Pin equal to the Pages secret OWNER_PIN, a separate
+ * owner PIN other tools can reuse.
  * Storage: a Workers KV namespace bound to this Pages project as CHECKLISTS.
  * Each check-off is its own key, so two people ticking at once never overwrite each other.
  * Check-offs are kept 400 days.
@@ -30,7 +34,7 @@ function base(p) {
   return { station, list }
 }
 const okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))
-const okId = (id) => /^[\w-]{1,40}$/.test(String(id || ''))
+const okId = (id) => /^[\w-]{1,40}(\.\d{1,3})?$/.test(String(id || ''))   // "id" or "id.N" (Nth tick of a counted task)
 const doneKey = (s, d, l, id) => `done:${s}:${d}:${l}:${id || ''}`
 const listKey = (s, l) => `list:${s}:${l}`
 
@@ -55,10 +59,25 @@ export async function onRequestGet({ request, env }) {
   return json({ done, items: Array.isArray(items) && items.length ? items : null })
 }
 
+async function sha(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** null = ok, else an error Response. Compares hashes so the check takes the same time for any PIN. */
+export async function ownerCheck(request, env) {
+  if (!env.OWNER_PIN) return json({ error: 'The owner PIN is not set up yet (Pages secret OWNER_PIN).', owner: false }, 503)
+  const given = request.headers.get('X-Owner-Pin') || ''
+  if (given && (await sha(given)) === (await sha(String(env.OWNER_PIN)))) return null
+  await new Promise((r) => setTimeout(r, 800))
+  return json({ error: 'Wrong owner PIN.', owner: false }, 403)
+}
+
 export async function onRequestPost({ request, env }) {
-  if (!env.CHECKLISTS) return noStore()
   let p
   try { p = await request.json() } catch { return json({ error: 'body must be JSON' }, 400) }
+  if (p && p.action === 'owner-check') return (await ownerCheck(request, env)) || json({ ok: true, owner: true })
+  if (!env.CHECKLISTS) return noStore()
   const b = base(p || {})
   if (b.error) return json({ error: b.error }, 400)
 
@@ -75,6 +94,8 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (p.action === 'save-list') {
+    const denied = await ownerCheck(request, env)
+    if (denied) return denied
     if (!Array.isArray(p.items) || p.items.length > 100) return json({ error: 'items must be a list of up to 100' }, 400)
     if (!p.items.length) { await env.CHECKLISTS.delete(listKey(b.station, b.list)); return json({ ok: true }) }
     const body = JSON.stringify(p.items)

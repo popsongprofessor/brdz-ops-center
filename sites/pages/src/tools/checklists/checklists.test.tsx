@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JS Pages Function
 import { onRequestGet, onRequestPost } from '../../../functions/api/checklist.js'
 import { AppRoutes } from '../../App'
-import { cleanList, DEFAULT_LISTS, dueLabel, itemState, itemsFor, sections, summary, weekday } from './lists'
+import { cleanList, DEFAULT_LISTS, dueLabel, itemState, itemsFor, periodEnd, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
 
 function fakeKv() {
   const store = new Map<string, { value: string; metadata?: unknown }>()
@@ -19,38 +19,72 @@ function fakeKv() {
     },
   }
 }
-const post = (body: unknown) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+const post = (body: unknown) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': '9' } })
 const get = (q: string) => new Request(`https://x.test/api/checklist?${q}`)
 
 describe('checklist logic', () => {
-  it('knows the weekday and filters weekly items', () => {
+  it('knows the weekday and which tasks show on a day', () => {
     expect(weekday('2026-12-21')).toBe(1) // Monday
     const mon = itemsFor(DEFAULT_LISTS['ops-manager'], '2026-12-21').map((i) => i.id)
     const tue = itemsFor(DEFAULT_LISTS['ops-manager'], '2026-12-22').map((i) => i.id)
-    expect(mon).toContain('m-offers')
-    expect(mon).not.toContain('m-vans')
-    expect(tue).not.toContain('m-offers')
+    expect(mon).toContain('m-vorr') // Monday 8 AM only
+    expect(tue).not.toContain('m-vorr')
+    expect(tue).toContain('m-shoutouts') // weekly tasks show every day of the week
+    expect(mon).not.toContain('m-incident') // as needed: listed, never ticked
+    expect(standing(DEFAULT_LISTS['ops-manager']).map((i) => i.id)).toContain('m-incident')
+  })
+
+  it('works out week, month and quarter periods', () => {
+    expect(periodStart('2026-12-27', 'week')).toBe('2026-12-21') // Sunday -> its Monday
+    expect(periodEnd('2026-12-21', 'week')).toBe('2026-12-27')
+    expect(periodStart('2026-12-21', 'month')).toBe('2026-12-01')
+    expect(periodEnd('2026-02-10', 'month')).toBe('2026-02-28')
+    expect(periodStart('2026-12-21', 'quarter')).toBe('2026-10-01')
+    expect(periodEnd('2026-11-02', 'quarter')).toBe('2026-12-31')
+    expect(periodStart('2026-12-21', 'day')).toBe('2026-12-21')
   })
 
   it('marks late, due soon and done items', () => {
     const item = { id: 'a', section: 'Morning', text: 'x', due: '09:30' }
-    expect(itemState(item, undefined, '2026-12-21', '2026-12-21', 9 * 60 + 31)).toBe('late')
-    expect(itemState(item, undefined, '2026-12-21', '2026-12-21', 9 * 60 + 5)).toBe('soon')
-    expect(itemState(item, undefined, '2026-12-21', '2026-12-21', 8 * 60)).toBe('open')
-    expect(itemState(item, { by: 'A', at: 1 }, '2026-12-21', '2026-12-21', 23 * 60)).toBe('done')
-    expect(itemState(item, undefined, '2026-12-20', '2026-12-21', 0)).toBe('late')
+    const A = { by: 'A', at: 1 }
+    expect(itemState(item, {}, '2026-12-21', '2026-12-21', 9 * 60 + 31)).toBe('late')
+    expect(itemState(item, {}, '2026-12-21', '2026-12-21', 9 * 60 + 5)).toBe('soon')
+    expect(itemState(item, {}, '2026-12-21', '2026-12-21', 8 * 60)).toBe('open')
+    expect(itemState(item, { a: A }, '2026-12-21', '2026-12-21', 23 * 60)).toBe('done')
+    expect(itemState(item, {}, '2026-12-20', '2026-12-21', 0)).toBe('late')
     expect(dueLabel('19:00')).toBe('7:00 PM')
     expect(dueLabel('')).toBe('Any time')
-    const s = summary([item, { ...item, id: 'b' }], { a: { by: 'A', at: 1 } }, '2026-12-21', '2026-12-21', 10 * 60)
+    const s = summary([item, { ...item, id: 'b' }], { '2026-12-21': { a: A } }, '2026-12-21', '2026-12-21', 10 * 60)
     expect(s).toEqual({ total: 2, complete: 1, late: 1 })
+  })
+
+  it('counts weekly tasks done several times', () => {
+    const item = { id: 'm-shoutouts', section: 'T', text: 'Send a shoutout', every: 'week' as const, times: 3 }
+    const A = { by: 'A', at: 1 }
+    const done = { 'm-shoutouts': A, 'm-shoutouts.2': A }
+    expect(ticksOf(item, done)).toHaveLength(2)
+    expect(itemState(item, done, '2026-12-23', '2026-12-23', 23 * 60)).toBe('open') // week not over
+    expect(itemState(item, done, '2026-12-21', '2026-12-28', 0)).toBe('late') // looking back after the week ended
+    expect(itemState(item, { ...done, 'm-shoutouts.3': A }, '2026-12-23', '2026-12-23', 0)).toBe('done')
   })
 
   it('groups by section in time order and cleans edited lists', () => {
     const g = sections([{ id: 'a', section: 'E', text: 'x', due: '19:00' }, { id: 'b', section: 'E', text: 'y', due: '18:00' }, { id: 'c', section: 'M', text: 'z' }])
     expect(g.map((x) => x.name)).toEqual(['E', 'M'])
     expect(g[0]!.items.map((i) => i.id)).toEqual(['b', 'a'])
-    const c = cleanList([{ id: 'a', section: '', text: '  hi ', due: '7:05', link: 'http://evil', days: [0, 1, 2, 3, 4, 5, 6] }, { id: 'a', section: 'X', text: 'dup' }, { id: 'z', section: 'X', text: '' }])
-    expect(c).toEqual([{ id: 'a', section: 'Other', text: 'hi', due: '07:05' }, { id: 'a-x', section: 'X', text: 'dup' }])
+    const c = cleanList([
+      { id: 'a', section: '', text: '  hi ', due: '7:05', link: 'http://evil', days: [0, 1, 2, 3, 4, 5, 6] },
+      { id: 'a', section: 'X', text: 'dup' },
+      { id: 'z', section: 'X', text: '' },
+      { id: 'w', section: 'X', text: 'weekly', every: 'week', times: 21, due: '09:00', days: [1] },
+      { id: 'n', section: 'X', text: 'sometimes', every: 'asneeded', times: 4 },
+    ])
+    expect(c).toEqual([
+      { id: 'a', section: 'Other', text: 'hi', due: '07:05' },
+      { id: 'a-x', section: 'X', text: 'dup' },
+      { id: 'w', section: 'X', text: 'weekly', every: 'week', times: 21 },
+      { id: 'n', section: 'X', text: 'sometimes', every: 'asneeded' },
+    ])
   })
 
   it('every starting item has a unique id', () => {
@@ -87,8 +121,27 @@ describe('checklist function', () => {
     expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
   })
 
-  it('saves and resets an edited list', async () => {
+  it('takes counted ticks (id.N)', async () => {
     const env = { CHECKLISTS: fakeKv() }
+    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'ops-manager', id: 'm-shoutouts.2', by: 'Cliff' }), env })
+    const body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
+    expect(Object.keys(body.done)).toEqual(['m-shoutouts.2'])
+  })
+
+  it('only the owner PIN can change a list', async () => {
+    const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '4321' }
+    const save = (pin: string) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [{ id: 'a', section: 'D', text: 'x' }] }), headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': pin } })
+    expect((await onRequestPost({ request: save(''), env })).status).toBe(403)
+    expect((await onRequestPost({ request: save('1111'), env })).status).toBe(403)
+    expect(env.CHECKLISTS.store.size).toBe(0)
+    expect((await onRequestPost({ request: save('4321'), env })).status).toBe(200)
+    expect((await onRequestPost({ request: save('4321'), env: { CHECKLISTS: fakeKv() } })).status).toBe(503) // no OWNER_PIN set
+    const check = (pin: string) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify({ action: 'owner-check' }), headers: { 'X-Owner-Pin': pin } })
+    expect((await (await onRequestPost({ request: check('4321'), env: { OWNER_PIN: '4321' } })).json()).owner).toBe(true)
+  }, 10_000)
+
+  it('saves and resets an edited list', async () => {
+    const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '9' }
     await onRequestPost({ request: post({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [{ id: 'a', section: 'Daily', text: 'Walk the lot' }] }), env })
     let body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
     expect(body.items).toEqual([{ id: 'a', section: 'Daily', text: 'Walk the lot' }])
@@ -132,7 +185,7 @@ describe('checklist page', () => {
     await user.type(screen.getByPlaceholderText('First and last'), 'Sam Lee')
     await user.click(box)
     await waitFor(() => expect(box).toBeChecked())
-    expect(screen.getByText(/Sam Lee at/)).toBeInTheDocument()
+    expect(screen.getByText(/Sam Lee, /)).toBeInTheDocument()
     expect(Object.keys(localStorage).some((k) => k.startsWith('brdzChecklist:done:'))).toBe(true)
   })
 
@@ -140,10 +193,17 @@ describe('checklist page', () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (u: string) => { urls.push(u); return new Response(JSON.stringify({ done: {}, items: null }), { headers: { 'Content-Type': 'application/json' } }) }))
     render(<MemoryRouter initialEntries={['/checklists/ops-manager']}><AppRoutes /></MemoryRouter>)
-    expect(await screen.findByText(/Review Vehicle Flags from Discord/)).toBeInTheDocument()
+    expect(await screen.findByText(/Check uniform compliance/)).toBeInTheDocument()
+    expect(screen.getByText(/Weekly: 0 of 21 this week/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Log one: Send a shoutout/ })).toBeInTheDocument()
+    expect(screen.getByText(/Respond to property and vehicle incidents/)).toBeInTheDocument()
     expect(await screen.findByText(/Dispatcher checklist · DII4 today/)).toBeInTheDocument()
     expect(await screen.findByText(/Dispatcher checklist · DII5 today/)).toBeInTheDocument()
     expect(urls.some((u) => u.includes('station=ALL') && u.includes('list=ops-manager'))).toBe(true)
     expect(screen.queryByText(/save on this device only/)).not.toBeInTheDocument()
+    // Edit list asks for the owner PIN first
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit list' }))
+    expect(screen.getByLabelText('Owner PIN')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save list' })).not.toBeInTheDocument()
   })
 })
