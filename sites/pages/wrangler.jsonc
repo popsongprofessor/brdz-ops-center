@@ -1,7 +1,11 @@
 {
-  // Cloudflare Pages. Step 2 can add a Worker/Pages Function in /functions
-  // and point the data client at it without changing the Dispatch tools.
-  "name": "brdz-operations-center",
+  // Cloudflare Pages. Because this file exists, Cloudflare manages the project's bindings from here (the dashboard's
+  // Bindings "Add" is locked). Secrets (GATE_PIN, OWNER_PIN, DISCORD_BOT_TOKEN, ...) stay in the dashboard.
+  "name": "big-red-operations-center",
   "compatibility_date": "2026-12-12",
-  "pages_build_output_dir": "./dist"
+  "pages_build_output_dir": "./dist",
+  // Checklists ticks + owner-edited lists (functions/api/checklist.js). Top level = Production and Preview share it.
+  "kv_namespaces": [
+    { "binding": "CHECKLISTS", "id": "5d2c6fbb376a491d818778d35ebe1e8f" }
+  ]
 }
