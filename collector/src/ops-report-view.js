@@ -19,11 +19,11 @@ function results(d) {
   const join = (...a) => a.filter(Boolean).join(', ');
   const old = w => (w !== wk.week ? `week ${w}, newest filled in` : '');
   const dpmo = (k, max) => c => c.now && c.now[k] !== null && { text: int(c.now[k]), met: c.now[k] < max, note: join(was(c.prev && c.prev[k], int), short(c.now.days)) };
-  add('Delivery completion (DC DPMO)', 'under 1,000', ['m-scorecard'], dpmo('dcDpmo', 1000));
-  add('Delivery Success Behaviors (S-ND-NR)', '0', ['m-scorecard'], c => c.now && c.now.dsb !== null && { text: int(c.now.dsb), met: c.now.dsb === 0, note: join(was(c.prev && c.prev.dsb, int), short(c.now.dsbDays)) });
-  add('On-road safety score', '93.25+ (top 25% of Fantastic)', ['m-scorecard'], c => { const s = c.now && c.now.safety; return s && { text: s.over ? 'Below Fantastic' : (Math.round(s.score * 10) / 10).toFixed(1), met: !s.over && s.score >= 93.25, note: s.over ? `${s.over.replace(/_/g, ' ')} rate too high` : `${s.topDays} of ${s.days} days on target` }; });
-  add('Returned packages (RTS DPMO)', 'under 5,000', ['m-station'], dpmo('rtsDpmo', 5000));
-  add('On-time departure (OTD)', '95%+', ['m-station'], (c, s) => s.otd && { text: pct(s.otd.value), met: s.otd.value >= 95, note: old(s.otd.week), stale: s.otd.week !== wk.week });
+  add('Delivery completion (DC DPMO)', 'under 2,000', ['m-dcdpmo', 'm-scorecard'], dpmo('dcDpmo', 2000));
+  add('Delivery Success Behaviors (S-ND-NR)', '0', ['m-dsb', 'm-scorecard'], c => c.now && c.now.dsb !== null && { text: int(c.now.dsb), met: c.now.dsb === 0, note: join(was(c.prev && c.prev.dsb, int), short(c.now.dsbDays)) });
+  add('On-road safety score', '93.25+ (top 25% of Fantastic)', ['m-safety', 'm-scorecard'], c => { const s = c.now && c.now.safety; return s && { text: s.over ? 'Below Fantastic' : (Math.round(s.score * 10) / 10).toFixed(1), met: !s.over && s.score >= 93.25, note: s.over ? `${s.over.replace(/_/g, ' ')} rate too high` : `${s.topDays} of ${s.days} days on target` }; });
+  add('Returned packages (RTS DPMO)', 'under 5,000', ['m-rts', 'm-station'], dpmo('rtsDpmo', 5000));
+  add('On-time departure (OTD)', '95%+', ['m-otd', 'm-station'], (c, s) => s.otd && { text: pct(s.otd.value), met: s.otd.value >= 95, note: old(s.otd.week), stale: s.otd.week !== wk.week });
   add('Clocked hours per route', 'under 9.7', ['m-efficiency'], (c, s) => s.hours && { text: (Math.round(s.hours.value * 100) / 100).toFixed(2), met: s.hours.value < 9.7, note: old(s.hours.week), stale: s.hours.week !== wk.week });
   add('DVICs over 90 seconds', '95%+', ['m-dvic'], (c, s, v) => v && v.pre > 0 && { text: pct(100 * (1 - v.under / v.pre)), met: v.under / v.pre <= 0.05, note: join(`${v.under} under 90 sec`, short(v.days)) });
   add('Uniform compliance', '95%+', ['m-uniform'], (c, s) => (s.uniform ? { text: pct(s.uniform.value), met: s.uniform.value >= 95, note: old(s.uniform.week), stale: s.uniform.week !== wk.week } : { text: 'Not measured', met: null }));

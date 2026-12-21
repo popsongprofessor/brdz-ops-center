@@ -102,6 +102,11 @@ test('ops report: capacity target doubles the station lead over 100%', () => {
   assert.deepStrictEqual([row(100, 96.4)[0], row(99.2, 96)[0], row(101, null)[0]], [true, false, null]);
 });
 
+test('ops report: DC DPMO target is under 2,000', () => {
+  const met = v => V.results({ week: { week: 1 }, cortex: { DII5: { now: { days: 7, dcDpmo: v, rtsDpmo: 1, dsb: 0 } } } })[0].DII5.met;
+  assert.deepStrictEqual([met(1999), met(2000)], [true, false]);
+});
+
 test('ops report: practice mode sends nothing; a failed send is tried again', async () => {
   const dataDir = tmp(), s = { fail: true }, o = { browser: fakeBrowser(), sink: sink(s), dataDir, now: MON, fetchImpl: site([]) };
   assert.ok((await R.run({ ...o, live: false })).dryRun); assert.strictEqual(s.sent, undefined);
