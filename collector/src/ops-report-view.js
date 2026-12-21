@@ -20,7 +20,8 @@ function results(d) {
   const old = w => (w !== wk.week ? `week ${w}, newest filled in` : '');
   const dpmo = (k, max) => c => c.now && c.now[k] !== null && { text: int(c.now[k]), met: c.now[k] < max, note: join(was(c.prev && c.prev[k], int), short(c.now.days)) };
   add('Delivery completion (DC DPMO)', 'under 2,000', ['m-dcdpmo', 'm-scorecard'], dpmo('dcDpmo', 2000));
-  add('Delivery Success Behaviors (S-ND-NR)', '0', ['m-dsb', 'm-scorecard'], c => c.now && c.now.dsb !== null && { text: int(c.now.dsb), met: c.now.dsb === 0, note: join(was(c.prev && c.prev.dsb, int), short(c.now.dsbDays)) });
+  add('S-ND-NR (scanned, not delivered, not returned)', '0', ['m-dsb', 'm-scorecard'], c => { const p = c.now; if (!p || p.sndnr == null) return null;
+    const wait = p.sndnrMissing || []; return { text: int(p.sndnr), met: p.sndnr > 0 ? false : wait.length ? null : true, note: join(was(c.prev && c.prev.sndnr, int), wait.length ? `${wait.map(x => DAY[dow(x)]).join(', ')} not posted by Amazon yet` : '') }; });
   add('On-road safety score', '93.25+ (top 25% of Fantastic)', ['m-safety', 'm-scorecard'], c => { const s = c.now && c.now.safety; return s && { text: s.over ? 'Below Fantastic' : (Math.round(s.score * 10) / 10).toFixed(1), met: !s.over && s.score >= 93.25, note: s.over ? `${s.over.replace(/_/g, ' ')} rate too high` : `${s.topDays} of ${s.days} days on target` }; });
   add('On-time departure (OTD)', '95%+', ['m-otd', 'm-station'], (c, s) => s.otd && { text: pct(s.otd.value), met: s.otd.value >= 95, note: old(s.otd.week), stale: s.otd.week !== wk.week });
   add('Clocked hours per route', 'under 9.7', ['m-efficiency'], (c, s) => s.hours && { text: (Math.round(s.hours.value * 100) / 100).toFixed(2), met: s.hours.value < 9.7, note: old(s.hours.week), stale: s.hours.week !== wk.week });
