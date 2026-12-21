@@ -221,7 +221,7 @@ const DISPATCHER_DII4_DUE: Record<string, string> = {
   'd-cart': '19:00', 'd-rescues': '20:00',
   'd-ld-rts': '20:30', 'd-ld-inside': '21:30', 'd-ld-leaves': '21:45',
   'd-rts-coaching': '22:30', 'd-close-out': '22:30', 'd-vans-clean': '22:30', 'd-clock-out': '22:30', 'd-love-letter': '22:30',
-  'd-ongoing-review': '22:30',
+  'd-ongoing-review': '22:30', 'd-netradyne-fixed': '22:30',
 }
 
 /** The starting list in code for a station (station matters only for the Dispatcher list). */
