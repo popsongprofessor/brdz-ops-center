@@ -20,12 +20,17 @@ export interface ChecklistItem {
   times?: number
   /** Monthly tasks: day of the month it's due (e.g. 15). Default: the last day of the month. */
   dueDay?: number
+  /** Weekly tasks: weekday it's due (0 = Sunday ... 6 = Saturday; due holds the time). Default: Saturday. */
+  dueDow?: number
   /** Weekend catch-up tasks: the id of the daily task it makes up for Friday and Saturday. */
   catchUpFor?: string
+  /** One-time tasks: the day it's due (YYYY-MM-DD; due holds the time) and the day it was added. */
+  dueDate?: string
+  createdOn?: string
 }
 
-export type Every = 'day' | 'week' | 'month' | 'quarter' | 'asneeded'
-export const EVERY_LABEL: Record<Every, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly', asneeded: 'Ongoing' }
+export type Every = 'once' | 'day' | 'week' | 'month' | 'quarter' | 'asneeded'
+export const EVERY_LABEL: Record<Every, string> = { once: 'One time', day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly', asneeded: 'Ongoing' }
 
 export interface Done {
   by: string
@@ -83,15 +88,15 @@ const DISPATCHER: ChecklistItem[] = [
 // (or dueDay), quarterly on the quarter's last day. Meetings, then Ongoing, sit at the bottom.
 const SUN_THU = [0, 1, 2, 3, 4]
 const OPS_MANAGER: ChecklistItem[] = [
-  { id: 'm-dcdpmo', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DC DPMO is under 2,000' },
+  { id: 'm-dcdpmo', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure projected DC DPMO is under 2,000' },
   { id: 'm-dsb', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure S-ND-NR is 0' },
-  { id: 'm-safety', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure Safety is in the top 25% of Fantastic' },
-  { id: 'm-dvic', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DVIC compliance is 95%+', link: '/dispatch/dvic' },
-  { id: 'm-rts', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure RTS is under 5,000 DPMO', link: '/dispatch/late-rts' },
+  { id: 'm-safety', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure Safety will be in the top 25% of Fantastic' },
+  { id: 'm-dvic', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DVIC compliance is 100%', link: '/dispatch/dvic' },
   { id: 'm-otd', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure OTD is 95%+' },
-  { id: 'm-efficiency', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure efficiency: an average under 9.7 hours per route' },
   { id: 'm-coaching', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Coaching queue is empty for drivers working today' },
-  { id: 'm-fantastic', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Be on track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
+  { id: 'm-fantastic', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Take action if not on track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
+  { id: 'm-weekend-dispatch', section: 'Day of Ops', due: '22:00', days: [4], text: 'Give support and expectations to Friday/Saturday Dispatchers' },
+  { id: 'm-efficiency', section: 'Day of Ops', every: 'week', dueDow: 3, due: '22:00', text: 'Give report for why routes averaged over or under 9.7 man-hours' },
   { id: 'm-amazon-l6', section: 'Day of Ops', every: 'week', text: 'Check in with the Amazon OTR L6 on performance from their side' },
   { id: 'm-amazon-l5', section: 'Day of Ops', every: 'week', times: 4, text: 'Check in with an Amazon OTR L5 on performance from their side' },
 
@@ -184,6 +189,8 @@ export function itemsFor(list: ChecklistItem[], iso: string): ChecklistItem[] {
   return list.filter((item) => {
     const every = everyOf(item)
     if (every === 'asneeded') return false
+    // One-time tasks show from the day they were added; the page hides them after the day they were done.
+    if (every === 'once') return !!item.dueDate && (!item.createdOn || item.createdOn <= iso)
     if (every !== 'day') return true
     return !item.days?.length || item.days.includes(day)
   })
@@ -194,6 +201,11 @@ export const standing = (list: ChecklistItem[]) => list.filter((item) => everyOf
 function addDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
+}
+
+/** The date a task's ticks are saved under for a viewed day: a one-time task's due date, else periodStart. */
+export function periodOf(item: ChecklistItem, iso: string): string {
+  return everyOf(item) === 'once' ? item.dueDate || iso : periodStart(iso, everyOf(item))
 }
 
 /** First day of the period a task's ticks are saved under: the day, its Sunday, the 1st of the month, or of the quarter. */
@@ -219,9 +231,14 @@ export function periodEnd(iso: string, every: Every): string {
   return iso
 }
 
+const dowOf = (item: ChecklistItem): number | null =>
+  Number.isInteger(item.dueDow) && item.dueDow! >= 0 && item.dueDow! <= 6 ? item.dueDow! : null
+
 /** The day a weekly / monthly / quarterly task is due: Saturday, the month's last day (or its dueDay), the quarter's last day. */
 export function dueDate(item: ChecklistItem, iso: string): string {
   const every = everyOf(item)
+  if (every === 'once') return item.dueDate || iso
+  if (every === 'week' && dowOf(item) != null) return addDaysIso(periodStart(iso, 'week'), dowOf(item)!)
   if (every === 'month' && item.dueDay) {
     const end = periodEnd(iso, 'month')
     const day = Math.min(Math.max(1, Math.floor(item.dueDay)), Number(end.slice(8, 10)))
@@ -230,7 +247,7 @@ export function dueDate(item: ChecklistItem, iso: string): string {
   return periodEnd(iso, every)
 }
 
-export const PERIOD_WORD: Record<Every, string> = { day: 'today', week: 'this week', month: 'this month', quarter: 'this quarter', asneeded: '' }
+export const PERIOD_WORD: Record<Every, string> = { once: '', day: 'today', week: 'this week', month: 'this month', quarter: 'this quarter', asneeded: '' }
 
 /** Tick keys for a task: "id" for the first, "id.2", "id.3" ... for counted tasks. */
 export const tickKey = (id: string, n: number) => (n <= 1 ? id : `${id}.${n}`)
@@ -261,10 +278,20 @@ export type ItemState = 'done' | 'late' | 'soon' | 'open'
 export function itemState(item: ChecklistItem, done: Record<string, Done>, iso: string, nowDay: string, nowMinutes: number): ItemState {
   if (ticksOf(item, done).length >= timesOf(item)) return 'done'
   const every = everyOf(item)
+  if (every === 'once') {
+    const due = dueDate(item, iso)
+    if (due < nowDay) return 'late'
+    if (due > nowDay) return 'open'
+    const mins = dueMinutes(item.due)
+    if (mins != null && nowMinutes > mins) return 'late'
+    return 'soon'
+  }
   if (every !== 'day') {
     const due = dueDate(item, iso)
     if (due < nowDay) return 'late'
-    return due === nowDay ? 'soon' : 'open'
+    if (due > nowDay) return 'open'
+    const mins = every === 'week' ? dueMinutes(item.due) : null
+    return mins != null && nowMinutes > mins ? 'late' : 'soon'
   }
   if (iso < nowDay) return 'late'
   if (iso > nowDay) return 'open'
@@ -277,7 +304,7 @@ export function itemState(item: ChecklistItem, done: Record<string, Done>, iso: 
 
 /** doneByPeriod: ticks keyed by period start date (see periodStart). */
 export function doneFor(item: ChecklistItem, iso: string, doneByPeriod: Record<string, Record<string, Done>>): Record<string, Done> {
-  return doneByPeriod[periodStart(iso, everyOf(item))] || {}
+  return doneByPeriod[periodOf(item, iso)] || {}
 }
 
 export function summary(items: ChecklistItem[], doneByPeriod: Record<string, Record<string, Done>>, iso: string, nowDay: string, nowMinutes: number) {
@@ -291,7 +318,7 @@ export function summary(items: ChecklistItem[], doneByPeriod: Record<string, Rec
   return { total: items.length, complete, late }
 }
 
-const EVERY_ORDER: Record<Every, number> = { day: 0, week: 1, month: 2, quarter: 3, asneeded: 4 }
+const EVERY_ORDER: Record<Every, number> = { once: -1, day: 0, week: 1, month: 2, quarter: 3, asneeded: 4 }
 
 export function sections(items: ChecklistItem[]): { name: string; items: ChecklistItem[] }[] {
   const out: { name: string; items: ChecklistItem[] }[] = []
@@ -318,19 +345,26 @@ export function cleanList(list: ChecklistItem[]): ChecklistItem[] {
     const due = dueMinutes(raw.due) == null ? '' : String(raw.due).trim().padStart(5, '0')
     const link = String(raw.link || '').trim()
     const every: Every = raw.every && raw.every in EVERY_LABEL ? raw.every : 'day'
+    const dueDate = every === 'once' && /^\d{4}-\d{2}-\d{2}$/.test(String(raw.dueDate || '')) ? String(raw.dueDate) : ''
+    const createdOn = every === 'once' && /^\d{4}-\d{2}-\d{2}$/.test(String(raw.createdOn || '')) ? String(raw.createdOn) : ''
+    if (every === 'once' && !dueDate) continue
     const days = every === 'day' ? (raw.days || []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : []
-    const times = every === 'asneeded' ? 1 : Math.max(1, Math.min(100, Math.floor(Number(raw.times) || 1)))
+    const times = every === 'asneeded' || every === 'once' ? 1 : Math.max(1, Math.min(100, Math.floor(Number(raw.times) || 1)))
     const dueDay = every === 'month' ? Math.max(0, Math.min(31, Math.floor(Number(raw.dueDay) || 0))) : 0
+    const dueDow = every === 'week' && raw.dueDow != null && Number.isInteger(Number(raw.dueDow)) && Number(raw.dueDow) >= 0 && Number(raw.dueDow) <= 6 ? Number(raw.dueDow) : null
     out.push({
       id,
       section: String(raw.section || '').trim().slice(0, 40) || 'Other',
       text,
-      ...(due && every === 'day' ? { due } : {}),
+      ...(due && (every === 'day' || every === 'once' || (every === 'week' && dueDow != null)) ? { due } : {}),
       ...(link.startsWith('/') ? { link: link.slice(0, 120) } : {}),
       ...(days.length && days.length < 7 ? { days: [...new Set(days)].sort() } : {}),
       ...(every !== 'day' ? { every } : {}),
       ...(times > 1 ? { times } : {}),
       ...(dueDay ? { dueDay } : {}),
+      ...(dueDow != null ? { dueDow } : {}),
+      ...(dueDate ? { dueDate } : {}),
+      ...(createdOn ? { createdOn } : {}),
       ...(raw.catchUpFor && every === 'day' ? { catchUpFor: String(raw.catchUpFor).replace(/[^\w-]/g, '').slice(0, 40) } : {}),
     })
   }

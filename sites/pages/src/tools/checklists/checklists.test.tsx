@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JS Pages Function
 import { onRequestGet, onRequestPost } from '../../../functions/api/checklist.js'
 import { AppRoutes } from '../../App'
-import { cleanList, DEFAULT_LISTS, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
+import { cleanList, DEFAULT_LISTS, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodOf, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
 
 function fakeKv() {
   const store = new Map<string, { value: string; metadata?: unknown }>()
@@ -38,19 +38,47 @@ describe('checklist logic', () => {
   it('Ops Manager: daily tasks Sunday to Thursday, Sunday 3 PM weekend catch-ups, split metrics', () => {
     const list = DEFAULT_LISTS['ops-manager']
     const ids = (iso: string) => itemsFor(list, iso).map((i) => i.id)
-    for (const id of ['m-dcdpmo', 'm-dsb', 'm-safety', 'm-rts', 'm-otd']) expect(ids('2026-12-21')).toContain(id)
+    for (const id of ['m-dcdpmo', 'm-dsb', 'm-safety', 'm-otd']) expect(ids('2026-12-21')).toContain(id)
+    expect(list.map((i) => i.id)).not.toContain('m-rts')
+    expect(list.map((i) => i.id)).not.toContain('m-rts-cu')
+    expect(list.map((i) => i.id)).not.toContain('m-efficiency-cu')
+    const eff = list.find((i) => i.id === 'm-efficiency')!
+    expect(eff).toMatchObject({ every: 'week', dueDow: 3, due: '22:00' })
+    expect(dueDate(eff, '2026-12-21')).toBe('2026-12-23') // Wednesday
+    expect(itemState(eff, {}, '2026-12-23', '2026-12-23', 21 * 60)).toBe('soon')
+    expect(itemState(eff, {}, '2026-12-23', '2026-12-23', 22 * 60 + 1)).toBe('late')
+    expect(itemState(eff, {}, '2026-12-24', '2026-12-24', 60)).toBe('late')
+    expect(ids('2026-12-24')).toContain('m-weekend-dispatch') // Thursday only
+    expect(ids('2026-12-23')).not.toContain('m-weekend-dispatch')
+    expect(itemsFor(list, '2026-12-27').map((i) => i.id)).not.toContain('m-weekend-dispatch-cu')
+    expect(cleanList([eff])[0]).toMatchObject({ every: 'week', dueDow: 3, due: '22:00' })
     expect(ids('2026-12-21')).not.toContain('m-scorecard')
     expect(ids('2026-12-25')).not.toContain('m-dcdpmo') // Friday
     expect(ids('2026-12-26')).not.toContain('m-coaching') // Saturday
     const sunday = itemsFor(list, '2026-12-27')
     const cu = sunday.find((i) => i.id === 'm-dcdpmo-cu')!
     expect(cu).toMatchObject({ due: '15:00', days: [0], catchUpFor: 'm-dcdpmo', section: 'Weekend Catch-up' })
-    expect(cu.text).toBe('Catch-up for Friday and Saturday: Ensure DC DPMO is under 2,000')
+    expect(cu.text).toBe('Catch-up for Friday and Saturday: Ensure projected DC DPMO is under 2,000')
     expect(ids('2026-12-21')).not.toContain('m-dcdpmo-cu') // catch-ups only on Sunday
     expect(sunday.map((i) => i.id)).not.toContain('m-vorr-cu') // Monday-only task has none
     expect(sunday.map((i) => i.id)).not.toContain('m-ongoing-review-cu')
     expect(ids('2026-12-21')).toContain('m-ongoing-review')
     expect(new Set(list.map((i) => i.id)).size).toBe(list.length)
+  })
+
+  it('one-time tasks: show from the day added, late after the due time, filed under the due date', () => {
+    const t = { id: 'a-1', section: 'One-Time Tasks', text: 'Order cones', every: 'once' as const, dueDate: '2026-12-23', due: '17:00', createdOn: '2026-12-21' }
+    expect(itemsFor([t], '2026-12-20')).toHaveLength(0)
+    expect(itemsFor([t], '2026-12-21')).toHaveLength(1)
+    expect(itemsFor([t], '2026-12-30')).toHaveLength(1) // still there (late) until done; the page hides it after it's done
+    expect(periodOf(t, '2026-12-21')).toBe('2026-12-23')
+    expect(itemState(t, {}, '2026-12-21', '2026-12-21', 0)).toBe('open')
+    expect(itemState(t, {}, '2026-12-23', '2026-12-23', 16 * 60)).toBe('soon')
+    expect(itemState(t, {}, '2026-12-23', '2026-12-23', 17 * 60 + 1)).toBe('late')
+    expect(itemState(t, {}, '2026-12-25', '2026-12-25', 0)).toBe('late')
+    expect(itemState(t, { 'a-1': { by: 'O', at: 1 } }, '2026-12-25', '2026-12-25', 0)).toBe('done')
+    expect(cleanList([{ ...t, dueDate: '' }])).toEqual([]) // a one-time task needs a due date
+    expect(cleanList([t])).toEqual([t])
   })
 
   it('works out week, month and quarter periods', () => {
@@ -201,6 +229,26 @@ describe('checklist function', () => {
     expect((await (await onRequestPost({ request: check('4321'), env: { OWNER_PIN: '4321' } })).json()).owner).toBe(true)
   }, 10_000)
 
+  it('owner adds and deletes tasks, kept apart from the list and returned with tasks', async () => {
+    const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '9' }
+    const add = (pin: string, item: unknown) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify({ action: 'add-task', station: 'ALL', list: 'ops-manager', item }), headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': pin } })
+    const item = { text: 'Order cones', section: 'One-Time Tasks', every: 'once', dueDate: '2026-12-23', due: '17:00', createdOn: '2026-12-21' }
+    expect((await onRequestPost({ request: add('1', item), env })).status).toBe(403)
+    const res = await (await onRequestPost({ request: add('9', item), env })).json()
+    expect(res.added).toHaveLength(1)
+    const id = res.added[0].id
+    expect(id).toMatch(/^a-/)
+    expect((await onRequestPost({ request: add('9', { text: 'x', every: 'once' }), env })).status).toBe(400) // no due date
+    const day = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
+    expect(day.items).toBeNull() // the starting list is untouched
+    expect(day.added[0]).toMatchObject({ id, text: 'Order cones', dueDate: '2026-12-23' })
+    const range = await (await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-20&to=2026-12-26'), env })).json()
+    expect(range.tasks.at(-1).id).toBe(id)
+    expect(range.tasks.length).toBe(DEFAULT_LISTS['ops-manager'].length + 1)
+    const del = await (await onRequestPost({ request: post({ action: 'remove-task', station: 'ALL', list: 'ops-manager', id }), env })).json()
+    expect(del.added).toEqual([])
+  })
+
   it('saves and resets an edited list', async () => {
     const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '9' }
     await onRequestPost({ request: post({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [{ id: 'a', section: 'Daily', text: 'Walk the lot' }] }), env })
@@ -291,5 +339,32 @@ describe('checklist page', () => {
     await user.click(screen.getByRole('button', { name: 'Edit list' }))
     expect(screen.getByLabelText('Owner PIN')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save list' })).not.toBeInTheDocument()
+  })
+
+  it('Ops Manager: owner adds a one-time task with the Add task button', async () => {
+    const added: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => {
+      const ok = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'Content-Type': 'application/json' } })
+      if (init?.method === 'POST') {
+        const b = JSON.parse(String(init.body))
+        if (b.action === 'owner-check') return ok({ ok: true, owner: true })
+        if (b.action === 'add-task') { added.push({ ...b.item, id: 'a-1' }); return ok({ ok: true, added }) }
+      }
+      return ok({ done: {}, items: null, added })
+    }))
+    sessionStorage.clear()
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/checklists/ops-manager']}><AppRoutes /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: 'Add task' }))
+    await user.type(screen.getByLabelText('Owner PIN'), '9')
+    await user.click(screen.getByRole('button', { name: 'Unlock editing' }))
+    const form = await screen.findByRole('form', { name: 'Add a task' })
+    expect(within(form).getByLabelText('Repeat')).toHaveValue('once')
+    await user.type(within(form).getByLabelText('Task'), 'Order more cones')
+    await user.click(within(form).getByRole('button', { name: 'Add task' }))
+    await waitFor(() => expect(added).toHaveLength(1))
+    expect(added[0]).toMatchObject({ text: 'Order more cones', every: 'once', due: '17:00', section: 'One-Time Tasks' })
+    expect(await screen.findByRole('checkbox', { name: /Order more cones/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toContain('One-Time Tasks')
   })
 })

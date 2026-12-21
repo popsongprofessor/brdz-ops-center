@@ -5,10 +5,10 @@ import { useStation } from '../../context/StationContext'
 import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { clock, localMinutes, longDate, todayIn } from '../../lib/time'
 import { NotFoundPage } from '../../pages/ComingSoonPage'
-import { checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, saveList, savedName, setDone, type Scope } from './api'
+import { addTask, checkOwnerPin, clearDone, forgetOwnerPin, loadChecklist, ownerPin, rememberName, removeTask, saveList, savedName, setDone, type Scope } from './api'
 import {
   checklistDef, cleanList, DAY_SHORT, DEFAULT_LISTS, doneFor, dueDate, dueLabel, EVERY_LABEL, everyOf, itemsFor, itemState, PERIOD_WORD,
-  periodStart, sections, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
+  periodOf, periodStart, sections, SHARED_TZ, standing, summary, tickKey, ticksOf, timesOf,
   type ChecklistItem, type Done, type Every, type ItemState, type ListId,
 } from './lists'
 
@@ -80,7 +80,7 @@ function msToWall(ms: number, tz: string): string {
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
 }
 
-interface ListData { items: ChecklistItem[]; custom: boolean; done: Record<string, Record<string, Done>>; shared: boolean }
+interface ListData { items: ChecklistItem[]; base: ChecklistItem[]; added: ChecklistItem[]; custom: boolean; done: Record<string, Record<string, Done>>; shared: boolean }
 
 /* KV listings can lag a write by up to a minute, so ticks made here are laid over fresh loads for 2 minutes. */
 const RECENT_MS = 120_000
@@ -95,8 +95,9 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
     if (!enabled) return
     try {
       const got = await loadChecklist(station, date, list)
-      const items = got.items || DEFAULT_LISTS[list]
-      const periods = [...new Set(itemsFor(items, date).map((it) => periodStart(date, everyOf(it))))].filter((d) => d !== date)
+      const base = got.items || DEFAULT_LISTS[list]
+      const items = [...base, ...got.added]
+      const periods = [...new Set(itemsFor(items, date).map((it) => periodOf(it, date)))].filter((d) => d !== date)
       const more = await Promise.all(periods.map((d) => loadChecklist(station, d, list)))
       const done: Record<string, Record<string, Done>> = { [date]: { ...got.done } }
       periods.forEach((d, i) => { done[d] = { ...more[i]!.done } })
@@ -107,7 +108,7 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
         if (r.rec) bucket[r.key] = r.rec
         else delete bucket[r.key]
       }
-      setData({ items, custom: !!got.items, done, shared: got.shared })
+      setData({ items, base, added: got.added, custom: !!got.items, done, shared: got.shared })
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -126,7 +127,10 @@ function useList(station: Scope, date: string, list: ListId, tick: number, enabl
       return { ...d, done: { ...d.done, [period]: next } }
     })
   }, [station, list])
-  return { data, error, reload, patch }
+  const setAdded = useCallback((added: ChecklistItem[]) => {
+    setData((d) => (d ? { ...d, added, items: [...d.base, ...added] } : d))
+  }, [])
+  return { data, error, reload, patch, setAdded }
 }
 
 /** The box that opens when a task is ticked: optional write-up, and for non-daily tasks when it was done. */
@@ -187,7 +191,8 @@ export function ChecklistPage() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [editing, setEditing] = useState<ChecklistItem[] | null>(null)
   const [saveError, setSaveError] = useState('')
-  const [askPin, setAskPin] = useState(false)
+  const [askPin, setAskPin] = useState<'' | 'edit' | 'add'>('')
+  const [adding, setAdding] = useState(false)
   const [pinInput, setPinInput] = useState('')
   const [pinError, setPinError] = useState('')
   useEffect(() => { setEditing(null); setSaveError(''); setOpen(''); setErrors({}) }, [list, scope])
@@ -208,7 +213,14 @@ export function ChecklistPage() {
   }
 
   const name = def.person || typedName.trim()
-  const items = main.data ? itemsFor(main.data.items, date) : []
+  // A one-time task stays (late) until done; after that it only shows up to the day it was done.
+  const items = main.data
+    ? itemsFor(main.data.items, date).filter((it) => {
+        if (everyOf(it) !== 'once' || date <= dueDate(it, date)) return true
+        const tick = doneFor(it, date, main.data!.done)[it.id]
+        return !tick || todayIn(tz, tick.at) >= date
+      })
+    : []
   const duties = main.data ? standing(main.data.items) : []
   const byPeriod = main.data?.done || {}
   const sum = summary(items, byPeriod, date, today, nowMinutes)
@@ -221,7 +233,7 @@ export function ChecklistPage() {
     if (!name) { setItemError(item.id, 'Type your name at the top first, so the check-off shows who did it.'); return }
     const every = everyOf(item)
     // Non-daily ticks file under the period of the day they were done; daily ones under the day shown.
-    const period = every === 'day' ? date : periodStart(at ? todayIn(tz, at) : date, every)
+    const period = every === 'day' ? date : every === 'once' ? periodOf(item, date) : periodStart(at ? todayIn(tz, at) : date, every)
     const have = byPeriod[period] || {}
     let k = key
     if (!k) {
@@ -273,8 +285,9 @@ export function ChecklistPage() {
 
   function startEdit() {
     if (!main.data) return
-    if (!ownerPin()) { setAskPin(true); return }
-    setEditing(main.data.items.map((it) => ({ ...it })))
+    if (!ownerPin()) { setAskPin('edit'); return }
+    setAdding(false)
+    setEditing(main.data.base.map((it) => ({ ...it })))
   }
 
   async function unlock() {
@@ -282,13 +295,43 @@ export function ChecklistPage() {
     const why = await checkOwnerPin(pinInput)
     if (why) { setPinError(why); return }
     setPinInput('')
-    setAskPin(false)
-    if (main.data) setEditing(main.data.items.map((it) => ({ ...it })))
+    const next = askPin
+    setAskPin('')
+    if (next === 'add') { setEditing(null); setAdding(true) } else if (main.data) { setAdding(false); setEditing(main.data.base.map((it) => ({ ...it }))) }
+  }
+
+  function startAdd() {
+    if (!ownerPin()) { setAskPin('add'); return }
+    setEditing(null)
+    setAdding(true)
+  }
+
+  async function submitAdd(item: Partial<ChecklistItem>) {
+    if (!main.data) return
+    setSaveError('')
+    try {
+      main.setAdded(await addTask(scope, list, item, main.data.shared))
+      setAdding(false)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (/owner PIN/i.test(msg)) { forgetOwnerPin(); setAdding(false) }
+      setSaveError(`Didn't add the task: ${msg}`)
+    }
+  }
+
+  async function deleteAdded(id: string) {
+    if (!main.data) return
+    setSaveError('')
+    try {
+      main.setAdded(await removeTask(scope, list, id, main.data.shared))
+    } catch (err) {
+      setSaveError(`Didn't delete the task: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
 
   function renderItem(item: ChecklistItem) {
     const every = everyOf(item)
-    const period = periodStart(date, every)
+    const period = periodOf(item, date)
     const mine = doneFor(item, date, byPeriod)
     const total = timesOf(item)
     const counted = total > 1
@@ -299,9 +342,11 @@ export function ChecklistPage() {
     const chip = STATE_CHIP[state]
     const isOpen = open === item.id
     const doneNow = ticksOf(item, mine).length >= total
-    const due = every === 'day'
+    const due = every === 'once'
+      ? `One time · due ${dayShort(dueDate(item, date))}${item.due ? `, ${dueLabel(item.due)}` : ''}`
+      : every === 'day'
       ? (item.due ? `By ${dueLabel(item.due)}` : 'Any time')
-      : `${EVERY_LABEL[every]} · due ${dayShort(dueDate(item, date))}`
+      : `${EVERY_LABEL[every]} · due ${dayShort(dueDate(item, date))}${item.due ? `, ${dueLabel(item.due)}` : ''}`
     const stamp = (rec: Done) => (every === 'day' ? clock(rec.at, tz) : whenLabel(rec.at, tz))
     return (
       <li key={item.id} className="flex items-start gap-3 px-4 py-3">
@@ -373,6 +418,7 @@ export function ChecklistPage() {
     </section>
   ) : null
   const groups = sections(items.filter((it) => it.section.toLowerCase() !== 'ongoing'))
+  groups.sort((a, b) => Number(a.name.toLowerCase() === 'meetings') - Number(b.name.toLowerCase() === 'meetings'))
 
   return (
     <>
@@ -435,24 +481,143 @@ export function ChecklistPage() {
             </section>
           ))}
           {ongoing}
+          {adding ? (
+            <AddTaskForm
+              sections={[...new Set(main.data.items.map((it) => it.section))]}
+              added={main.data.added}
+              today={today}
+              onAdd={(item) => void submitAdd(item)}
+              onDelete={(id) => void deleteAdded(id)}
+              onClose={() => setAdding(false)}
+            />
+          ) : null}
           {askPin ? (
             <form className="mb-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void unlock() }}>
               <label className="text-sm font-bold" htmlFor="owner-pin">Owner PIN</label>
               <input id="owner-pin" type="password" autoComplete="off" inputMode="numeric" className="rounded-lg border border-[var(--br-line)] px-2 py-1.5" value={pinInput} onChange={(e) => setPinInput(e.target.value)} autoFocus />
               <button type="submit" className={btnPrimary} disabled={!pinInput}>Unlock editing</button>
-              <button type="button" className={btn} onClick={() => { setAskPin(false); setPinError('') }}>Cancel</button>
+              <button type="button" className={btn} onClick={() => { setAskPin(''); setPinError('') }}>Cancel</button>
               {pinError ? <span className="text-sm font-semibold text-[var(--br-bad)]">{pinError}</span> : null}
             </form>
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={btn} onClick={startEdit}>Edit list</button>
-            <span className="text-sm text-[var(--br-muted)]">{main.data.custom ? 'Edited list.' : 'Starting list.'} Only the owner can change it (owner PIN). Changes apply to {where} from now on.</span>
+            <button type="button" className={btn} onClick={startAdd}>Add task</button>
+            <span className="text-sm text-[var(--br-muted)]">{main.data.custom ? 'Edited list.' : 'Starting list.'}{main.data.added.length ? ` ${main.data.added.length} added task${main.data.added.length === 1 ? '' : 's'}.` : ''} Only the owner can change it (owner PIN). Changes apply to {where} from now on.</span>
           </div>
         </>
       ) : (
         <Note>Loading…</Note>
       )}
     </>
+  )
+}
+
+/** Owner only: add one task. Defaults to a one-time task due today at 5 PM. */
+function AddTaskForm({ sections, added, today, onAdd, onDelete, onClose }: {
+  sections: string[]
+  added: ChecklistItem[]
+  today: string
+  onAdd: (item: Partial<ChecklistItem>) => void
+  onDelete: (id: string) => void
+  onClose: () => void
+}) {
+  const [text, setText] = useState('')
+  const [section, setSection] = useState('One-Time Tasks')
+  const [every, setEvery] = useState<Every>('once')
+  const [dueDate, setDueDate] = useState(today)
+  const [due, setDue] = useState('17:00')
+  const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4])
+  const [times, setTimes] = useState(1)
+  const [dueDay, setDueDay] = useState(0)
+  const [dueDow, setDueDow] = useState(6)
+  const [link, setLink] = useState('')
+  const input = 'rounded-lg border border-[var(--br-line)] bg-white px-2 py-1.5 text-sm'
+  function submit() {
+    if (!text.trim()) return
+    onAdd({
+      text: text.trim(), section: section.trim() || 'One-Time Tasks', every, link: link || undefined,
+      ...(every === 'once' ? { dueDate, due, createdOn: today } : {}),
+      ...(every === 'day' ? { due, days } : {}),
+      ...(every !== 'once' && every !== 'asneeded' && times > 1 ? { times } : {}),
+      ...(every === 'month' && dueDay ? { dueDay } : {}),
+      ...(every === 'week' && dueDow !== 6 ? { dueDow, due } : {}),
+    })
+    setText('')
+  }
+  const whenText = (it: ChecklistItem) => {
+    const e = everyOf(it)
+    if (e === 'once') return `One time · due ${dayShort(it.dueDate || today)}${it.due ? `, ${dueLabel(it.due)}` : ''}`
+    if (e === 'day') return `Daily${it.due ? ` by ${dueLabel(it.due)}` : ''}${it.days?.length ? ` · ${daysLabel(it.days)}` : ''}`
+    return `${EVERY_LABEL[e]}${it.times && it.times > 1 ? ` × ${it.times}` : ''}${it.dueDay ? ` · due the ${it.dueDay}th` : ''}${it.dueDow != null ? ` · due ${DAY_SHORT[it.dueDow]}${it.due ? ` ${dueLabel(it.due)}` : ''}` : ''}`
+  }
+  return (
+    <form className="mb-4 rounded-[14px] border border-[var(--br-line)] bg-white p-4" onSubmit={(e) => { e.preventDefault(); submit() }} aria-label="Add a task">
+      <h3 className="mb-3 text-base font-extrabold">Add a task</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <input className={`${input} min-w-64 flex-1`} value={text} onChange={(e) => setText(e.target.value)} placeholder="What needs doing" aria-label="Task" maxLength={200} autoFocus />
+        <input className={`${input} w-44`} value={section} onChange={(e) => setSection(e.target.value)} list="checklist-sections" aria-label="Section" placeholder="Section" />
+        <datalist id="checklist-sections">{['One-Time Tasks', ...sections.filter((x) => x !== 'One-Time Tasks')].map((x) => <option key={x} value={x} />)}</datalist>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-1 font-bold">Repeat
+          <select className={`${input} font-normal`} value={every} onChange={(e) => setEvery(e.target.value as Every)} aria-label="Repeat">
+            {(['once', 'day', 'week', 'month', 'quarter', 'asneeded'] as Every[]).map((k) => <option key={k} value={k}>{k === 'once' ? 'Does not repeat' : EVERY_LABEL[k]}</option>)}
+          </select>
+        </label>
+        {every === 'once' ? (
+          <label className="flex items-center gap-1 font-bold">Due <input type="date" className={`${input} font-normal`} value={dueDate} min={today} onChange={(e) => setDueDate(e.target.value)} aria-label="Due date" /></label>
+        ) : null}
+        {every === 'once' || every === 'day' ? (
+          <label className="flex items-center gap-1 font-bold">{every === 'day' ? 'Due by' : 'at'} <input type="time" className={`${input} font-normal`} value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due time" /></label>
+        ) : null}
+        {every === 'day' ? DAY_SHORT.map((d, n) => (
+          <label key={d} className="flex items-center gap-1">
+            <input type="checkbox" checked={days.includes(n)} onChange={(e) => setDays(e.target.checked ? [...days, n] : days.filter((x) => x !== n))} />{d}
+          </label>
+        )) : null}
+        {every === 'week' || every === 'month' || every === 'quarter' ? (
+          <label className="flex items-center gap-1 font-bold">Times <input type="number" min={1} max={100} className={`${input} w-16 font-normal`} value={times} onChange={(e) => setTimes(Number(e.target.value) || 1)} aria-label="Times per period" /></label>
+        ) : null}
+        {every === 'month' ? (
+          <label className="flex items-center gap-1 font-bold">Due day <input type="number" min={1} max={31} placeholder="last" className={`${input} w-16 font-normal`} value={dueDay || ''} onChange={(e) => setDueDay(Number(e.target.value) || 0)} aria-label="Due day of month" /></label>
+        ) : null}
+        {every === 'week' ? (
+          <label className="flex items-center gap-1 font-bold">Due
+            <select className={`${input} font-normal`} value={dueDow} onChange={(e) => setDueDow(Number(e.target.value))} aria-label="Due weekday">
+              {DAY_SHORT.map((d, n) => <option key={d} value={n}>{d}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {every === 'week' && dueDow !== 6 ? (
+          <label className="flex items-center gap-1 font-bold">at <input type="time" className={`${input} font-normal`} value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due time" /></label>
+        ) : null}
+        {every === 'quarter' ? <span className="text-[var(--br-muted)]">Due the last day of the quarter</span> : null}
+        <select className={input} value={link} onChange={(e) => setLink(e.target.value)} aria-label="Tool">
+          <option value="">No tool link</option>
+          {TOOL_LINKS.map((t) => <option key={t.to} value={t.to}>{t.name}</option>)}
+        </select>
+      </div>
+      <div className="mt-3 flex gap-2">
+        <button type="submit" className={btnPrimary} disabled={!text.trim() || (every === 'once' && !dueDate)}>Add task</button>
+        <button type="button" className={btn} onClick={onClose}>Done</button>
+      </div>
+      {added.length ? (
+        <div className="mt-4">
+          <div className="text-[13px] font-bold uppercase tracking-wide text-[var(--br-muted)]">Tasks you added</div>
+          <ul className="mt-1 divide-y divide-[var(--br-line)] text-sm">
+            {added.map((it) => (
+              <li key={it.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                <span className="font-semibold">{it.text}</span>
+                <span className="text-[var(--br-muted)]">{it.section} · {whenText(it)}</span>
+                <span className="flex-1" />
+                <button type="button" className={`${btn} !py-0.5 text-[13px]`} onClick={() => { if (window.confirm(`Delete "${it.text}"?`)) onDelete(it.id) }}>Delete</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </form>
   )
 }
 
@@ -481,7 +646,7 @@ function ListEditor({ items, onChange, onCancel, onSave, onReset }: {
             <div className="flex flex-wrap items-center gap-2">
               <input className={`${input} w-32`} value={it.section} onChange={(e) => set(i, { section: e.target.value })} aria-label="Section" placeholder="Section" />
               <select className={input} value={it.every || 'day'} onChange={(e) => set(i, { every: e.target.value as Every })} aria-label="How often">
-                {(Object.keys(EVERY_LABEL) as Every[]).map((k) => <option key={k} value={k}>{EVERY_LABEL[k]}</option>)}
+                {(Object.keys(EVERY_LABEL) as Every[]).filter((k) => k !== 'once').map((k) => <option key={k} value={k}>{EVERY_LABEL[k]}</option>)}
               </select>
               {(it.every || 'day') !== 'asneeded' ? (
                 <label className="flex items-center gap-1 text-sm">× <input className={`${input} w-16`} type="number" min={1} max={100} value={it.times || 1} onChange={(e) => set(i, { times: Number(e.target.value) || 1 })} aria-label="Times" /></label>

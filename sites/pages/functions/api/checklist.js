@@ -15,6 +15,9 @@
  *      { action: 'uncheck', station, date, list, id }
  *      { action: 'save-list', station, list, items }      (items [] = back to the starting list)
  *
+ *      { action: 'add-task', station, list, item }   (owner; item: text, section, every, due, dueDate, ...)
+ *      { action: 'remove-task', station, list, id }  (owner)
+ *      GET results also carry added: [...] (the owner's added tasks); the range read's tasks include them.
  *      { action: 'owner-check' }                        (is the X-Owner-Pin header right?)
  *
  * Runs behind the site PIN (functions/_middleware.js). Only the owner may change a list (Clifford,
@@ -25,7 +28,7 @@
  * Check-offs are kept 400 days.
  */
 
-import { DEFAULT_LISTS } from '../../src/tools/checklists/lists.ts'
+import { cleanList, DEFAULT_LISTS } from '../../src/tools/checklists/lists.ts'
 
 const LISTS = new Set(['dispatcher', 'ops-manager', 'performance-coordinator', 'hr-manager'])
 const PER_STATION = new Set(['dispatcher'])
@@ -45,6 +48,13 @@ const okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))
 const okId = (id) => /^[\w-]{1,40}(\.\d{1,3})?$/.test(String(id || ''))   // "id" or "id.N" (Nth tick of a counted task)
 const doneKey = (s, d, l, id) => `done:${s}:${d}:${l}:${id || ''}`
 const listKey = (s, l) => `list:${s}:${l}`
+// Tasks the owner added with "Add task" (mostly one-time tasks). Kept apart from the list so changes to the
+// starting list in code still show (Clifford, 2026-12-21).
+const addedKey = (s, l) => `added:${s}:${l}`
+async function readAdded(env, b) {
+  const v = await env.CHECKLISTS.get(addedKey(b.station, b.list), 'json')
+  return Array.isArray(v) ? v : []
+}
 
 export async function onRequestGet({ request, env }) {
   if (!env.CHECKLISTS) return noStore()
@@ -72,7 +82,8 @@ export async function onRequestGet({ request, env }) {
     entries.sort((x, y) => x.at - y.at)
     const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
     const edited = Array.isArray(items) && items.length ? items : null
-    return json({ entries, items: edited, tasks: edited || DEFAULT_LISTS[b.list] })
+    const added = await readAdded(env, b)
+    return json({ entries, items: edited, added, tasks: [...(edited || DEFAULT_LISTS[b.list]), ...added] })
   }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const done = {}
@@ -87,7 +98,7 @@ export async function onRequestGet({ request, env }) {
     cursor = page.list_complete ? undefined : page.cursor
   } while (cursor)
   const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
-  return json({ done, items: Array.isArray(items) && items.length ? items : null })
+  return json({ done, items: Array.isArray(items) && items.length ? items : null, added: await readAdded(env, b) })
 }
 
 async function sha(text) {
@@ -130,6 +141,24 @@ export async function onRequestPost({ request, env }) {
     const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by, at, saved: now, more: true }
     await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
     return json({ ok: true, done: rec })
+  }
+
+  if (p.action === 'add-task' || p.action === 'remove-task') {
+    const denied = await ownerCheck(request, env)
+    if (denied) return denied
+    const added = await readAdded(env, b)
+    let next
+    if (p.action === 'remove-task') {
+      next = added.filter((it) => it.id !== String(p.id || ''))
+    } else {
+      const raw = { ...(p.item || {}), id: `a-${Date.now().toString(36)}` }
+      const [item] = cleanList([raw])
+      if (!item) return json({ error: 'the task needs text (and a due date if it is one time)' }, 400)
+      if (added.length >= 200) return json({ error: 'too many added tasks; delete some first' }, 400)
+      next = [...added, item]
+    }
+    await env.CHECKLISTS.put(addedKey(b.station, b.list), JSON.stringify(next))
+    return json({ ok: true, added: next })
   }
 
   if (p.action === 'save-list') {
