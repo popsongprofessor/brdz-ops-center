@@ -4,6 +4,11 @@
  *
  * GET  /api/checklist?station=DII4&date=2026-12-21&list=dispatcher
  *      -> { done: { [itemId]: { by, at, note } }, items: [...] | null }   (items null = use the starting list)
+ * GET  /api/checklist?station=ALL&list=ops-manager&from=2026-12-14&to=2026-12-20       (range, for reports)
+ *      -> { entries: [{ period, id, n, by, at, note? }], items: [...] | null }
+ *      period = the date the tick is saved under: the day for daily tasks, else the first day of its
+ *      week (Monday) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
+ *      Entries whose period is between from and to (inclusive) are returned; use a Monday as from.
  * POST /api/checklist  JSON
  *      { action: 'check',   station, date, list, id, by, note? }
  *      { action: 'uncheck', station, date, list, id }
@@ -43,6 +48,28 @@ export async function onRequestGet({ request, env }) {
   const q = Object.fromEntries(new URL(request.url).searchParams)
   const b = base(q)
   if (b.error) return json({ error: b.error }, 400)
+  if (q.from || q.to) {
+    if (!okDate(q.from) || !okDate(q.to) || q.from > q.to) return json({ error: 'from and to must be YYYY-MM-DD, from <= to' }, 400)
+    const entries = []
+    let cur
+    do {
+      const page = await env.CHECKLISTS.list({ prefix: `done:${b.station}:`, cursor: cur })
+      for (const k of page.keys) {
+        const [, , period, list, key] = k.name.split(':')
+        if (list !== b.list || period < q.from || period > q.to) continue
+        const rec = k.metadata && typeof k.metadata === 'object' ? k.metadata : await env.CHECKLISTS.get(k.name, 'json')
+        if (!rec) continue
+        const dot = key.lastIndexOf('.')
+        const id = dot > 0 ? key.slice(0, dot) : key
+        const n = dot > 0 ? Number(key.slice(dot + 1)) : 1
+        entries.push({ period, id, n, by: rec.by, at: rec.at, ...(rec.note ? { note: rec.note } : {}) })
+      }
+      cur = page.list_complete ? undefined : page.cursor
+    } while (cur)
+    entries.sort((x, y) => x.at - y.at)
+    const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
+    return json({ entries, items: Array.isArray(items) && items.length ? items : null })
+  }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const done = {}
   let cursor

@@ -128,6 +128,20 @@ describe('checklist function', () => {
     expect(Object.keys(body.done)).toEqual(['m-shoutouts.2'])
   })
 
+  it('returns every tick in a date range for reports', async () => {
+    const env = { CHECKLISTS: fakeKv() }
+    const tick = (date: string, id: string) => onRequestPost({ request: post({ action: 'check', station: 'ALL', date, list: 'ops-manager', id, by: 'Cliff' }), env })
+    await tick('2026-12-21', 'm-shoutouts')
+    await tick('2026-12-21', 'm-shoutouts.2')
+    await tick('2026-12-23', 'm-uniform')
+    await tick('2026-12-28', 'm-uniform')
+    await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'd-stamp', by: 'Sam' }), env })
+    const body = await (await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-21&to=2026-12-27'), env })).json()
+    expect(body.entries.map((e: { period: string; id: string; n: number }) => `${e.period} ${e.id} ${e.n}`).sort()).toEqual(['2026-12-21 m-shoutouts 1', '2026-12-21 m-shoutouts 2', '2026-12-23 m-uniform 1'])
+    expect(body.items).toBeNull()
+    expect((await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-27&to=2026-12-21'), env })).status).toBe(400)
+  })
+
   it('only the owner PIN can change a list', async () => {
     const env = { CHECKLISTS: fakeKv(), OWNER_PIN: '4321' }
     const save = (pin: string) => new Request('https://x.test/api/checklist', { method: 'POST', body: JSON.stringify({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [{ id: 'a', section: 'D', text: 'x' }] }), headers: { 'Content-Type': 'application/json', 'X-Owner-Pin': pin } })
