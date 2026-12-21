@@ -5,6 +5,7 @@
  *   SINK_KEY        long random key, also in the collector's .env (never in code)
  *   ALLOWED_SHEETS  comma-separated spreadsheet ids this sink may write (e.g. the BRDZ DVIC Data id)
  *   READ_SHEETS     comma-separated spreadsheet ids it may only read (e.g. the sign-out sheets, the scorecard)
+ *   REPORT_TO       the one address the weekly Ops Manager report is emailed to (needs the "send email as you" permission)
  */
 function doPost(e) {
   var out;
@@ -13,6 +14,15 @@ function doPost(e) {
     var props = PropertiesService.getScriptProperties();
     var key = props.getProperty('SINK_KEY');
     if (!key || body.key !== key) return json({ ok: false, error: 'bad key' });
+    if (body.email) {
+      var to = props.getProperty('REPORT_TO');
+      if (!to) return json({ ok: false, error: 'REPORT_TO is not set' });
+      var id = String(body.email.id || '');
+      if (id && props.getProperty('REPORT_LAST') === id) return json({ ok: true, emailed: true, already: true });
+      MailApp.sendEmail({ to: to, subject: String(body.email.subject || '').slice(0, 200), body: String(body.email.text || ''), htmlBody: String(body.email.html || ''), name: 'BRDZ Ops Center' });
+      if (id) props.setProperty('REPORT_LAST', id);
+      return json({ ok: true, emailed: true });
+    }
     var allowed = String(props.getProperty('ALLOWED_SHEETS') || '').split(',').map(function (s) { return s.trim(); });
     var readOnly = String(props.getProperty('READ_SHEETS') || '').split(',').map(function (s) { return s.trim(); });
     var onlyReads = (body.ops || []).every(function (op) { return op.op === 'read'; });

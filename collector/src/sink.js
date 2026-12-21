@@ -27,6 +27,14 @@ class Sink {
     }
     return this._post(sheetId, ops, label);
   }
+  // One email through the same web app. It goes only to the address in the script's REPORT_TO property; nothing here can choose another.
+  async email({ id, subject, html, text }) {
+    if (!this.url) throw new Error('no SINK_URL set, cannot email');
+    const r = await this.fetchImpl(this.url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ key: this.key, email: { id, subject, html, text } }), redirect: 'follow' });
+    let j = {}; try { j = JSON.parse(await r.text()); } catch (e) {}
+    if (!r.ok || !j.ok || !j.emailed) throw new Error('email not sent: ' + (j.error || `HTTP ${r.status}`));   // not retried here; the script sends each id once
+    return j;
+  }
   async _post(sheetId, ops, label) {
     let last;
     for (let i = 0; i < 4; i++) {
