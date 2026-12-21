@@ -10,7 +10,7 @@
  *      week (Sunday; weeks run Sun-Sat like Amazon's scorecard) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
  *      Entries whose period is between from and to (inclusive) are returned; use a Sunday as from.
  * POST /api/checklist  JSON
- *      { action: 'check',   station, date, list, id, by, note? }
+ *      { action: 'check',   station, date, list, id, by, note?, at? }   (note = write-up; at = when done, ms)
  *      { action: 'uncheck', station, date, list, id }
  *      { action: 'save-list', station, list, items }      (items [] = back to the starting list)
  *
@@ -57,7 +57,7 @@ export async function onRequestGet({ request, env }) {
       for (const k of page.keys) {
         const [, , period, list, key] = k.name.split(':')
         if (list !== b.list || period < q.from || period > q.to) continue
-        const rec = k.metadata && typeof k.metadata === 'object' ? k.metadata : await env.CHECKLISTS.get(k.name, 'json')
+        const rec = k.metadata && typeof k.metadata === 'object' && !k.metadata.more ? k.metadata : await env.CHECKLISTS.get(k.name, 'json')
         if (!rec) continue
         const dot = key.lastIndexOf('.')
         const id = dot > 0 ? key.slice(0, dot) : key
@@ -77,7 +77,7 @@ export async function onRequestGet({ request, env }) {
     const page = await env.CHECKLISTS.list({ prefix: doneKey(b.station, q.date, b.list), cursor })
     for (const k of page.keys) {
       const id = k.name.slice(k.name.lastIndexOf(':') + 1)
-      if (k.metadata && typeof k.metadata === 'object') done[id] = k.metadata
+      if (k.metadata && typeof k.metadata === 'object' && !k.metadata.more) done[id] = k.metadata
       else { const v = await env.CHECKLISTS.get(k.name, 'json'); if (v) done[id] = v }
     }
     cursor = page.list_complete ? undefined : page.cursor
@@ -115,8 +115,15 @@ export async function onRequestPost({ request, env }) {
     if (p.action === 'uncheck') { await env.CHECKLISTS.delete(key); return json({ ok: true }) }
     const by = String(p.by || '').trim().slice(0, 40)
     if (!by) return json({ error: 'say who did it' }, 400)
-    const rec = { by, at: Date.now(), ...(p.note ? { note: String(p.note).slice(0, 200) } : {}) }
-    await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: rec, expirationTtl: KEEP_S })
+    // at: when it was done, if the person entered it (weekly/quarterly tasks done earlier); else now.
+    const now = Date.now()
+    const given = Number(p.at)
+    const at = Number.isFinite(given) && given > now - KEEP_S * 1000 && given < now + 10 * 60e3 ? Math.floor(given) : now
+    const note = String(p.note || '').trim().slice(0, 600)
+    const rec = { by, at, ...(note ? { note } : {}) }
+    // KV metadata holds at most 1024 bytes: a long write-up stays in the value only (more: true).
+    const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by, at, more: true }
+    await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
     return json({ ok: true, done: rec })
   }
 

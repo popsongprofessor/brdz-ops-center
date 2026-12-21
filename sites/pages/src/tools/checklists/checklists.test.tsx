@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JS Pages Function
 import { onRequestGet, onRequestPost } from '../../../functions/api/checklist.js'
 import { AppRoutes } from '../../App'
-import { cleanList, DEFAULT_LISTS, dueLabel, itemState, itemsFor, periodEnd, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
+import { cleanList, DEFAULT_LISTS, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
 
 function fakeKv() {
   const store = new Map<string, { value: string; metadata?: unknown }>()
@@ -30,7 +30,8 @@ describe('checklist logic', () => {
     expect(mon).toContain('m-vorr') // Monday 8 AM only
     expect(tue).not.toContain('m-vorr')
     expect(tue).toContain('m-shoutouts') // weekly tasks show every day of the week
-    expect(mon).not.toContain('m-incident') // as needed: listed, never ticked
+    expect(mon).not.toContain('m-incident') // ongoing: listed, never ticked
+    expect(mon).not.toContain('m-uniform')
     expect(standing(DEFAULT_LISTS['ops-manager']).map((i) => i.id)).toContain('m-incident')
   })
 
@@ -59,12 +60,24 @@ describe('checklist logic', () => {
     expect(s).toEqual({ total: 2, complete: 1, late: 1 })
   })
 
+  it('knows when weekly, monthly and quarterly tasks are due', () => {
+    expect(dueDate({ id: 'a', section: 'x', text: 'x', every: 'week' }, '2026-12-21')).toBe('2026-12-26') // Saturday
+    expect(dueDate({ id: 'a', section: 'x', text: 'x', every: 'month' }, '2026-12-03')).toBe('2026-12-31')
+    expect(dueDate({ id: 'a', section: 'x', text: 'x', every: 'month', dueDay: 15 }, '2026-12-03')).toBe('2026-12-15')
+    expect(dueDate({ id: 'a', section: 'x', text: 'x', every: 'month', dueDay: 31 }, '2026-02-03')).toBe('2026-02-28')
+    expect(dueDate({ id: 'a', section: 'x', text: 'x', every: 'quarter' }, '2026-11-03')).toBe('2026-12-31')
+    const sched = { id: 'a', section: 'x', text: 'x', every: 'month' as const, dueDay: 15 }
+    expect(itemState(sched, {}, '2026-12-16', '2026-12-16', 0)).toBe('late')
+    expect(itemState(sched, {}, '2026-12-15', '2026-12-15', 0)).toBe('soon')
+  })
+
   it('counts weekly tasks done several times', () => {
     const item = { id: 'm-shoutouts', section: 'T', text: 'Send a shoutout', every: 'week' as const, times: 3 }
     const A = { by: 'A', at: 1 }
     const done = { 'm-shoutouts': A, 'm-shoutouts.2': A }
     expect(ticksOf(item, done)).toHaveLength(2)
     expect(itemState(item, done, '2026-12-23', '2026-12-23', 23 * 60)).toBe('open') // week not over
+    expect(itemState(item, done, '2026-12-26', '2026-12-26', 0)).toBe('soon') // due today (Saturday)
     expect(itemState(item, done, '2026-12-21', '2026-12-27', 0)).toBe('late') // looking back after the week ended
     expect(itemState(item, { ...done, 'm-shoutouts.3': A }, '2026-12-23', '2026-12-23', 0)).toBe('done')
   })
@@ -120,6 +133,18 @@ describe('checklist function', () => {
     expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'boss', id: 'x', by: 'A' }), env })).status).toBe(400)
     expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'ops-manager', id: 'x', by: 'A' }), env })).status).toBe(400)
     expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
+  })
+
+  it('keeps a write-up and an entered completion time', async () => {
+    const env = { CHECKLISTS: fakeKv() }
+    const at = Date.now() - 2 * 24 * 3600e3
+    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-staff', by: 'Orlando', note: 'Covered Q1 goals', at }), env })
+    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-owner', by: 'Orlando', at: Date.now() + 86400e3 }), env })
+    await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-afm', by: 'Orlando', note: 'é'.repeat(590) }), env })
+    const body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-20&list=ops-manager'), env })).json()
+    expect(body.done['m-staff']).toEqual({ by: 'Orlando', at, note: 'Covered Q1 goals' })
+    expect(body.done['m-owner'].at).toBeLessThanOrEqual(Date.now()) // a future time is not accepted
+    expect(body.done['m-afm'].note).toHaveLength(590) // long write-up read from the value, not metadata
   })
 
   it('takes counted ticks (id.N)', async () => {
@@ -195,29 +220,52 @@ describe('checklist page', () => {
     expect(await screen.findByText(/save on this device only/)).toBeInTheDocument()
     const box = screen.getByRole('checkbox', { name: /Stamp and print the route sheets/ })
     await user.click(box)
-    expect(screen.getByText(/Type your name first/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/Write-up/), 'All 40 printed')
+    await user.click(screen.getByRole('button', { name: 'Mark done' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/Type your name at the top/)
     expect(box).not.toBeChecked()
     await user.type(screen.getByPlaceholderText('First and last'), 'Sam Lee')
-    await user.click(box)
+    await user.click(screen.getByRole('button', { name: 'Mark done' }))
     await waitFor(() => expect(box).toBeChecked())
-    expect(screen.getByText(/Sam Lee, /)).toBeInTheDocument()
+    expect(screen.getByText(/by Sam Lee/)).toBeInTheDocument()
+    expect(screen.getByText('All 40 printed')).toBeInTheDocument()
     expect(Object.keys(localStorage).some((k) => k.startsWith('brdzChecklist:done:'))).toBe(true)
   })
 
-  it('shows the Ops Manager list with both dispatcher lists', async () => {
+  it('Ops Manager: greets Orlando, no station toggle, counted logs with write-up and date, Meetings last', async () => {
     const urls: string[] = []
-    vi.stubGlobal('fetch', vi.fn(async (u: string) => { urls.push(u); return new Response(JSON.stringify({ done: {}, items: null }), { headers: { 'Content-Type': 'application/json' } }) }))
+    const posts: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (u: string, init?: RequestInit) => {
+      urls.push(u)
+      if (init?.method === 'POST') { const b = JSON.parse(String(init.body)); posts.push(b); return new Response(JSON.stringify({ ok: true, done: { by: b.by, at: b.at || Date.now(), note: b.note } }), { headers: { 'Content-Type': 'application/json' } }) }
+      return new Response(JSON.stringify({ done: {}, items: null }), { headers: { 'Content-Type': 'application/json' } })
+    }))
+    const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/checklists/ops-manager']}><AppRoutes /></MemoryRouter>)
-    expect(await screen.findByText(/Check uniform compliance/)).toBeInTheDocument()
-    expect(screen.getByText(/Weekly: 0 of 21 this week/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Log one: Send a shoutout/ })).toBeInTheDocument()
+    expect(await screen.findByText('Welcome, Orlando')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('First and last')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Station' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dispatcher checklist ·/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Coaching queue is empty/)).toBeInTheDocument()
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    expect(headings[headings.length - 1]).toBe('Meetings')
+    expect(headings).toContain('Ongoing')
     expect(screen.getByText(/Respond to property and vehicle incidents/)).toBeInTheDocument()
-    expect(await screen.findByText(/Dispatcher checklist · DII4 today/)).toBeInTheDocument()
-    expect(await screen.findByText(/Dispatcher checklist · DII5 today/)).toBeInTheDocument()
     expect(urls.some((u) => u.includes('station=ALL') && u.includes('list=ops-manager'))).toBe(true)
-    expect(screen.queryByText(/save on this device only/)).not.toBeInTheDocument()
-    // Edit list asks for the owner PIN first
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit list' }))
+
+    const shout = screen.getByText('Send a shoutout').closest('li')!
+    expect(shout).toHaveTextContent(/0 of 21 this week · Weekly · due Sat/)
+    await user.click(within(shout).getByRole('button', { name: 'Log one' }))
+    expect(within(shout).getByLabelText('Completed date and time')).toBeInTheDocument()
+    await user.type(within(shout).getByLabelText(/Write-up/), 'Shoutout to Maria')
+    await user.click(within(shout).getByRole('button', { name: 'Mark done' }))
+    await waitFor(() => expect(shout).toHaveTextContent(/1 of 21 this week/))
+    expect(shout).toHaveTextContent('Shoutout to Maria')
+    const sent = posts.find((p) => p.action === 'check')!
+    expect(sent).toMatchObject({ id: 'm-shoutouts', by: 'Orlando', note: 'Shoutout to Maria', station: 'ALL' })
+    expect(typeof sent.at).toBe('number')
+
+    await user.click(screen.getByRole('button', { name: 'Edit list' }))
     expect(screen.getByLabelText('Owner PIN')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save list' })).not.toBeInTheDocument()
   })
