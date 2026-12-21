@@ -128,6 +128,8 @@ const OPS_MANAGER: ChecklistItem[] = [
   { id: 'm-fantastic', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Take action if not on track for Fantastic+ this week (Safety, Quality, Service Reliability)' },
   { id: 'm-weekend-dispatch', section: 'Day of Ops', due: '22:00', days: [4], text: 'Give support and expectations to Friday/Saturday Dispatchers' },
   { id: 'm-efficiency', section: 'Day of Ops', every: 'week', dueDow: 3, due: '22:00', text: 'Give report for why routes averaged over or under 9.7 man-hours' },
+  { id: 'm-capacity-future', section: 'Day of Ops', every: 'week', dueDow: 0, due: '17:00', text: 'Update DSP Capacity for all future weeks' },
+  { id: 'm-capacity-7day', section: 'Day of Ops', due: '17:00', days: [2, 4], text: 'Reassess DSP Capacity for the next 7 days' },
   { id: 'm-amazon-l6', section: 'Day of Ops', every: 'week', text: 'Check in with the Amazon OTR L6 on performance from their side' },
   { id: 'm-amazon-l5', section: 'Day of Ops', every: 'week', times: 4, text: 'Check in with an Amazon OTR L5 on performance from their side' },
 

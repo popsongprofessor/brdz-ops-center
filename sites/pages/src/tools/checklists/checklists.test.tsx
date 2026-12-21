@@ -49,6 +49,13 @@ describe('checklist logic', () => {
     expect(itemState(eff, {}, '2026-12-23', '2026-12-23', 22 * 60 + 1)).toBe('late')
     expect(itemState(eff, {}, '2026-12-24', '2026-12-24', 60)).toBe('late')
     expect(ids('2026-12-24')).toContain('m-weekend-dispatch') // Thursday only
+    const cap = list.find((i) => i.id === 'm-capacity-future')!
+    expect(dueDate(cap, '2026-12-24')).toBe('2026-12-20') // Sunday that starts the week
+    expect(itemState(cap, {}, '2026-12-20', '2026-12-20', 17 * 60 + 1)).toBe('late')
+    expect(ids('2026-12-22')).toContain('m-capacity-7day') // Tuesday
+    expect(ids('2026-12-24')).toContain('m-capacity-7day') // Thursday
+    expect(ids('2026-12-23')).not.toContain('m-capacity-7day')
+    expect(itemsFor(list, '2026-12-27').map((i) => i.id)).not.toContain('m-capacity-7day-cu')
     expect(ids('2026-12-23')).not.toContain('m-weekend-dispatch')
     expect(itemsFor(list, '2026-12-27').map((i) => i.id)).not.toContain('m-weekend-dispatch-cu')
     expect(cleanList([eff])[0]).toMatchObject({ every: 'week', dueDow: 3, due: '22:00' })
