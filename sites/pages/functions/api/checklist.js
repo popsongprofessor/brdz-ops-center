@@ -28,7 +28,7 @@
  * Check-offs are kept 400 days.
  */
 
-import { cleanList, DEFAULT_LISTS } from '../../src/tools/checklists/lists.ts'
+import { cleanList, makePatch, resolveList } from '../../src/tools/checklists/lists.ts'
 
 const LISTS = new Set(['dispatcher', 'ops-manager', 'performance-coordinator', 'hr-manager'])
 const PER_STATION = new Set(['dispatcher'])
@@ -51,6 +51,11 @@ const listKey = (s, l) => `list:${s}:${l}`
 // Tasks the owner added with "Add task" (mostly one-time tasks). Kept apart from the list so changes to the
 // starting list in code still show (Clifford, 2026-12-21).
 const addedKey = (s, l) => `added:${s}:${l}`
+// The owner's edits are stored as changes against the list in code; items = that list with them applied, or null.
+async function readList(env, b) {
+  const v = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
+  return v && (!Array.isArray(v) || v.length) ? resolveList(b.list, v) : null
+}
 async function readAdded(env, b) {
   const v = await env.CHECKLISTS.get(addedKey(b.station, b.list), 'json')
   return Array.isArray(v) ? v : []
@@ -80,10 +85,9 @@ export async function onRequestGet({ request, env }) {
       cur = page.list_complete ? undefined : page.cursor
     } while (cur)
     entries.sort((x, y) => x.at - y.at)
-    const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
-    const edited = Array.isArray(items) && items.length ? items : null
+    const edited = await readList(env, b)
     const added = await readAdded(env, b)
-    return json({ entries, items: edited, added, tasks: [...(edited || DEFAULT_LISTS[b.list]), ...added] })
+    return json({ entries, items: edited, added, tasks: [...(edited || resolveList(b.list, null)), ...added] })
   }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const done = {}
@@ -97,8 +101,7 @@ export async function onRequestGet({ request, env }) {
     }
     cursor = page.list_complete ? undefined : page.cursor
   } while (cursor)
-  const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
-  return json({ done, items: Array.isArray(items) && items.length ? items : null, added: await readAdded(env, b) })
+  return json({ done, items: await readList(env, b), added: await readAdded(env, b) })
 }
 
 async function sha(text) {
@@ -166,9 +169,9 @@ export async function onRequestPost({ request, env }) {
     if (denied) return denied
     if (!Array.isArray(p.items) || p.items.length > 100) return json({ error: 'items must be a list of up to 100' }, 400)
     if (!p.items.length) { await env.CHECKLISTS.delete(listKey(b.station, b.list)); return json({ ok: true }) }
-    const body = JSON.stringify(p.items)
-    if (body.length > 40000) return json({ error: 'list too long' }, 400)
     for (const it of p.items) if (!it || !okId(it.id) || !String(it.text || '').trim()) return json({ error: 'every item needs an id and text' }, 400)
+    const body = JSON.stringify(makePatch(b.list, p.items))
+    if (body.length > 40000) return json({ error: 'list too long' }, 400)
     await env.CHECKLISTS.put(listKey(b.station, b.list), body)
     return json({ ok: true })
   }

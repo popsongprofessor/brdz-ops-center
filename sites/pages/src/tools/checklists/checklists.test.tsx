@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JS Pages Function
 import { onRequestGet, onRequestPost } from '../../../functions/api/checklist.js'
 import { AppRoutes } from '../../App'
-import { cleanList, DEFAULT_LISTS, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodOf, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
+import { cleanList, CODE_LISTS, DEFAULT_LISTS, makePatch, resolveList, dueDate, dueLabel, itemState, itemsFor, periodEnd, periodOf, periodStart, sections, standing, summary, ticksOf, weekday } from './lists'
 
 function fakeKv() {
   const store = new Map<string, { value: string; metadata?: unknown }>()
@@ -86,6 +86,47 @@ describe('checklist logic', () => {
     expect(list.find((i) => i.id === 'd-scheduling')).toMatchObject({ due: '13:00' })
     expect(standing(list).map((i) => i.id)).toContain('d-discord')
     expect(sat).not.toContain('d-discord')
+  })
+
+  it('owner edits are stored as changes, so later code changes still show', () => {
+    const def = DEFAULT_LISTS['ops-manager']
+    // Old full copy: catch-ups baked in (incl. ones since removed), old due times, one wording edit, a missing new task.
+    const old = def.filter((i) => i.id !== 'm-capacity-future').map((i) => (i.id === 'm-dcdpmo' ? { ...i, due: '17:00' } : i.id === 'm-ongoing-review' ? { ...i, text: 'Up-to-date on the Ongoing list today' } : i))
+    old.push({ id: 'm-dsp-dii4-cu', section: 'Weekend Catch-up', due: '15:00', days: [0], catchUpFor: 'm-dsp-dii4', text: 'Catch-up: x' })
+    const got = resolveList('ops-manager', old)
+    expect(got.find((i) => i.id === 'm-dcdpmo')!.due).toBe('22:00')
+    expect(got.find((i) => i.id === 'm-ongoing-review')!.text).toBe('Up-to-date on the Ongoing list today')
+    expect(got.map((i) => i.id)).toContain('m-capacity-future')
+    expect(got.map((i) => i.id)).not.toContain('m-dsp-dii4-cu')
+    expect(got.map((i) => i.id)).toEqual(def.map((i) => i.id))
+    // New-style save: change one text, delete one task, add one, move one to the top.
+    const edit = def.filter((i) => !i.catchUpFor && i.id !== 'm-vsa').map((i) => (i.id === 'm-dsb' ? { ...i, text: 'S-ND-NR is zero' } : i))
+    edit.unshift({ ...edit.splice(edit.findIndex((i) => i.id === 'm-otd'), 1)[0]! })
+    edit.push({ id: 'x-new', section: 'Fleet', text: 'Wash the vans', every: 'week' })
+    const patch = makePatch('ops-manager', edit)
+    expect(patch.changed).toEqual({ 'm-dsb': { text: 'S-ND-NR is zero' } })
+    expect(patch.removed).toEqual(['m-vsa'])
+    expect(JSON.stringify(patch)).not.toContain('-cu')
+    const back = resolveList('ops-manager', patch)
+    const own = back.filter((i) => !i.catchUpFor)
+    expect(own[0]!.id).toBe('m-otd')
+    expect(own.map((i) => i.id)).not.toContain('m-vsa')
+    expect(own.at(-1)!.id).toBe('x-new')
+    expect(back.find((i) => i.id === 'm-dsb-cu')!.text).toContain('S-ND-NR is zero') // catch-ups follow the edit
+    // A task added in code later shows up next to its neighbour; a due time changed in code still applies.
+    const code = CODE_LISTS['ops-manager']
+    const i = code.findIndex((t) => t.id === 'm-dsb')
+    code.splice(i + 1, 0, { id: 'm-new-code', section: 'Day of Ops', due: '20:00', days: [0, 1, 2, 3, 4], text: 'New in code' })
+    code.find((t) => t.id === 'm-dsb')!.due = '21:00'
+    try {
+      const later = resolveList('ops-manager', patch).filter((t) => !t.catchUpFor)
+      const k = later.findIndex((t) => t.id === 'm-dsb')
+      expect(later[k + 1]!.id).toBe('m-new-code')
+      expect(later[k]).toMatchObject({ text: 'S-ND-NR is zero', due: '21:00' })
+    } finally {
+      code.splice(i + 1, 1)
+      code.find((t) => t.id === 'm-dsb')!.due = '22:00'
+    }
   })
 
   it('one-time tasks: show from the day added, late after the due time, filed under the due date', () => {

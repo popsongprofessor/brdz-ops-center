@@ -2,7 +2,7 @@ import type { StationId } from '../../config/stations'
 
 /** Dispatcher lists are per station; the role lists cover both stations ('ALL'). */
 export type Scope = StationId | 'ALL'
-import { cleanList, type ChecklistItem, type Done, type ListId } from './lists'
+import { cleanList, makePatch, resolveList, type ChecklistItem, type Done, type ListId } from './lists'
 
 /* Shared storage is /api/checklist (Cloudflare KV). Until that is switched on, or when it can't be
    reached, check-offs and edited lists save on this device only and the page says so. */
@@ -41,11 +41,16 @@ async function call(init?: RequestInit, query = ''): Promise<Record<string, unkn
   }
 }
 
+function localItems(station: Scope, list: ListId): ChecklistItem[] | null {
+  const v = readJson<unknown>(localList(station, list), null)
+  return v && (!Array.isArray(v) || v.length) ? resolveList(list, v) : null
+}
+
 export async function loadChecklist(station: Scope, date: string, list: ListId): Promise<Loaded> {
   const q = new URLSearchParams({ station, date, list }).toString()
   const body = await call(undefined, `?${q}`)
   if (!body) {
-    return { done: readJson(localDone(station, date, list), {}), items: readJson<ChecklistItem[] | null>(localList(station, list), null), added: readJson<ChecklistItem[]>(localAdded(station, list), []), shared: false }
+    return { done: readJson(localDone(station, date, list), {}), items: localItems(station, list), added: readJson<ChecklistItem[]>(localAdded(station, list), []), shared: false }
   }
   return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, added: (body.added as ChecklistItem[]) || [], shared: true }
 }
@@ -94,7 +99,7 @@ export async function clearDone(station: Scope, date: string, list: ListId, id: 
 /** items null = back to the starting list. */
 export async function saveList(station: Scope, list: ListId, items: ChecklistItem[] | null, shared: boolean): Promise<void> {
   if (shared && (await post({ action: 'save-list', station, list, items: items || [] }, { 'X-Owner-Pin': ownerPin() }))) return
-  writeJson(localList(station, list), items)
+  writeJson(localList(station, list), items && items.length ? makePatch(list, items) : null)
 }
 
 const NAME_KEY = 'brdzChecklist:name'
