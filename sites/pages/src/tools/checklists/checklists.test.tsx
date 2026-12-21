@@ -275,6 +275,12 @@ describe('checklist function', () => {
       expect((await om('m-shoutouts.2')).status).toBe(200)
       expect((await om('m-afm', 'é'.repeat(590))).status).toBe(200)
       expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-23', list: 'ops-manager', id: 'm-staff', by: 'Orlando' }), env })).status).toBe(400)
+      // One-time tasks file under their due date, whatever day they're done (early or late).
+      await env.CHECKLISTS.put('added:ALL:ops-manager', JSON.stringify([{ id: 'a-1', section: 'One-Time Tasks', text: 'Cones', every: 'once', dueDate: '2026-12-21', due: '17:00' }, { id: 'a-2', section: 'One-Time Tasks', text: 'Vans', every: 'once', dueDate: '2026-12-30' }]))
+      const once = (id: string, date: string) => onRequestPost({ request: post({ action: 'check', station: 'ALL', date, list: 'ops-manager', id, by: 'Orlando' }), env })
+      expect((await once('a-1', '2026-12-21')).status).toBe(200) // late
+      expect((await once('a-2', '2026-12-30')).status).toBe(200) // early
+      expect((await once('a-2', '2026-12-23')).status).toBe(400) // only under its due date
       const week = await (await onRequestGet({ request: get('station=ALL&date=2026-12-20&list=ops-manager'), env })).json()
       expect(Object.keys(week.done).sort()).toEqual(['m-afm', 'm-shoutouts.2'])
       expect(week.done['m-afm'].note).toHaveLength(590)
