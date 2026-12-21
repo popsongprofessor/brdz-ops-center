@@ -36,16 +36,25 @@ test('dispatch report: one email and one text per submitted station and day', as
 test('dispatch report: waits for the last ticks, and still sends a day submitted after midnight', async () => {
   const { mails, args } = rig(), late = ct('00:20', '2026-12-23');
   args.fetchImpl = site({ subs: { DII4: { by: 'Sam', at: late } } });
-  await D.tick({ ...args, now: late + 30000 }); assert.strictEqual(mails.length, 0);
-  await D.tick({ ...args, now: late + 120000 }); assert.strictEqual(mails.length, 1); assert.match(mails[0].html, /Wednesday, Dec 23 12:20 AM CT/);
+  const dii4 = () => mails.filter(m => /^DII4/.test(m.id));
+  await D.tick({ ...args, now: late + 30000 }); assert.strictEqual(dii4().length, 0);
+  await D.tick({ ...args, now: late + 120000 }); assert.strictEqual(dii4().length, 1); assert.match(dii4()[0].html, /Wednesday, Dec 23 12:20 AM CT/);
 });
 
-test('dispatch report: no Submit, no report; failures retry without repeating what was sent', async () => {
-  const none = rig(); none.args.fetchImpl = site({ subs: {} }); await D.tick(none.args); assert.strictEqual(none.mails.length + none.texts.length, 0);
+test('dispatch report: failures retry without repeating what was sent', async () => {
   const m = rig({ mailFail: true }); await D.tick(m.args); await D.tick({ ...m.args, now: NOW + 60000 }); assert.strictEqual(m.mails.length, 1); assert.strictEqual(m.texts.length, 0);
   await D.tick({ ...m.args, now: NOW + 301000 }); assert.strictEqual(m.mails.length, 2);
   const t = rig({ textFail: true }); for (let i = 0; i < 6; i++) await D.tick({ ...t.args, now: NOW + i * 301000 }); assert.strictEqual(t.mails.length, 1); assert.strictEqual(t.texts.length, 3);
   const one = rig(); one.args.fetchImpl = site({ subs: { DII4: SUB.DII4, DII5: SUB.DII4 }, fail: q => q.get('station') === 'DII5' }); await D.tick(one.args); assert.strictEqual(one.mails.length, 1);
+});
+
+test('dispatch report: not submitted by 11:30 PM station time goes out once as it stands, and says so', async () => {
+  const { mails, texts, args } = rig(); args.fetchImpl = site({ subs: {} });
+  await D.tick({ ...args, now: ct('23:29') }); assert.deepStrictEqual(mails.map(m => m.id), [`DII5:${DAY}`]);   // 12:29 AM Eastern, still 11:29 PM Central
+  await D.tick({ ...args, now: ct('23:33') }); assert.strictEqual(mails.length, 2); assert.strictEqual(mails[1].id, `DII4:${DAY}`);
+  assert.match(mails[1].subject, /\(not submitted\)$/); assert.match(mails[1].html, /did not submit it by 11:30 PM CT/); assert.match(texts[1].content, /Dispatch did not submit it\.$/);
+  args.fetchImpl = site({ subs: { DII4: { by: 'Sam', at: ct('23:40') } } }); await D.tick({ ...args, now: ct('23:50') }); assert.strictEqual(mails.length, 2);   // a later Submit does not send a second one
+  const off = rig(); off.args.fetchImpl = site({ subs: {} }); await D.tick({ ...off.args, now: ct('23:33', '2026-12-25') }); assert.strictEqual(off.mails.length, 0);
 });
 
 test('dispatch report: preview sends nothing', async () => {
