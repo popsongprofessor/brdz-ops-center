@@ -45,6 +45,13 @@ function whenLabel(ms: number, tz: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms))
 }
 
+/** [0,1,2,3,4] -> "Sun to Thu"; other sets -> "Mon, Wed". */
+function daysLabel(days: number[]): string {
+  const d = [...days].sort((a, b) => a - b)
+  const run = d.length > 2 && d.every((v, i) => i === 0 || v === d[i - 1]! + 1)
+  return run ? `${DAY_SHORT[d[0]!]} to ${DAY_SHORT[d[d.length - 1]!]}` : d.map((x) => DAY_SHORT[x]).join(', ')
+}
+
 /** "Sat 12/26" for a YYYY-MM-DD date. */
 function dayShort(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
@@ -316,9 +323,9 @@ export function ChecklistPage() {
         <div className="min-w-0 flex-1">
           <label htmlFor={counted ? undefined : `ck-${item.id}`} className={`cursor-pointer font-semibold ${doneNow ? 'text-[var(--br-muted)] line-through' : ''}`}>{item.text}</label>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[var(--br-muted)]">
-            <span>{counted ? `${logs.length} of ${total} ${PERIOD_WORD[every]} · ` : ''}{due}</span>
-            {every === 'day' && item.days?.length ? <span>· {item.days.map((d) => DAY_SHORT[d]).join(', ')}</span> : null}
-            {chip.label ? <span className={`rounded-full px-2 py-px text-xs font-bold ${chip.cls}`}>{chip.label}</span> : null}
+            <span>{due}{counted ? ` · ${logs.length} of ${total} done ${PERIOD_WORD[every]}` : ''}</span>
+            {every === 'day' && item.days?.length ? <span>· {daysLabel(item.days)}</span> : null}
+            {chip.label ? <span className={`rounded-full px-2 py-px text-xs font-bold ${chip.cls}`}>{state === 'soon' && every !== 'day' ? 'Due today' : chip.label}</span> : null}
             {!counted && logs[0] ? <span>Done {stamp(logs[0].rec)}{def!.person ? '' : ` by ${logs[0].rec.by}`}</span> : null}
             {item.link ? <Link to={item.link} className="font-semibold text-[var(--br-red)] no-underline">Open tool</Link> : null}
           </div>
@@ -350,16 +357,22 @@ export function ChecklistPage() {
     )
   }
 
-  const ongoing = duties.length ? (
+  // Daily tasks in the Ongoing section (the "looked over today" tick) show inside the Ongoing box, beside its heading.
+  const ongoingTicks = items.filter((it) => it.section.toLowerCase() === 'ongoing')
+  const ongoing = duties.length || ongoingTicks.length ? (
     <section key="__ongoing" className="mb-5">
       <h3 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--br-muted)]">Ongoing</h3>
-      <ul className="list-disc rounded-[14px] border border-[var(--br-line)] bg-white py-3 pr-4 pl-9 text-sm">
-        {duties.map((d) => <li key={d.id} className="py-0.5">{d.text}{d.link ? <> · <Link to={d.link} className="font-semibold text-[var(--br-red)] no-underline">Open tool</Link></> : null}</li>)}
-      </ul>
+      <div className="rounded-[14px] border border-[var(--br-line)] bg-white">
+        {ongoingTicks.length ? <ul className="divide-y divide-[var(--br-line)] border-b border-[var(--br-line)]">{ongoingTicks.map(renderItem)}</ul> : null}
+        {duties.length ? (
+          <ul className="list-disc py-3 pr-4 pl-9 text-sm">
+            {duties.map((d) => <li key={d.id} className="py-0.5">{d.text}{d.link ? <> · <Link to={d.link} className="font-semibold text-[var(--br-red)] no-underline">Open tool</Link></> : null}</li>)}
+          </ul>
+        ) : null}
+      </div>
     </section>
   ) : null
-  const groups = sections(items)
-  const meetingsAt = groups.findIndex((g) => g.name.toLowerCase() === 'meetings')
+  const groups = sections(items.filter((it) => it.section.toLowerCase() !== 'ongoing'))
 
   return (
     <>
@@ -413,16 +426,15 @@ export function ChecklistPage() {
       ) : main.data ? (
         <>
           {items.length === 0 ? <Note>Nothing on this list for {longDate(date)}.</Note> : null}
-          {groups.map((group, gi) => [
-            gi === meetingsAt ? ongoing : null,
+          {groups.map((group) => (
             <section key={group.name} className="mb-5">
               <h3 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-[var(--br-muted)]">{group.name}</h3>
               <ul className="divide-y divide-[var(--br-line)] rounded-[14px] border border-[var(--br-line)] bg-white">
                 {group.items.map(renderItem)}
               </ul>
-            </section>,
-          ])}
-          {meetingsAt < 0 ? ongoing : null}
+            </section>
+          ))}
+          {ongoing}
           {askPin ? (
             <form className="mb-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void unlock() }}>
               <label className="text-sm font-bold" htmlFor="owner-pin">Owner PIN</label>
