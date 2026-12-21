@@ -6,6 +6,7 @@
  *   ALLOWED_SHEETS  comma-separated spreadsheet ids this sink may write (e.g. the BRDZ DVIC Data id)
  *   READ_SHEETS     comma-separated spreadsheet ids it may only read (e.g. the sign-out sheets, the scorecard)
  *   REPORT_TO       the one address the weekly Ops Manager report is emailed to (needs the "send email as you" permission)
+ *   DISPATCH_REPORT_TO  comma-separated addresses for the daily Dispatcher checklist report (body.email.list = 'dispatcher'), only that report
  */
 function doPost(e) {
   var out;
@@ -15,12 +16,14 @@ function doPost(e) {
     var key = props.getProperty('SINK_KEY');
     if (!key || body.key !== key) return json({ ok: false, error: 'bad key' });
     if (body.email) {
-      var to = props.getProperty('REPORT_TO');
-      if (!to) return json({ ok: false, error: 'REPORT_TO is not set' });
-      var id = String(body.email.id || '');
-      if (id && props.getProperty('REPORT_LAST') === id) return json({ ok: true, emailed: true, already: true });
+      var id = String(body.email.id || ''), list = body.email.list || '';
+      if (list && (list !== 'dispatcher' || !/^DII[45]:/.test(id))) return json({ ok: false, error: 'unknown report' });
+      var toProp = list ? 'DISPATCH_REPORT_TO' : 'REPORT_TO', lastProp = list ? 'DISPATCH_LAST_' + id.slice(0, 4) : 'REPORT_LAST';
+      var to = props.getProperty(toProp);
+      if (!to) return json({ ok: false, error: toProp + ' is not set' });
+      if (id && props.getProperty(lastProp) === id) return json({ ok: true, emailed: true, already: true });
       MailApp.sendEmail({ to: to, subject: String(body.email.subject || '').slice(0, 200), body: String(body.email.text || ''), htmlBody: String(body.email.html || ''), name: 'BRDZ Ops Center' });
-      if (id) props.setProperty('REPORT_LAST', id);
+      if (id) props.setProperty(lastProp, id);
       return json({ ok: true, emailed: true });
     }
     var allowed = String(props.getProperty('ALLOWED_SHEETS') || '').split(',').map(function (s) { return s.trim(); });
