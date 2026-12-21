@@ -82,7 +82,7 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-day-plan', section: 'Loadout (stand-up to 1:00)', due: '12:30', text: 'Build the plan for the day with the Assistant Dispatcher, so it is clear who is in charge of which tasks' },
   { id: 'd-scheduling', section: 'Loadout (stand-up to 1:00)', due: '13:00', text: 'Update Scheduling for call-outs and VTO (it locks after 1:00)' },
 
-  { id: 'd-netradyne', section: 'On the Road (1:00 to 6:00)', due: '14:00', text: 'Check Netradynes are active' },
+  { id: 'd-netradyne', section: 'On the Road (1:00 to 6:00)', due: '14:00', text: 'Check Netradynes are active and make a list for later repairs' },
   { id: 'd-desk', section: 'On the Road (1:00 to 6:00)', due: '17:30', text: 'Organize the desk and prep the cart to go outside' },
   { id: 'd-roster', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs', link: '/dispatch/board' },
   { id: 'd-pre-vto', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Decide whether PRE VTO is needed' },
@@ -97,6 +97,7 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-ld-leaves', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'LD leaves NO LATER than 9:15 PM' },
   { id: 'd-pre-vto-open', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'Open PRE VTO after the last driver is back, or by 9:15 PM' },
   { id: 'd-close-out', section: 'RTS & Close (6:00 to 10:00)', due: '21:30', text: 'Close out: final EDV charging check, count and check bags, charge phones' },
+  { id: 'd-netradyne-fixed', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All broken Netradynes repaired or logged with Fleet', link: '/fleet/vehicle-flags' },
   { id: 'd-rts-coaching', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All in-person coaching complete' },
   { id: 'd-vans-clean', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All vans clean' },
   { id: 'd-clock-out', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Clock drivers out by their projected RTS time' },
