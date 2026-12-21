@@ -91,7 +91,10 @@ const TIMETABLE = [
   // Write-up executor: the Mon & Thu night batch, Tue & Fri 12:05 AM ET (issue approved write-ups in 9mo, texts, dismissals).
   { job: 'hr-writeups-exec', stations: ['DII5'], at: ['0:05'], dow: [2, 5] },
   // Driver list for the Termination Rationale driver search (Cortex Associates, both stations), once a day.
-  { job: 'hr-drivers', stations: ['DII5'], at: ['5:40'] }
+  { job: 'hr-drivers', stations: ['DII5'], at: ['5:40'] },
+  // Weekly Ops Manager report (Clifford, 2026-12-21): email Monday 6:00 AM ET about the Sun-Sat week before; the pull runs first.
+  { job: 'ops-report-pull', stations: ['DII5'], at: ['5:30'], dow: [1] },
+  { job: 'ops-report', stations: ['DII5'], at: ['6:00', '6:20', '7:00'], dow: [1] }
 ];
 
 const home = p => String(p || '').replace(/^~(?=\/|$)/, os.homedir());
