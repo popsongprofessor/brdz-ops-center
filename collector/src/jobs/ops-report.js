@@ -6,7 +6,7 @@
 //   1. Ops Manager check-offs: the site's /api/checklist range read (header X-Report-Key = REPORT_KEY)
 //   2. Cortex: the Performance, Capacity Planning and Fleet pages' own GETs. Amazon's weekly scorecard is not out on Monday, so the
 //      week's numbers are added up from the daily ones. Checked against the published W49 + W50 at both stations (2026-12-21):
-//      RTS DPMO and DSB count match exactly, delivery completion DPMO is within about 3%.
+//      RTS DPMO matches exactly, delivery completion DPMO is within about 3%.
 //   3. DVIC under 90 s: the collector's own 2:00 PM check captures (kept 14 days)
 //   4. "BRDZ OPS WEEKLY LOVE LETTER" sheet: numbers the team types in (on-time departure, clocked hours, uniform ...), newest filled week
 // A source that fails leaves its rows as "no data" with the reason; the email still goes out.
@@ -53,9 +53,11 @@ function weekSafety(rows) {
 // One station's week from the daily data sets. Only days that both package data sets have are counted.
 function performance(d, a, b) {
   const rts = between(d.rts, a, b), have = new Set(rts.map(r => r.data_date)), q = between(d.quality, a, b).filter(r => have.has(r.data_date) && n(r.dispatched) > 0);
-  const qd = new Set(q.map(r => r.data_date)), r = rts.filter(x => qd.has(x.data_date)), sent = sum(q, 'dispatched'), dsb = between(d.dsb, a, b);
+  const qd = new Set(q.map(r => r.data_date)), r = rts.filter(x => qd.has(x.data_date)), sent = sum(q, 'dispatched'), dsb = between(d.dsb, a, b).filter(x => x.dac_loss_count != null), posted = new Set(dsb.map(x => x.data_date));
   return { days: q.length, dispatched: sent, dcDpmo: sent ? 1e6 * sum(r, 'rts_all_controllable') / sent : null, rtsDpmo: sent ? 1e6 * sum(r, 'rts_all') / sent : null,
-    dsb: dsb.length ? sum(dsb, 'dsb_count') : null, dsbDays: dsb.length, safety: weekSafety(between(d.safety, a, b)) };
+    // S-ND-NR = the Concessions page's "Scanned - Not Delivered - Not Returned" (dac_loss_count: dsb_count less the page's five other columns, exact on 28 station-days).
+    // Amazon posts a day about two days later, so the last days can still be missing on Monday.
+    sndnr: dsb.length ? sum(dsb, 'dac_loss_count') : null, sndnrMissing: [0, 1, 2, 3, 4, 5, 6].map(i => addDays(a, i)).filter(x => !posted.has(x) && !noRouteDay(x)), safety: weekSafety(between(d.safety, a, b)) };
 }
 
 async function dataSet(tab, ds, st, from, to, frame) {

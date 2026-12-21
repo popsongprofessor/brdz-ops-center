@@ -17,7 +17,7 @@ function fakeBrowser({ over = {}, wall = false, hang = false } = {}) {
     if (ds && over[ds]) return over[ds](st);
     if (ds === 'dsp_daily_rts') return { tableData: { [ds]: rows(daily.map(d => ({ data_date: d, rts_all_controllable: d < '2026-12-20' ? 2 : 0.05, rts_all: 1 }))) } };
     if (ds === 'dsp_daily_supplemental_quality') return { tableData: { [ds]: rows(daily.map(d => ({ data_date: d, dispatched: 1000 }))) } };
-    if (ds === 'dsp_station_daily_dsb_dnr') return { tableData: { [ds]: rows(daily.map(d => ({ data_date: d, dsb_count: st === 'DII5' ? 1 : 0 }))) } };
+    if (ds === 'dsp_station_daily_dsb_dnr') return { tableData: { [ds]: rows(daily.map(d => ({ data_date: d, dsb_count: 5, dac_loss_count: st === 'DII5' ? 1 : 0 }))) } };
     if (ds === 'dsp_station_daily_safety_oss_intraday') return { tableData: { [ds]: rows(daily.map(d => { const o = { data_date: d }; for (const k of ['seatbelt', 'speeding', 'sign_signal', 'following_distance', 'distraction']) Object.assign(o, { [k + '_score']: 100, [k + '_trips']: 100, [k + '_events_weighted']: 0 }); return o; })) } };
     if (ds === 'dsp_station_weekly_team') return { tableData: { [ds]: rows([{ fleet_exec_tier: 'Fantastic', fleet_exec_metric: 100 }]) } };
     if (/reliability/.test(p)) return { data: { dspWeekLevelReliabilityMap: { '2026-52': { reliabilityScore: 101, published: false, dayLevelObjectList: [{ date: '2026-12-24' }] } }, stationWeekLevelReliabilityMap: { '2026-52': { reliabilityScore: 98 } } } };
@@ -63,7 +63,7 @@ test('ops report: numbers, check-offs and email, once per week', async () => {
   assert.deepStrictEqual(data.notes, []);
   assert.strictEqual(b.state.opened, b.state.closed);
   const five = data.cortex.DII5;
-  assert.ok(Math.abs(five.now.dcDpmo - 50) < 1e-6 && five.prev.dcDpmo === 2000 && five.now.dsb === 7 && Math.round(five.now.safety.score) === 100);
+  assert.ok(Math.abs(five.now.dcDpmo - 50) < 1e-6 && five.prev.dcDpmo === 2000 && five.now.sndnr === 7 && five.now.sndnrMissing.length === 0 && Math.round(five.now.safety.score) === 100);
   assert.deepStrictEqual([five.routes, five.vans, five.scorecard], [42, { active: 10, grounded: 1 }, { week: 51, score: 88.7, tier: 'Fantastic Plus' }]);
   assert.deepStrictEqual(data.sheet.DII5, { otd: { value: 95, week: 51 }, hours: { value: 10, week: 50 } });   // W49 uniform is too old to show
 
@@ -129,8 +129,18 @@ test('ops report: weekly task with its own day, and one-time tasks', () => {
   assert.deepStrictEqual([met(0), met(1)], [true, false]);
 });
 
+test('ops report: S-ND-NR counts only its own column and names the days Amazon has not posted', () => {
+  const p = (l, a = '2027-01-03') => R.performance({ rts: [], quality: [], safety: [], dsb: l.map(([d, k]) => ({ data_date: d, dsb_count: 9, dac_loss_count: k })) }, a, R.addDays(a, 6));
+  const cell = now => { const c = V.results({ week: { week: 1 }, cortex: { DII5: { now } } }).find(r => /S-ND-NR/.test(r.label)).DII5; return [c.text, c.met, c.note]; };
+  const six = k => days('2027-01-03', 6).map(d => [d, k]);
+  assert.deepStrictEqual(cell(p(six(0))), ['0', null, 'Sat not posted by Amazon yet']);     // not a pass until every day is in
+  assert.deepStrictEqual(cell(p([...six(0), ['2027-01-09', 0]])), ['0', true, '']);
+  assert.deepStrictEqual(p([], '2026-12-20').sndnrMissing.length, 5);                       // Dec 25 and 26 had no routes to post
+  assert.deepStrictEqual(cell(p(six(2)))[1], false); assert.strictEqual(cell(p([]))[0], 'No data');
+});
+
 test('ops report: DC DPMO target is under 2,000', () => {
-  const met = v => V.results({ week: { week: 1 }, cortex: { DII5: { now: { days: 7, dcDpmo: v, rtsDpmo: 1, dsb: 0 } } } })[0].DII5.met;
+  const met = v => V.results({ week: { week: 1 }, cortex: { DII5: { now: { days: 7, dcDpmo: v, rtsDpmo: 1, sndnr: 0 } } } })[0].DII5.met;
   assert.deepStrictEqual([met(1999), met(2000)], [true, false]);
 });
 
