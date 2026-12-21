@@ -5,7 +5,7 @@
  * GET  /api/checklist?station=DII4&date=2026-12-21&list=dispatcher
  *      -> { done: { [itemId]: { by, at, note } }, items: [...] | null }   (items null = use the starting list)
  * GET  /api/checklist?station=ALL&list=ops-manager&from=2026-12-14&to=2026-12-20       (range, for reports)
- *      -> { entries: [{ period, id, n, by, at, note? }], items: [...] | null, tasks: [...] }
+ *      -> { entries: [{ period, id, n, by, at, saved?, note? }], items: [...] | null, tasks: [...] }
  *      tasks = the list in use: the edited one, else the starting list.
  *      period = the date the tick is saved under: the day for daily tasks, else the first day of its
  *      week (Sunday; weeks run Sun-Sat like Amazon's scorecard) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
@@ -65,7 +65,7 @@ export async function onRequestGet({ request, env }) {
         const dot = key.lastIndexOf('.')
         const id = dot > 0 ? key.slice(0, dot) : key
         const n = dot > 0 ? Number(key.slice(dot + 1)) : 1
-        entries.push({ period, id, n, by: rec.by, at: rec.at, ...(rec.note ? { note: rec.note } : {}) })
+        entries.push({ period, id, n, by: rec.by, at: rec.at, ...(rec.saved ? { saved: rec.saved } : {}), ...(rec.note ? { note: rec.note } : {}) })
       }
       cur = page.list_complete ? undefined : page.cursor
     } while (cur)
@@ -124,9 +124,10 @@ export async function onRequestPost({ request, env }) {
     const given = Number(p.at)
     const at = Number.isFinite(given) && given > now - KEEP_S * 1000 && given < now + 10 * 60e3 ? Math.floor(given) : now
     const note = String(p.note || '').trim().slice(0, 600)
-    const rec = { by, at, ...(note ? { note } : {}) }
+    // saved: when the tick reached the server (at can be a typed completion time). Used by the weekly report.
+    const rec = { by, at, saved: now, ...(note ? { note } : {}) }
     // KV metadata holds at most 1024 bytes: a long write-up stays in the value only (more: true).
-    const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by, at, more: true }
+    const meta = new TextEncoder().encode(JSON.stringify(rec)).length <= 1000 ? rec : { by, at, saved: now, more: true }
     await env.CHECKLISTS.put(key, JSON.stringify(rec), { metadata: meta, expirationTtl: KEEP_S })
     return json({ ok: true, done: rec })
   }

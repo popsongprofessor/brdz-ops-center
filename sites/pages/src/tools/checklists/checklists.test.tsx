@@ -142,7 +142,10 @@ describe('checklist function', () => {
     await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-owner', by: 'Orlando', at: Date.now() + 86400e3 }), env })
     await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-20', list: 'ops-manager', id: 'm-afm', by: 'Orlando', note: 'é'.repeat(590) }), env })
     const body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-20&list=ops-manager'), env })).json()
-    expect(body.done['m-staff']).toEqual({ by: 'Orlando', at, note: 'Covered Q1 goals' })
+    expect(body.done['m-staff']).toMatchObject({ by: 'Orlando', at, note: 'Covered Q1 goals' })
+    expect(body.done['m-staff'].saved).toBeGreaterThan(at) // server time the tick was saved
+    const range = await (await onRequestGet({ request: get('station=ALL&list=ops-manager&from=2026-12-20&to=2026-12-26'), env })).json()
+    expect(range.entries.find((e: { id: string }) => e.id === 'm-staff').saved).toBe(body.done['m-staff'].saved)
     expect(body.done['m-owner'].at).toBeLessThanOrEqual(Date.now()) // a future time is not accepted
     expect(body.done['m-afm'].note).toHaveLength(590) // long write-up read from the value, not metadata
   })
