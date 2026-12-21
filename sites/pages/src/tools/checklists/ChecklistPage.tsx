@@ -287,7 +287,7 @@ export function ChecklistPage() {
     if (!main.data) return
     if (!ownerPin()) { setAskPin('edit'); return }
     setAdding(false)
-    setEditing(main.data.base.map((it) => ({ ...it })))
+    setEditing(main.data.base.filter((it) => !it.catchUpFor).map((it) => ({ ...it })))
   }
 
   async function unlock() {
@@ -297,7 +297,7 @@ export function ChecklistPage() {
     setPinInput('')
     const next = askPin
     setAskPin('')
-    if (next === 'add') { setEditing(null); setAdding(true) } else if (main.data) { setAdding(false); setEditing(main.data.base.map((it) => ({ ...it }))) }
+    if (next === 'add') { setEditing(null); setAdding(true) } else if (main.data) { setAdding(false); setEditing(main.data.base.filter((it) => !it.catchUpFor).map((it) => ({ ...it }))) }
   }
 
   function startAdd() {
@@ -639,7 +639,7 @@ function ListEditor({ items, onChange, onCancel, onSave, onReset }: {
   const input = 'rounded-lg border border-[var(--br-line)] px-2 py-1.5 text-sm'
   return (
     <div className="mb-5">
-      <Note>Each task has a section, how often it's due, how many times (like 21 shoutouts a week), the tool it opens and, for daily tasks, a done-by time and the days it applies (none ticked = every day). Weekly tasks are due Saturday, monthly ones on the last day (or the due day you set), quarterly ones on the quarter's last day. Ongoing tasks are listed without a tick box.</Note>
+      <Note>Each task has a section, how often it's due, how many times (like 21 shoutouts a week), the tool it opens and, for daily tasks, a done-by time and the days it applies (none ticked = every day). Weekly tasks are due Saturday, monthly ones on the last day (or the due day you set), quarterly ones on the quarter's last day. Ongoing tasks are listed without a tick box. Weekend catch-ups are made from the daily tasks, so they follow your edits. Only your changes are saved, so new tasks added to the starting list still show up.</Note>
       <ul className="space-y-2">
         {items.map((it, i) => (
           <li key={it.id} className="rounded-[14px] border border-[var(--br-line)] bg-white p-3" aria-label={`Task ${i + 1}`}>

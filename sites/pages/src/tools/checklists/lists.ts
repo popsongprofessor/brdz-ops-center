@@ -186,9 +186,10 @@ function withCatchUps(list: ChecklistItem[]): ChecklistItem[] {
   return [...catchUps, ...list]
 }
 
-export const DEFAULT_LISTS: Record<ListId, ChecklistItem[]> = {
+/** The starting lists in code, before generated tasks (weekend catch-ups) are added. */
+export const CODE_LISTS: Record<ListId, ChecklistItem[]> = {
   dispatcher: DISPATCHER,
-  'ops-manager': withCatchUps(OPS_MANAGER),
+  'ops-manager': OPS_MANAGER,
   'performance-coordinator': [
     { id: 'p-performance', section: 'Daily', due: '10:00', text: 'Work the high-urgency drivers on Driver Performance', link: '/planning/drivers' },
     { id: 'p-cdf', section: 'Daily', due: '12:00', text: "Review yesterday's customer feedback (CDFs) and DSBs and note who needs coaching" },
@@ -206,6 +207,89 @@ export const DEFAULT_LISTS: Record<ListId, ChecklistItem[]> = {
     { id: 'h-uniforms', section: 'Daily', due: '17:00', text: 'Handle uniform requests' },
     { id: 'h-writeups', section: 'Weekly', due: '12:00', days: [2], text: 'Approve attendance write-ups', link: '/hr/writeups' },
   ],
+}
+
+/** Tasks made from other tasks: the Ops Manager's Sunday catch-ups. Never stored; rebuilt after owner edits. */
+function withGenerated(list: ListId, items: ChecklistItem[]): ChecklistItem[] {
+  return list === 'ops-manager' ? withCatchUps(items) : items
+}
+
+export const DEFAULT_LISTS = Object.fromEntries(
+  (Object.keys(CODE_LISTS) as ListId[]).map((l) => [l, withGenerated(l, CODE_LISTS[l])]),
+) as Record<ListId, ChecklistItem[]>
+
+/* Owner edits are stored as changes against the list in code (Clifford, 2026-12-21: a saved full copy hid
+   later changes in code). changed: only the fields he changed (null = field cleared). removed: code tasks he
+   deleted. extra: tasks he added in Edit list. order: his order, by id. New tasks in code still show, and
+   code changes to fields he didn't touch still apply. */
+export interface ListPatch {
+  v: 2
+  changed: Record<string, Record<string, unknown>>
+  removed: string[]
+  extra: ChecklistItem[]
+  order: string[]
+}
+const FIELDS = ['section', 'text', 'due', 'link', 'days', 'every', 'times', 'dueDay', 'dueDow', 'catchUpFor', 'dueDate', 'createdOn'] as const
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/** The patch that turns the code list into items (a list typed in Edit list). Generated tasks are dropped. */
+export function makePatch(list: ListId, items: ChecklistItem[]): ListPatch {
+  const own = cleanList(items.filter((it) => !it.catchUpFor))
+  const code = new Map(cleanList(CODE_LISTS[list]).map((it) => [it.id, it]))
+  const patch: ListPatch = { v: 2, changed: {}, removed: [], extra: [], order: own.map((it) => it.id) }
+  for (const it of own) {
+    const was = code.get(it.id)
+    if (!was) { patch.extra.push(it); continue }
+    const diff: Record<string, unknown> = {}
+    for (const k of FIELDS) if (!same(it[k], was[k])) diff[k] = it[k] ?? null
+    if (Object.keys(diff).length) patch.changed[it.id] = diff
+  }
+  const kept = new Set(own.map((it) => it.id))
+  for (const id of code.keys()) if (!kept.has(id)) patch.removed.push(id)
+  return patch
+}
+
+/** An old saved list (a full copy, before patches): keep only its wording and tool-link edits and its own tasks. */
+function legacyPatch(list: ListId, items: ChecklistItem[]): ListPatch {
+  const code = new Map(CODE_LISTS[list].map((it) => [it.id, it]))
+  const patch: ListPatch = { v: 2, changed: {}, removed: [], extra: [], order: [] }
+  for (const it of cleanList(items.filter((x) => !x.catchUpFor))) {
+    const was = code.get(it.id)
+    if (!was) { patch.extra.push(it); continue }
+    const diff: Record<string, unknown> = {}
+    if (it.text !== was.text) diff.text = it.text
+    if (!same(it.link, was.link)) diff.link = it.link ?? null
+    if (Object.keys(diff).length) patch.changed[it.id] = diff
+  }
+  return patch
+}
+
+/** The list to show: the code list with the owner's stored edits (a patch, or an old full copy) laid over it. */
+export function resolveList(list: ListId, stored: unknown): ChecklistItem[] {
+  if (!stored || (Array.isArray(stored) && !stored.length)) return DEFAULT_LISTS[list]
+  const patch: ListPatch = Array.isArray(stored) ? legacyPatch(list, stored as ChecklistItem[]) : (stored as ListPatch)
+  const removed = new Set(patch.removed || [])
+  const code = CODE_LISTS[list].filter((it) => !removed.has(it.id)).map((it) => {
+    const diff = patch.changed?.[it.id]
+    if (!diff) return it
+    const next: Record<string, unknown> = { ...it, ...diff }
+    for (const k of Object.keys(next)) if (next[k] == null) delete next[k]
+    return next as unknown as ChecklistItem
+  })
+  const byId = new Map([...code, ...(patch.extra || [])].map((it) => [it.id, it]))
+  const out: ChecklistItem[] = []
+  for (const id of patch.order || []) { const it = byId.get(id); if (it) { out.push(it); byId.delete(id) } }
+  // Tasks not in the saved order (new in code, or an old saved list): place each after the task before it in code.
+  for (const it of [...code, ...(patch.extra || [])]) {
+    if (!byId.has(it.id)) continue
+    byId.delete(it.id)
+    const k = code.indexOf(it)
+    let at = -1
+    for (let i = k - 1; i >= 0 && at < 0; i--) at = out.findIndex((x) => x.id === code[i]!.id)
+    if (at < 0 && k >= 0) { const sec = out.findIndex((x) => x.section === it.section); at = sec >= 0 ? sec - 1 : out.length - 1 }
+    out.splice(k >= 0 ? at + 1 : out.length, 0, it)
+  }
+  return withGenerated(list, out)
 }
 
 export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
