@@ -92,7 +92,7 @@ test('ops report: monthly and quarterly count only in the week they are due; unf
   assert.strictEqual(T('2027-01-17', []).later.find(r => r.id === 'd15').past, true); assert.strictEqual(T('2027-02-21', []).later.length, 3);
   const mail = V.render(V.build({ week: { start: '2027-01-10', end: '2027-01-16', week: 2 }, cortex: {} }, { tasks: [{ id: 'x', section: 's', text: 'Coaching', due: '22:00', days: [2] }, { id: 'w', every: 'week', text: 'd', section: 's' }],
     entries: [{ id: 'x', period: '2027-01-12', at: at('2027-01-12', '21:00'), saved: at('2027-01-13', '08:05'), note: 'Talked <b>' }] }, { noRouteDay }));
-  assert.match(mail.html, /Ticked after the due time: Tue \(Wed 8:05 AM\)/); assert.match(mail.html, /Tue: Talked &lt;b&gt;/); assert.match(mail.subject, /1 of 2 tasks/);
+  assert.match(mail.html, /Ticked after the due time: Tue \(Wed 8:05 AM\)/); assert.match(mail.html, /Note, Tue:<\/b> Talked &lt;b&gt;/); assert.match(mail.subject, /1 of 2 tasks/);
 });
 
 test('ops report: capacity target doubles the station lead over 100%', () => {
@@ -115,6 +115,18 @@ test('ops report: weekend catch-up on the next Sunday belongs to the week it cov
 test('ops report: a week before check-offs began has nothing due', () => {
   const mail = V.render(V.build({ week: { start: '2026-12-13', end: '2026-12-19', week: 51 }, cortex: {} }, { tasks: TASKS, entries: [] }, { noRouteDay }));
   assert.match(mail.html, /Check-offs began Dec 21, so this week shows the numbers only/); assert.doesNotMatch(mail.html, /Missed|undefined/); assert.strictEqual(mail.subject, 'Ops Manager week 51: numbers only');
+});
+
+test('ops report: weekly task with its own day, and one-time tasks', () => {
+  const list = [{ id: 'm-efficiency', every: 'week', dueDow: 3, due: '22:00', text: 'Efficiency' }, { id: 'a-1', every: 'once', dueDate: '2027-01-05', due: '12:00', text: 'One' }, { id: 'a-2', every: 'once', dueDate: '2027-01-08', text: 'Two' }];
+  const T = (start, entries) => V.tasks({ entries, tasks: list }, { start, end: R.addDays(start, 6) }, noRouteDay), st = x => Object.fromEntries(x.rows.map(r => [r.id, r.due[0].state]));
+  const e = [{ id: 'm-efficiency', period: '2027-01-03', at: at('2027-01-07', '09:00') }, { id: 'a-1', period: '2027-01-05', at: at('2027-01-04', '09:00') }];
+  assert.deepStrictEqual(st(T('2027-01-03', e)), { 'm-efficiency': 'late', 'a-1': 'ontime', 'a-2': 'missed' });
+  assert.strictEqual(T('2027-01-03', e).rows[0].by, 'Wednesday 10:00 PM');
+  assert.deepStrictEqual(T('2027-01-10', e).later.map(r => [r.id, r.past]), [['a-2', true]]);                // done ones drop off, open ones stay
+  assert.deepStrictEqual(st(T('2026-12-27', e)), { 'm-efficiency': 'missed' });                             // not due yet: left out
+  const met = under => V.results({ week: { week: 1 }, cortex: {}, dvic: { DII5: { pre: 100, under, days: 7 } } }).find(r => /DVIC/.test(r.label)).DII5.met;
+  assert.deepStrictEqual([met(0), met(1)], [true, false]);
 });
 
 test('ops report: DC DPMO target is under 2,000', () => {

@@ -22,10 +22,9 @@ function results(d) {
   add('Delivery completion (DC DPMO)', 'under 2,000', ['m-dcdpmo', 'm-scorecard'], dpmo('dcDpmo', 2000));
   add('Delivery Success Behaviors (S-ND-NR)', '0', ['m-dsb', 'm-scorecard'], c => c.now && c.now.dsb !== null && { text: int(c.now.dsb), met: c.now.dsb === 0, note: join(was(c.prev && c.prev.dsb, int), short(c.now.dsbDays)) });
   add('On-road safety score', '93.25+ (top 25% of Fantastic)', ['m-safety', 'm-scorecard'], c => { const s = c.now && c.now.safety; return s && { text: s.over ? 'Below Fantastic' : (Math.round(s.score * 10) / 10).toFixed(1), met: !s.over && s.score >= 93.25, note: s.over ? `${s.over.replace(/_/g, ' ')} rate too high` : `${s.topDays} of ${s.days} days on target` }; });
-  add('Returned packages (RTS DPMO)', 'under 5,000', ['m-rts', 'm-station'], dpmo('rtsDpmo', 5000));
   add('On-time departure (OTD)', '95%+', ['m-otd', 'm-station'], (c, s) => s.otd && { text: pct(s.otd.value), met: s.otd.value >= 95, note: old(s.otd.week), stale: s.otd.week !== wk.week });
   add('Clocked hours per route', 'under 9.7', ['m-efficiency'], (c, s) => s.hours && { text: (Math.round(s.hours.value * 100) / 100).toFixed(2), met: s.hours.value < 9.7, note: old(s.hours.week), stale: s.hours.week !== wk.week });
-  add('DVICs over 90 seconds', '95%+', ['m-dvic'], (c, s, v) => v && v.pre > 0 && { text: pct(100 * (1 - v.under / v.pre)), met: v.under / v.pre <= 0.05, note: join(`${v.under} under 90 sec`, short(v.days)) });
+  add('DVICs over 90 seconds', '100%', ['m-dvic'], (c, s, v) => v && v.pre > 0 && { text: pct(100 * (1 - v.under / v.pre)), met: v.under === 0, note: join(`${v.under} under 90 sec`, short(v.days)) });
   add('Uniform compliance', '95%+', ['m-uniform'], (c, s) => (s.uniform ? { text: pct(s.uniform.value), met: s.uniform.value >= 95, note: old(s.uniform.week), stale: s.uniform.week !== wk.week } : { text: 'Not measured', met: null }));
   // Clifford, 2026-12-21: double what the station average is above 100% (station 103% -> 106%). At or below 100% the target is 100%.
   add('Capacity reliability', "100%, or double the station's lead over 100%", ['m-capacity'], c => { const r = c.reliability, goal = r && r.station !== null ? 100 + 2 * Math.max(0, r.station - 100) : null;
@@ -46,6 +45,8 @@ function dueDate(t, start) {   // same rule as dueDate in the site's lists.ts: m
   const months = t.every === 'month' ? 1 : 3, last = new Date(Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1 + months, 0)).toISOString().slice(0, 10);
   return t.every === 'month' && t.dueDay ? start.slice(0, 8) + String(Math.min(t.dueDay, +last.slice(8, 10))).padStart(2, '0') : last;
 }
+const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const minutes = due => { const m = /^(\d{1,2}):(\d{2})$/.exec(due || ''); return m ? +m[1] * 60 + +m[2] : null; };
 const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'AM' : 'PM'}`;
 const dayOf = d => DAY[dow(d)];
 // One thing that was due on `date` (by `mins`, else by the end of that day) against the tick that finished it.
@@ -66,7 +67,7 @@ function tasks(checks, week, noRouteDay = () => false) {
     const row = { id: t.id, section: t.section, text: t.text, every, goal }, say = l => l.filter(e => e.note).map(e => ({ day: dayOf(et(e.at).date), note: String(e.note) }));
     if (every === 'asneeded') { ongoing.push(row); continue; }
     if (every === 'day') {
-      const m = /^(\d{1,2}):(\d{2})$/.exec(t.due || ''), mins = m ? +m[1] * 60 + +m[2] : null;
+      const mins = minutes(t.due);
       if (t.catchUpFor) {   // "Catch-up for Friday, Saturday": ticked and due on the Sunday after the week it covers; nothing to catch up when neither day ran routes
         const sun = addDays(week.end, 1);
         if (week7.slice(5).some(d => d >= START && !noRouteDay(d))) rows.push(Object.assign(row, { catchUpFor: t.catchUpFor, by: `Sunday${mins === null ? '' : ' ' + clock(mins)}`, due: [judge(mine.find(e => e.period === sun), sun, mins)], notes: say(mine.filter(e => e.period === sun)) }));
@@ -75,10 +76,16 @@ function tasks(checks, week, noRouteDay = () => false) {
       const days = week7.filter(d => d >= START && !noRouteDay(d) && (!(t.days || []).length || t.days.includes(dow(d))));
       if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(mine.find(e => e.period === d), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
     } else if (every === 'week') {
-      if (week.end < START) continue;
-      const hit = mine.filter(e => e.period === week.start), one = judge(hit[goal - 1], week.end, null);
+      const day = t.dueDow == null ? 6 : t.dueDow, on = week7[day], mins = t.dueDow == null ? null : minutes(t.due);   // Saturday unless the task names its own day
+      if (on < START) continue;
+      const hit = mine.filter(e => e.period === week.start), one = judge(hit[goal - 1], on, mins);
       if (one.state === 'missed' && hit.length) one.state = 'part';
-      rows.push(Object.assign(row, { by: 'Saturday', due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(hit) }));
+      rows.push(Object.assign(row, { by: LONG[day] + (mins === null ? '' : ' ' + clock(mins)), due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(hit) }));
+    } else if (every === 'once') {   // one-time task: judged in the week it was due; left out before that, and shown as overdue after it until done
+      const on = t.dueDate, mins = minutes(t.due), hit = mine.filter(e => e.period === on);
+      if (!on || on < START || on > week.end) continue;
+      Object.assign(row, { by: nice(on) + (mins === null ? '' : ' ' + clock(mins)), due: [judge(hit[0], on, mins)], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(hit) });
+      if (on >= week.start) rows.push(row); else if (!hit.length) later.push(Object.assign(row, { open: true, past: true }));
     } else {   // the month or quarter the week started in, so one that ends midweek is judged after its last day
       const p = periodStart(week.start, every), hit = mine.filter(e => e.period === p), due = dueDate(t, p), one = judge(hit[goal - 1], due, null);
       if (one.state === 'missed' && hit.length) one.state = 'part';
@@ -133,7 +140,7 @@ function render(r) {
   const number = x => `<div style="margin:0 0 6px"><div style="font-size:12px;color:${GREY}">${esc(x.label)}${x.target ? `, target ${esc(x.target)}` : ''}</div>`
     + ST.map(st => `<div style="font-size:13px">${st}: ${strong(x[st].text + (x[st].met === null ? '' : x[st].met ? ' ✓' : ' ✗'), x[st].met === null ? '#101828' : x[st].met ? GREEN : RED)}${x[st].note ? ` <span style="font-size:12px;color:${GREY}">${esc(x[st].note)}</span>` : ''}</div>`).join('') + '</div>';
   const numbers = id => r.results.filter(x => x.tasks.includes(id)).map(number).join('');
-  const said = t => t.notes.map(x => small(`${esc(x.day)}: ${esc(x.note)}`)).join('');
+  const said = t => t.notes.map(x => `<div style="margin:6px 0 0;padding:4px 0 4px 10px;border-left:3px solid #98A2B3;font-size:13px;line-height:1.45;color:#101828"><b>Note, ${esc(x.day)}:</b> ${esc(x.note).replace(/\n/g, '<br>')}</div>`).join('');
 
   let h = r.tasks && c.due ? `<p style="font-size:18px;margin:0 0 4px;color:#101828">${esc(r.who)} did <b>${c.ontime} of ${c.due}</b> tasks on time (${share}%)</p>`
     + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">${r.tasks ? `Check-offs began ${nice(START)}, so this week shows the numbers only` : 'The check-offs could not be read, so this shows the numbers only'}</p>`;
@@ -143,8 +150,8 @@ function render(r) {
   if (r.tasks && r.tasks.rows.length) {
     const l = r.tasks.rows, sections = [...new Set(l.map(t => t.section))];
     h += h2('Every task') + table([['Task', '40%'], ['Done on time?', '25%'], ['Result', '35%']], sections.map(s => `<tr><td colspan="3" style="padding:16px 0 5px;font-size:13px;font-weight:600;color:#101828">${esc(s)}</td></tr>` + l.filter(t => t.section === s).map(t => { const v = verdict(t);
-      return `<tr>${td(esc(t.text) + small(`${t.catchUpFor ? 'Catch-up' : { day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly' }[t.every]}${t.by ? `, due ${esc(t.by)}` : ''}`) + said(t))}${td(strong(v.text, v.color) + v.detail.map(x => small(esc(x))).join(''))}${td(numbers(t.id))}</tr>`; }).join('')).join(''));
-    if (r.tasks.later.length) h += h2('Monthly and quarterly, not due this week') + table([['Task', '40%'], ['So far', '25%'], ['Result', '35%']], r.tasks.later.map(t => `<tr>${td(esc(t.text) + small(`${t.every === 'month' ? 'Monthly' : 'Quarterly'}, due ${esc(t.by)}`) + said(t))}${td(t.open ? (t.past ? strong('Overdue', RED) : 'Open') : strong('Done', GREEN) + small(esc(t.days.join(', '))))}${td(numbers(t.id))}</tr>`).join(''));
+      return `<tr>${td(esc(t.text) + small(`${t.catchUpFor ? 'Catch-up' : { day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly', once: 'One time' }[t.every]}${t.by ? `, due ${esc(t.by)}` : ''}`) + said(t))}${td(strong(v.text, v.color) + v.detail.map(x => small(esc(x))).join(''))}${td(numbers(t.id))}</tr>`; }).join('')).join(''));
+    if (r.tasks.later.length) h += h2('Not due this week, or overdue from before') + table([['Task', '40%'], ['So far', '25%'], ['Result', '35%']], r.tasks.later.map(t => `<tr>${td(esc(t.text) + small(`${{ month: 'Monthly', quarter: 'Quarterly', once: 'One time' }[t.every]}, due ${esc(t.by)}`) + said(t))}${td(t.open ? (t.past ? strong('Overdue', RED) : 'Open') : strong('Done', GREEN) + small(esc(t.days.join(', '))))}${td(numbers(t.id))}</tr>`).join(''));
   }
   if (r.other.length) h += h2(r.tasks ? 'Numbers for ongoing duties' : 'Numbers') + r.other.map(number).join('');
   h += h2('About these numbers') + ul([
