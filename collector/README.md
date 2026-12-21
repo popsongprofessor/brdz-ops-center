@@ -104,6 +104,7 @@ sink's `READ_SHEETS` and shared to brdzstummec as Viewer, then `OPS_REPORT=live`
 ## Daily Dispatcher report
 
 When dispatch presses Submit on the Dispatcher checklist, `src/dispatch-report.js` (looks once a minute, both stations) emails that station's day to the
-addresses in the sink's `DISPATCH_REPORT_TO` property, then texts `DISPATCH_TEXT_TO` that it is there. One report per station per day; no Submit, no report.
+addresses in the sink's `DISPATCH_REPORT_TO` property, then texts `DISPATCH_TEXT_TO` that it is there. One report per station per day. With no Submit by 11:30 PM
+station time, it goes out as filled out so far and says it was not submitted (not on no-route days).
 Setup: `REPORT_KEY` as above, the current `CollectorSink.gs` deployed with `DISPATCH_REPORT_TO` set, then `DISPATCH_REPORT=live`.
 Look at one without sending: `node src/main.js --once dispatch-report DII5` (today's page so far, kept in `DATA_DIR/dispatch-report/`).
