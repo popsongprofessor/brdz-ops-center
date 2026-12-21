@@ -107,7 +107,8 @@ test('ops report: weekend catch-up on the next Sunday belongs to the week it cov
   const T = (start, entries) => V.tasks({ entries, tasks: list }, { start, end: R.addDays(start, 6) }, noRouteDay).rows;
   const tick = (id, d, h) => ({ id, period: d, at: at(d, h) });
   const jan = T('2027-01-03', [tick('m-rts', '2027-01-03', '21:00'), tick('m-rts-cu', '2027-01-03', '14:00'), tick('m-rts', '2027-01-10', '21:00'), tick('m-rts-cu', '2027-01-10', '15:30')]);
-  assert.deepStrictEqual(jan.map(r => r.due.map(x => x.date + ' ' + x.state)), [['2027-01-03 ontime', '2027-01-04 missed', '2027-01-05 missed', '2027-01-06 missed', '2027-01-07 missed'], ['2027-01-10 late']]);
+  assert.deepStrictEqual(jan.map(r => r.due.map(x => x.date + ' ' + x.state)), [['2027-01-03 ontime', '2027-01-04 missed', '2027-01-05 missed', '2027-01-06 missed', '2027-01-07 missed', '2027-01-10 late']]);
+  assert.match(V.render(V.build({ week: { start: '2027-01-03', end: '2027-01-09', week: 1 }, cortex: {} }, { tasks: list, entries: [tick('m-rts-cu', '2027-01-10', '15:30')] }, { noRouteDay })).html, /Late: Fri\/Sat catch-up \(3:30 PM\)/);
   assert.deepStrictEqual(T('2026-12-20', []).map(r => r.id), ['m-rts']);   // Dec 25 and 26: no routes, nothing to catch up
 });
 
