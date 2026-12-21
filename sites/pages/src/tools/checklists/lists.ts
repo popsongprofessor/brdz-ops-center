@@ -101,6 +101,7 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-rts-coaching', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All in-person coaching complete' },
   { id: 'd-vans-clean', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'All vans clean' },
   { id: 'd-clock-out', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Clock drivers out by their projected RTS time' },
+  { id: 'd-signout-upload', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Upload the sign-out sheet to the timecard channels' },
   { id: 'd-love-letter', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Post the Love Letter within 15 minutes of the last driver signing out', link: '/dispatch/love-letter' },
 
   // Standing rules: apply all day, every day. Ticked once a day to show they were looked over.
@@ -221,7 +222,7 @@ const DISPATCHER_DII4_DUE: Record<string, string> = {
   'd-cart': '19:00', 'd-rescues': '20:00',
   'd-ld-rts': '20:30', 'd-ld-inside': '21:30', 'd-ld-leaves': '21:45',
   'd-rts-coaching': '22:30', 'd-close-out': '22:30', 'd-vans-clean': '22:30', 'd-clock-out': '22:30', 'd-love-letter': '22:30',
-  'd-ongoing-review': '22:30', 'd-netradyne-fixed': '22:30',
+  'd-ongoing-review': '22:30', 'd-netradyne-fixed': '22:30', 'd-signout-upload': '22:30',
 }
 
 /** The starting list in code for a station (station matters only for the Dispatcher list). */
