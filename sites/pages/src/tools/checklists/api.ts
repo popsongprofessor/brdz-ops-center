@@ -2,7 +2,7 @@ import type { StationId } from '../../config/stations'
 
 /** Dispatcher lists are per station; the role lists cover both stations ('ALL'). */
 export type Scope = StationId | 'ALL'
-import type { ChecklistItem, Done, ListId } from './lists'
+import { cleanList, type ChecklistItem, type Done, type ListId } from './lists'
 
 /* Shared storage is /api/checklist (Cloudflare KV). Until that is switched on, or when it can't be
    reached, check-offs and edited lists save on this device only and the page says so. */
@@ -10,11 +10,14 @@ import type { ChecklistItem, Done, ListId } from './lists'
 export interface Loaded {
   done: Record<string, Done>
   items: ChecklistItem[] | null
+  /** Tasks the owner added with "Add task" (kept apart from the list). */
+  added: ChecklistItem[]
   shared: boolean
 }
 
 const localDone = (st: Scope, d: string, l: ListId) => `brdzChecklist:done:${st}:${d}:${l}`
 const localList = (st: Scope, l: ListId) => `brdzChecklist:list:${st}:${l}`
+const localAdded = (st: Scope, l: ListId) => `brdzChecklist:added:${st}:${l}`
 
 function readJson<T>(key: string, fallback: T): T {
   try { return (JSON.parse(localStorage.getItem(key) || 'null') as T | null) ?? fallback } catch { return fallback }
@@ -42,9 +45,9 @@ export async function loadChecklist(station: Scope, date: string, list: ListId):
   const q = new URLSearchParams({ station, date, list }).toString()
   const body = await call(undefined, `?${q}`)
   if (!body) {
-    return { done: readJson(localDone(station, date, list), {}), items: readJson<ChecklistItem[] | null>(localList(station, list), null), shared: false }
+    return { done: readJson(localDone(station, date, list), {}), items: readJson<ChecklistItem[] | null>(localList(station, list), null), added: readJson<ChecklistItem[]>(localAdded(station, list), []), shared: false }
   }
-  return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, shared: true }
+  return { done: (body.done as Record<string, Done>) || {}, items: (body.items as ChecklistItem[] | null) || null, added: (body.added as ChecklistItem[]) || [], shared: true }
 }
 
 const post = (payload: Record<string, unknown>, extra: Record<string, string> = {}) =>
@@ -97,3 +100,24 @@ export async function saveList(station: Scope, list: ListId, items: ChecklistIte
 const NAME_KEY = 'brdzChecklist:name'
 export function savedName(): string { try { return localStorage.getItem(NAME_KEY) || '' } catch { return '' } }
 export function rememberName(name: string) { try { localStorage.setItem(NAME_KEY, name) } catch { /* blocked */ } }
+
+/** Owner only: add one task (server gives it an id), or delete an added task. Returns the added tasks. */
+export async function addTask(station: Scope, list: ListId, item: Partial<ChecklistItem>, shared: boolean): Promise<ChecklistItem[]> {
+  if (shared) {
+    const body = await post({ action: 'add-task', station, list, item }, { 'X-Owner-Pin': ownerPin() })
+    if (body) return (body.added as ChecklistItem[]) || []
+  }
+  const next = [...readJson<ChecklistItem[]>(localAdded(station, list), []), ...cleanList([{ ...item, id: `a-${Date.now().toString(36)}` } as ChecklistItem])]
+  writeJson(localAdded(station, list), next)
+  return next
+}
+
+export async function removeTask(station: Scope, list: ListId, id: string, shared: boolean): Promise<ChecklistItem[]> {
+  if (shared) {
+    const body = await post({ action: 'remove-task', station, list, id }, { 'X-Owner-Pin': ownerPin() })
+    if (body) return (body.added as ChecklistItem[]) || []
+  }
+  const next = readJson<ChecklistItem[]>(localAdded(station, list), []).filter((it) => it.id !== id)
+  writeJson(localAdded(station, list), next)
+  return next
+}
