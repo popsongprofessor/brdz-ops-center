@@ -244,6 +244,22 @@ describe('checklist function', () => {
     expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
   })
 
+  it('end-of-day submit: once per station and day, first one wins, cheap check', async () => {
+    const env = { CHECKLISTS: fakeKv() }
+    const sub = (by: string, station = 'DII5') => onRequestPost({ request: post({ action: 'submit', station, date: '2026-12-21', list: 'dispatcher', by, note: 'Smooth day' }), env })
+    expect((await onRequestPost({ request: post({ action: 'submit', station: 'ALL', date: '2026-12-21', list: 'ops-manager', by: 'A' }), env })).status).toBe(400)
+    expect((await sub(' ')).status).toBe(400)
+    const first = await (await sub('Gerardo')).json()
+    expect(first.submitted).toMatchObject({ by: 'Gerardo', note: 'Smooth day' })
+    const again = await (await sub('Preston')).json()
+    expect(again).toMatchObject({ already: true, submitted: { by: 'Gerardo' } })
+    const check = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&date=2026-12-21&submitted=1'), env })).json()
+    expect(check).toEqual({ submitted: first.submitted })
+    expect(await (await onRequestGet({ request: get('station=DII4&list=dispatcher&date=2026-12-21&submitted=1'), env })).json()).toEqual({ submitted: null })
+    const day = await (await onRequestGet({ request: get('station=DII5&list=dispatcher&date=2026-12-21'), env })).json()
+    expect(day.submitted.by).toBe('Gerardo')
+  })
+
   it('keeps a write-up and an entered completion time', async () => {
     const env = { CHECKLISTS: fakeKv() }
     const at = Date.now() - 2 * 24 * 3600e3
@@ -350,9 +366,9 @@ describe('checklist page', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/checklists/dispatcher']}><AppRoutes /></MemoryRouter>)
     expect(await screen.findByText(/save on this device only/)).toBeInTheDocument()
-    const box = screen.getByRole('checkbox', { name: /Build the 9mo plan/ })
+    const box = screen.getByRole('checkbox', { name: /Offer VTO/ })
     await user.click(box)
-    await user.type(screen.getByLabelText(/Write-up/), 'Plan built')
+    await user.type(screen.getByLabelText(/Write-up/), 'Offer posted')
     await user.click(screen.getByRole('button', { name: 'Mark done' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/Type your name at the top/)
     expect(box).not.toBeChecked()
@@ -360,7 +376,7 @@ describe('checklist page', () => {
     await user.click(screen.getByRole('button', { name: 'Mark done' }))
     await waitFor(() => expect(box).toBeChecked())
     expect(screen.getByText(/by Sam Lee/)).toBeInTheDocument()
-    expect(screen.getByText('Plan built')).toBeInTheDocument()
+    expect(screen.getByText('Offer posted')).toBeInTheDocument()
     expect(Object.keys(localStorage).some((k) => k.startsWith('brdzChecklist:done:'))).toBe(true)
   })
 

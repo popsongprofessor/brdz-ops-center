@@ -18,6 +18,8 @@
  *      { action: 'add-task', station, list, item }   (owner; item: text, section, every, due, dueDate, ...)
  *      { action: 'remove-task', station, list, id }  (owner)
  *      GET results also carry added: [...] (the owner's added tasks); the range read's tasks include them.
+ *      { action: 'submit', station, date, list: 'dispatcher', by, note? }  (end of day; first one wins)
+ *      GET ...&date=D&submitted=1 -> { submitted: { by, at, note? } | null }  (one KV get)
  *      { action: 'owner-check' }                        (is the X-Owner-Pin header right?)
  *
  * Runs behind the site PIN (functions/_middleware.js). Only the owner may change a list (Clifford,
@@ -48,6 +50,9 @@ const okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))
 const okId = (id) => /^[\w-]{1,40}(\.\d{1,3})?$/.test(String(id || ''))   // "id" or "id.N" (Nth tick of a counted task)
 const doneKey = (s, d, l, id) => `done:${s}:${d}:${l}:${id || ''}`
 const listKey = (s, l) => `list:${s}:${l}`
+// End-of-day submit (Dispatcher): one per station and day; the first one wins. The Mac mini sends the report.
+const SUBMIT_LISTS = new Set(['dispatcher'])
+const submitKey = (s, d, l) => `submit:${s}:${d}:${l}`
 // Tasks the owner added with "Add task" (mostly one-time tasks). Kept apart from the list so changes to the
 // starting list in code still show (Clifford, 2026-12-21).
 const addedKey = (s, l) => `added:${s}:${l}`
@@ -90,6 +95,8 @@ export async function onRequestGet({ request, env }) {
     return json({ entries, items: edited, added, tasks: [...(edited || resolveList(b.list, null)), ...added] })
   }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
+  const submitted = SUBMIT_LISTS.has(b.list) ? (await env.CHECKLISTS.get(submitKey(b.station, q.date, b.list), 'json')) || null : null
+  if (q.submitted === '1') return json({ submitted })   // cheap check: one KV get, no list call
   const done = {}
   let cursor
   do {
@@ -101,7 +108,7 @@ export async function onRequestGet({ request, env }) {
     }
     cursor = page.list_complete ? undefined : page.cursor
   } while (cursor)
-  return json({ done, items: await readList(env, b), added: await readAdded(env, b) })
+  return json({ done, items: await readList(env, b), added: await readAdded(env, b), ...(SUBMIT_LISTS.has(b.list) ? { submitted } : {}) })
 }
 
 async function sha(text) {
@@ -162,6 +169,20 @@ export async function onRequestPost({ request, env }) {
     }
     await env.CHECKLISTS.put(addedKey(b.station, b.list), JSON.stringify(next))
     return json({ ok: true, added: next })
+  }
+
+  if (p.action === 'submit') {
+    if (!SUBMIT_LISTS.has(b.list)) return json({ error: 'this list has no end-of-day submit' }, 400)
+    if (!okDate(p.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
+    const by = String(p.by || '').trim().slice(0, 40)
+    if (!by) return json({ error: 'say who is submitting' }, 400)
+    const key = submitKey(b.station, p.date, b.list)
+    const have = await env.CHECKLISTS.get(key, 'json')
+    if (have) return json({ ok: true, already: true, submitted: have })
+    const note = String(p.note || '').trim().slice(0, 600)
+    const rec = { by, at: Date.now(), ...(note ? { note } : {}) }
+    await env.CHECKLISTS.put(key, JSON.stringify(rec), { expirationTtl: KEEP_S })
+    return json({ ok: true, submitted: rec })
   }
 
   if (p.action === 'save-list') {
