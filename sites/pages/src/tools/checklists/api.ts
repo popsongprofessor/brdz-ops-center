@@ -68,10 +68,11 @@ export async function checkOwnerPin(pin: string): Promise<string> {
   }
 }
 
-export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean): Promise<Done | null> {
-  const rec: Done = { by, at: Date.now() }
+export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean, extra: { note?: string; at?: number } = {}): Promise<Done | null> {
+  const note = (extra.note || '').trim()
+  const rec: Done = { by, at: extra.at || Date.now(), ...(note ? { note } : {}) }
   if (shared) {
-    const body = await post({ action: 'check', station, date, list, id, by })
+    const body = await post({ action: 'check', station, date, list, id, by, ...(note ? { note } : {}), ...(extra.at ? { at: extra.at } : {}) })
     if (body) return (body.done as Done) || rec
   }
   const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
