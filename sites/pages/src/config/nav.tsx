@@ -16,11 +16,11 @@ export const DEPARTMENTS: Dept[] = [
   { id: 'onboarding', name: 'Onboarding', desc: 'New-hire paperwork, training and ride-alongs', to: '/onboarding', live: true, icon: <OnboardingIcon /> },
   { id: 'dispatch', name: 'Dispatch', desc: 'Daily roster, routes, rescues and call-outs', to: '/dispatch', live: true, icon: <DispatchIcon /> },
   { id: 'planning', name: 'Planning', desc: 'Schedules, forecasts and weekly planning', to: '/planning', live: true, icon: <PlanningIcon /> },
+  { id: 'checklists', name: 'Checklists', desc: 'Daily task lists for dispatchers, managers and coordinators', to: '/checklists', live: true, icon: <ChecklistIcon /> },
 ]
 
 export const DISPATCH_TOOLS: Dept[] = [
   { id: 'board', name: 'Daily Dispatch Board', desc: 'The whole day in one place: roster, time off and backups, swaps, stamped route sheets and stand-up times', to: '/dispatch/board', live: true, icon: <DispatchIcon /> },
-  { id: 'checklists', name: 'Daily Checklists', desc: 'Dispatcher and Manager task lists: tick each task, see what is done and what is late', to: '/dispatch/checklists', live: true, icon: <ChecklistIcon /> },
   { id: 'dvic', name: 'DVIC 90-Second Compliance', desc: "Today's pre-trip inspections", to: '/dispatch/dvic', live: true, icon: <DvicIcon /> },
   { id: 'late-rts', name: 'Late RTS Risk', desc: "Possible sweeper areas, and who's at risk on the road", to: '/dispatch/late-rts', live: true, icon: <LateIcon /> },
   { id: 'edv-map', name: 'EDV Mileage Map', desc: "Today's EDV routes by planned miles, van charge and long-route picks", to: '/dispatch/edv-map', live: true, icon: <EdvIcon /> },

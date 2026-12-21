@@ -25,11 +25,11 @@ const get = (q: string) => new Request(`https://x.test/api/checklist?${q}`)
 describe('checklist logic', () => {
   it('knows the weekday and filters weekly items', () => {
     expect(weekday('2026-12-21')).toBe(1) // Monday
-    const mon = itemsFor(DEFAULT_LISTS.manager, '2026-12-21').map((i) => i.id)
-    const tue = itemsFor(DEFAULT_LISTS.manager, '2026-12-22').map((i) => i.id)
+    const mon = itemsFor(DEFAULT_LISTS['ops-manager'], '2026-12-21').map((i) => i.id)
+    const tue = itemsFor(DEFAULT_LISTS['ops-manager'], '2026-12-22').map((i) => i.id)
     expect(mon).toContain('m-offers')
-    expect(mon).not.toContain('m-writeups')
-    expect(tue).toContain('m-writeups')
+    expect(mon).not.toContain('m-vans')
+    expect(tue).not.toContain('m-offers')
   })
 
   it('marks late, due soon and done items', () => {
@@ -83,15 +83,17 @@ describe('checklist function', () => {
     expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'dispatcher', id: 'x', by: ' ' }), env })).status).toBe(400)
     expect((await onRequestPost({ request: post({ action: 'check', station: 'DII9', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
     expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'boss', id: 'x', by: 'A' }), env })).status).toBe(400)
+    expect((await onRequestPost({ request: post({ action: 'check', station: 'DII4', date: '2026-12-21', list: 'ops-manager', id: 'x', by: 'A' }), env })).status).toBe(400)
+    expect((await onRequestPost({ request: post({ action: 'check', station: 'ALL', date: '2026-12-21', list: 'dispatcher', id: 'x', by: 'A' }), env })).status).toBe(400)
   })
 
   it('saves and resets an edited list', async () => {
     const env = { CHECKLISTS: fakeKv() }
-    await onRequestPost({ request: post({ action: 'save-list', station: 'DII5', list: 'manager', items: [{ id: 'a', section: 'Daily', text: 'Walk the lot' }] }), env })
-    let body = await (await onRequestGet({ request: get('station=DII5&date=2026-12-21&list=manager'), env })).json()
+    await onRequestPost({ request: post({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [{ id: 'a', section: 'Daily', text: 'Walk the lot' }] }), env })
+    let body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
     expect(body.items).toEqual([{ id: 'a', section: 'Daily', text: 'Walk the lot' }])
-    await onRequestPost({ request: post({ action: 'save-list', station: 'DII5', list: 'manager', items: [] }), env })
-    body = await (await onRequestGet({ request: get('station=DII5&date=2026-12-21&list=manager'), env })).json()
+    await onRequestPost({ request: post({ action: 'save-list', station: 'ALL', list: 'ops-manager', items: [] }), env })
+    body = await (await onRequestGet({ request: get('station=ALL&date=2026-12-21&list=ops-manager'), env })).json()
     expect(body.items).toBeNull()
   })
 })
@@ -100,16 +102,28 @@ describe('checklist page', () => {
   beforeEach(() => { localStorage.clear() })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('is on the Dispatch hub', () => {
+  it('is its own category on the home page with four checklists', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } })))
+    const { unmount } = render(<MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: /Checklists/ })).toHaveAttribute('href', '/checklists')
+    unmount()
+    render(<MemoryRouter initialEntries={['/checklists']}><AppRoutes /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: /Ops Manager Checklist/ })).toHaveAttribute('href', '/checklists/ops-manager')
+    expect(screen.getByRole('link', { name: /^Dispatcher Checklist/ })).toHaveAttribute('href', '/checklists/dispatcher')
+    expect(screen.getByRole('link', { name: /Performance Coordinator Checklist.*Soon/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /HR Manager Checklist.*Soon/ })).toBeInTheDocument()
+  })
+
+  it('moved off the Dispatch hub', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } })))
     render(<MemoryRouter initialEntries={['/dispatch']}><AppRoutes /></MemoryRouter>)
-    expect(screen.getByRole('link', { name: /Daily Checklists/ })).toHaveAttribute('href', '/dispatch/checklists')
+    expect(screen.queryByRole('link', { name: /Checklist/ })).not.toBeInTheDocument()
   })
 
   it('saves on this device when shared storage is off, and needs a name to tick', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'off', setup: true }), { status: 503, headers: { 'Content-Type': 'application/json' } })))
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/dispatch/checklists']}><AppRoutes /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/checklists/dispatcher']}><AppRoutes /></MemoryRouter>)
     expect(await screen.findByText(/save on this device only/)).toBeInTheDocument()
     const box = screen.getByRole('checkbox', { name: /Stamp and print the route sheets/ })
     await user.click(box)
@@ -122,11 +136,14 @@ describe('checklist page', () => {
     expect(Object.keys(localStorage).some((k) => k.startsWith('brdzChecklist:done:'))).toBe(true)
   })
 
-  it('shows the Manager list with the dispatcher progress', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ done: {}, items: null }), { headers: { 'Content-Type': 'application/json' } })))
-    render(<MemoryRouter initialEntries={['/dispatch/checklists?list=manager']}><AppRoutes /></MemoryRouter>)
-    expect(await screen.findByText(/Review HR Flags from Discord/)).toBeInTheDocument()
-    expect(await screen.findByText(/Dispatcher checklist · /)).toBeInTheDocument()
+  it('shows the Ops Manager list with both dispatcher lists', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => { urls.push(u); return new Response(JSON.stringify({ done: {}, items: null }), { headers: { 'Content-Type': 'application/json' } }) }))
+    render(<MemoryRouter initialEntries={['/checklists/ops-manager']}><AppRoutes /></MemoryRouter>)
+    expect(await screen.findByText(/Review Vehicle Flags from Discord/)).toBeInTheDocument()
+    expect(await screen.findByText(/Dispatcher checklist · DII4 today/)).toBeInTheDocument()
+    expect(await screen.findByText(/Dispatcher checklist · DII5 today/)).toBeInTheDocument()
+    expect(urls.some((u) => u.includes('station=ALL') && u.includes('list=ops-manager'))).toBe(true)
     expect(screen.queryByText(/save on this device only/)).not.toBeInTheDocument()
   })
 })

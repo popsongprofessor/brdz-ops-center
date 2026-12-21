@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { STATIONS, STATION_IDS, type StationId } from '../../config/stations'
 import { useStation } from '../../context/StationContext'
 import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { clock, localMinutes, longDate, todayIn } from '../../lib/time'
-import { clearDone, loadChecklist, rememberName, saveList, savedName, setDone } from './api'
+import { NotFoundPage } from '../../pages/ComingSoonPage'
+import { clearDone, loadChecklist, rememberName, saveList, savedName, setDone, type Scope } from './api'
 import {
-  cleanList, DAY_SHORT, DEFAULT_LISTS, dueLabel, itemsFor, itemState, LIST_NAMES, sections, summary,
+  checklistDef, cleanList, DAY_SHORT, DEFAULT_LISTS, dueLabel, itemsFor, itemState, sections, SHARED_TZ, summary,
   type ChecklistItem, type Done, type ItemState, type ListId,
 } from './lists'
 
-/* Daily Dispatcher and Manager checklists. One list per station and role; each tick records who and when. */
+/* One checklist page per role (Checklists category). Each tick records who and when.
+   The Dispatcher list follows the site's DII4 / DII5 toggle; the role lists cover both stations. */
 
 const TOOL_LINKS: { to: string; name: string }[] = [
   { to: '/dispatch/board', name: 'Daily Dispatch Board' },
@@ -43,7 +45,7 @@ function addDays(iso: string, n: number): string {
 
 interface ListData { items: ChecklistItem[]; custom: boolean; done: Record<string, Done>; shared: boolean }
 
-function useList(station: StationId, date: string, list: ListId, tick: number, enabled = true) {
+function useList(station: Scope, date: string, list: ListId, tick: number, enabled = true) {
   const [data, setData] = useState<ListData | null>(null)
   const [error, setError] = useState('')
   const reload = useCallback(async () => {
@@ -61,12 +63,12 @@ function useList(station: StationId, date: string, list: ListId, tick: number, e
 }
 
 export function ChecklistPage() {
-  const { station: ctxStation } = useStation()
-  const [params, setParams] = useSearchParams()
-  const list: ListId = params.get('list') === 'manager' ? 'manager' : 'dispatcher'
-  const [station, setStation] = useState<StationId>(ctxStation)
-  useEffect(() => setStation(ctxStation), [ctxStation])
-  const tz = STATIONS[station].tz
+  const { list: listParam } = useParams()
+  const def = checklistDef(listParam)
+  const { station: ctxStation, setStation } = useStation()
+  const list: ListId = def?.id || 'ops-manager'
+  const scope: Scope = def?.perStation ? ctxStation : 'ALL'
+  const { tz, zone } = def?.perStation ? STATIONS[ctxStation] : SHARED_TZ
   const [now, setNow] = useState(() => Date.now())
   const today = todayIn(tz, now)
   const [date, setDate] = useState(today)
@@ -81,14 +83,27 @@ export function ChecklistPage() {
   const [busy, setBusy] = useState('')
   const [editing, setEditing] = useState<ChecklistItem[] | null>(null)
   const [saveError, setSaveError] = useState('')
+  useEffect(() => { setEditing(null); setSaveError('') }, [list, scope])
 
-  const main = useList(station, date, list, tick)
-  const dispatcher = useList(station, date, 'dispatcher', tick, list === 'manager')
+  const main = useList(scope, date, list, tick, !!def?.live)
   const nowMinutes = localMinutes(now, tz)
+
+  if (!def) return <NotFoundPage />
+  const crumbs = <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Checklists', to: '/checklists' }, { label: def.name }]} />
+  if (!def.live) {
+    return (
+      <>
+        {crumbs}
+        <h2 className="text-[22px] font-extrabold">{def.name}</h2>
+        <Note>Coming soon. The Ops Manager checklist is being built first.</Note>
+      </>
+    )
+  }
 
   const items = main.data ? itemsFor(main.data.items, date) : []
   const done = main.data?.done || {}
   const sum = summary(items, done, date, today, nowMinutes)
+  const where = def.perStation ? ctxStation : 'both stations'
 
   async function toggle(item: ChecklistItem) {
     if (!main.data) return
@@ -99,11 +114,11 @@ export function ChecklistPage() {
     setBusy(item.id)
     try {
       if (isDone) {
-        await clearDone(station, date, list, item.id, main.data.shared)
+        await clearDone(scope, date, list, item.id, main.data.shared)
         main.setData((d) => { if (!d) return d; const next = { ...d.done }; delete next[item.id]; return { ...d, done: next } })
       } else {
         rememberName(who)
-        const rec = await setDone(station, date, list, item.id, who, main.data.shared)
+        const rec = await setDone(scope, date, list, item.id, who, main.data.shared)
         if (rec) main.setData((d) => (d ? { ...d, done: { ...d.done, [item.id]: rec } } : d))
       }
     } catch (err) {
@@ -117,8 +132,7 @@ export function ChecklistPage() {
     if (!main.data) return
     setSaveError('')
     try {
-      const cleaned = next ? cleanList(next) : null
-      await saveList(station, list, cleaned, main.data.shared)
+      await saveList(scope, list, next ? cleanList(next) : null, main.data.shared)
       setEditing(null)
       await main.reload()
     } catch (err) {
@@ -126,36 +140,21 @@ export function ChecklistPage() {
     }
   }
 
-  const tab = (id: ListId) => (
-    <button
-      key={id}
-      type="button"
-      className={list === id ? btnPrimary : btn}
-      aria-pressed={list === id}
-      onClick={() => { setEditing(null); setParams((p) => { const n = new URLSearchParams(p); if (id === 'manager') n.set('list', 'manager'); else n.delete('list'); return n }, { replace: true }) }}
-    >
-      {LIST_NAMES[id]}
-    </button>
-  )
-
-  const dItems = dispatcher.data ? itemsFor(dispatcher.data.items, date) : []
-  const dSum = summary(dItems, dispatcher.data?.done || {}, date, today, nowMinutes)
-  const dLate = dItems.filter((it) => itemState(it, dispatcher.data?.done[it.id], date, today, nowMinutes) === 'late')
-
   return (
     <>
-      <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Dispatch', to: '/dispatch' }, { label: 'Daily Checklists' }]} />
-      <h2 className="text-[22px] font-extrabold">Daily Checklists · {station}</h2>
-      <p className="mb-4 max-w-3xl text-[var(--br-muted)]">Tick each task when it's done. Each tick saves your name and the time. Times are {station} local ({STATIONS[station].zone}).</p>
+      {crumbs}
+      <h2 className="text-[22px] font-extrabold">{def.name}{def.perStation ? ` · ${ctxStation}` : ''}</h2>
+      <p className="mb-4 max-w-3xl text-[var(--br-muted)]">Tick each task when it's done. Each tick saves your name and the time. Times are {def.perStation ? `${ctxStation} local` : 'Eastern'} ({zone}).</p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {tab('dispatcher')}
-        {tab('manager')}
-        <span className="mx-2 h-6 w-px bg-[var(--br-line)]" />
-        {STATION_IDS.map((s) => (
-          <button key={s} type="button" className={s === station ? btnPrimary : btn} aria-pressed={s === station} onClick={() => setStation(s)}>{s}</button>
-        ))}
-        <span className="mx-2 h-6 w-px bg-[var(--br-line)]" />
+        {def.perStation ? (
+          <>
+            {STATION_IDS.map((s) => (
+              <button key={s} type="button" className={s === ctxStation ? btnPrimary : btn} aria-pressed={s === ctxStation} onClick={() => setStation(s)}>{s}</button>
+            ))}
+            <span className="mx-2 h-6 w-px bg-[var(--br-line)]" />
+          </>
+        ) : null}
         <button type="button" className={btn} aria-label="Previous day" onClick={() => setDate((d) => addDays(d, -1))}>‹</button>
         <input type="date" className="rounded-lg border border-[var(--br-line)] px-2 py-1.5 text-sm" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Date" />
         <button type="button" className={btn} aria-label="Next day" disabled={date >= today} onClick={() => setDate((d) => addDays(d, 1))}>›</button>
@@ -178,14 +177,9 @@ export function ChecklistPage() {
       {main.error ? <Note kind="bad">Couldn't load the checklist: {main.error}</Note> : null}
       {saveError ? <Note kind="bad">{saveError}</Note> : null}
 
-      {list === 'manager' && dispatcher.data ? (
-        <div className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white px-4 py-3">
-          <div className="text-[13px] font-bold uppercase tracking-wide text-[var(--br-muted)]">Dispatcher checklist · {station}</div>
-          <div className="mt-1 text-lg font-extrabold">
-            {dSum.complete} of {dSum.total} done{dSum.late ? <span className="text-[var(--br-bad)]"> · {dSum.late} late</span> : null}
-          </div>
-          {dLate.length ? <ul className="mt-1 list-disc pl-5 text-sm text-[var(--br-bad)]">{dLate.map((it) => <li key={it.id}>{dueLabel(it.due)} · {it.text}</li>)}</ul> : null}
-          <Link to="/dispatch/checklists" className="mt-1 inline-block text-sm font-semibold text-[var(--br-red)]">Open the dispatcher list</Link>
+      {list === 'ops-manager' ? (
+        <div className="mb-5 grid gap-3 sm:grid-cols-2">
+          {STATION_IDS.map((s) => <DispatcherProgress key={s} station={s} tick={tick} now={now} />)}
         </div>
       ) : null}
 
@@ -195,7 +189,7 @@ export function ChecklistPage() {
           onChange={setEditing}
           onCancel={() => setEditing(null)}
           onSave={() => void saveEdit(editing)}
-          onReset={() => { if (window.confirm(`Put the ${LIST_NAMES[list]} list for ${station} back to the starting list?`)) void saveEdit(null) }}
+          onReset={() => { if (window.confirm(`Put the ${def.name}${def.perStation ? ` for ${ctxStation}` : ''} back to the starting list?`)) void saveEdit(null) }}
         />
       ) : main.data ? (
         <>
@@ -236,13 +230,39 @@ export function ChecklistPage() {
           ))}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={btn} onClick={() => setEditing(main.data!.items.map((it) => ({ ...it })))}>Edit list</button>
-            <span className="text-sm text-[var(--br-muted)]">{main.data.custom ? `Edited list for ${station}.` : 'Starting list.'} Changes apply to {station} from now on.</span>
+            <span className="text-sm text-[var(--br-muted)]">{main.data.custom ? 'Edited list.' : 'Starting list.'} Changes apply to {where} from now on.</span>
           </div>
         </>
       ) : (
         <Note>Loading…</Note>
       )}
     </>
+  )
+}
+
+/** Today's Dispatcher checklist progress for one station, shown on the Ops Manager list. */
+function DispatcherProgress({ station, tick, now }: { station: StationId; tick: number; now: number }) {
+  const { setStation } = useStation()
+  const tz = STATIONS[station].tz
+  const today = todayIn(tz, now)
+  const { data } = useList(station, today, 'dispatcher', tick)
+  const nowMinutes = localMinutes(now, tz)
+  const items = data ? itemsFor(data.items, today) : []
+  const sum = summary(items, data?.done || {}, today, today, nowMinutes)
+  const late = items.filter((it) => itemState(it, data?.done[it.id], today, today, nowMinutes) === 'late')
+  return (
+    <div className="rounded-[14px] border border-[var(--br-line)] bg-white px-4 py-3">
+      <div className="text-[13px] font-bold uppercase tracking-wide text-[var(--br-muted)]">Dispatcher checklist · {station} today</div>
+      {data ? (
+        <>
+          <div className="mt-1 text-lg font-extrabold">
+            {sum.complete} of {sum.total} done{sum.late ? <span className="text-[var(--br-bad)]"> · {sum.late} late</span> : null}
+          </div>
+          {late.length ? <ul className="mt-1 list-disc pl-5 text-sm text-[var(--br-bad)]">{late.slice(-5).map((it) => <li key={it.id}>{dueLabel(it.due)} · {it.text}</li>)}{late.length > 5 ? <li>and {late.length - 5} earlier</li> : null}</ul> : null}
+        </>
+      ) : <div className="mt-1 text-sm text-[var(--br-muted)]">Loading…</div>}
+      <Link to="/checklists/dispatcher" onClick={() => setStation(station)} className="mt-1 inline-block text-sm font-semibold text-[var(--br-red)]">Open {station} dispatcher list</Link>
+    </div>
   )
 }
 

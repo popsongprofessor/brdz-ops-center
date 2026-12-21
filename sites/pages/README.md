@@ -97,7 +97,7 @@ Wrangler picks up `./functions` automatically when it's run from this folder.
 
 ## Daily Checklists storage (KV)
 
-`/dispatch/checklists` (Dispatcher and Manager checklists) saves ticks and edited lists through
+`/checklists` (Checklists category: Dispatcher, Ops Manager, Performance Coordinator, HR Manager) saves ticks and edited lists through
 `functions/api/checklist.js`, which needs a Workers KV namespace bound to the Pages project as `CHECKLISTS`.
 Until it is bound, the page still works but saves on each device only (it says so on the page).
 

@@ -1,4 +1,7 @@
 import type { StationId } from '../../config/stations'
+
+/** Dispatcher lists are per station; the role lists cover both stations ('ALL'). */
+export type Scope = StationId | 'ALL'
 import type { ChecklistItem, Done, ListId } from './lists'
 
 /* Shared storage is /api/checklist (Cloudflare KV). Until that is switched on, or when it can't be
@@ -10,8 +13,8 @@ export interface Loaded {
   shared: boolean
 }
 
-const localDone = (st: StationId, d: string, l: ListId) => `brdzChecklist:done:${st}:${d}:${l}`
-const localList = (st: StationId, l: ListId) => `brdzChecklist:list:${st}:${l}`
+const localDone = (st: Scope, d: string, l: ListId) => `brdzChecklist:done:${st}:${d}:${l}`
+const localList = (st: Scope, l: ListId) => `brdzChecklist:list:${st}:${l}`
 
 function readJson<T>(key: string, fallback: T): T {
   try { return (JSON.parse(localStorage.getItem(key) || 'null') as T | null) ?? fallback } catch { return fallback }
@@ -35,7 +38,7 @@ async function call(init?: RequestInit, query = ''): Promise<Record<string, unkn
   }
 }
 
-export async function loadChecklist(station: StationId, date: string, list: ListId): Promise<Loaded> {
+export async function loadChecklist(station: Scope, date: string, list: ListId): Promise<Loaded> {
   const q = new URLSearchParams({ station, date, list }).toString()
   const body = await call(undefined, `?${q}`)
   if (!body) {
@@ -46,7 +49,7 @@ export async function loadChecklist(station: StationId, date: string, list: List
 
 const post = (payload: Record<string, unknown>) => call({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
 
-export async function setDone(station: StationId, date: string, list: ListId, id: string, by: string, shared: boolean): Promise<Done | null> {
+export async function setDone(station: Scope, date: string, list: ListId, id: string, by: string, shared: boolean): Promise<Done | null> {
   const rec: Done = { by, at: Date.now() }
   if (shared) {
     const body = await post({ action: 'check', station, date, list, id, by })
@@ -58,7 +61,7 @@ export async function setDone(station: StationId, date: string, list: ListId, id
   return rec
 }
 
-export async function clearDone(station: StationId, date: string, list: ListId, id: string, shared: boolean): Promise<void> {
+export async function clearDone(station: Scope, date: string, list: ListId, id: string, shared: boolean): Promise<void> {
   if (shared && (await post({ action: 'uncheck', station, date, list, id }))) return
   const all = readJson<Record<string, Done>>(localDone(station, date, list), {})
   delete all[id]
@@ -66,7 +69,7 @@ export async function clearDone(station: StationId, date: string, list: ListId, 
 }
 
 /** items null = back to the starting list. */
-export async function saveList(station: StationId, list: ListId, items: ChecklistItem[] | null, shared: boolean): Promise<void> {
+export async function saveList(station: Scope, list: ListId, items: ChecklistItem[] | null, shared: boolean): Promise<void> {
   if (shared && (await post({ action: 'save-list', station, list, items: items || [] }))) return
   writeJson(localList(station, list), items)
 }

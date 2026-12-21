@@ -1,5 +1,6 @@
 /**
- * Daily Dispatcher and Manager checklists (Clifford, 2026-12-21). Shared check-offs and lists.
+ * Checklists category (Clifford, 2026-12-21): Dispatcher (per station), Ops Manager, Performance
+ * Coordinator, HR Manager (station=ALL). Shared check-offs and lists.
  *
  * GET  /api/checklist?station=DII4&date=2026-12-21&list=dispatcher
  *      -> { done: { [itemId]: { by, at, note } }, items: [...] | null }   (items null = use the starting list)
@@ -14,7 +15,8 @@
  * Check-offs are kept 400 days.
  */
 
-const LISTS = new Set(['dispatcher', 'manager'])
+const LISTS = new Set(['dispatcher', 'ops-manager', 'performance-coordinator', 'hr-manager'])
+const PER_STATION = new Set(['dispatcher'])
 const KEEP_S = 400 * 24 * 3600
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
@@ -23,8 +25,8 @@ const noStore = () => json({ error: 'Shared checklist storage is not switched on
 function base(p) {
   const station = String(p.station || '').toUpperCase()
   const list = String(p.list || '')
-  if (!/^DII[45]$/.test(station)) return { error: 'station must be DII4 or DII5' }
-  if (!LISTS.has(list)) return { error: 'list must be dispatcher or manager' }
+  if (!LISTS.has(list)) return { error: 'unknown list' }
+  if (PER_STATION.has(list) ? !/^DII[45]$/.test(station) : station !== 'ALL') return { error: PER_STATION.has(list) ? 'station must be DII4 or DII5' : 'station must be ALL for this list' }
   return { station, list }
 }
 const okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))
