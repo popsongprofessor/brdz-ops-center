@@ -7,8 +7,8 @@
  * GET  /api/checklist?station=ALL&list=ops-manager&from=2026-12-14&to=2026-12-20       (range, for reports)
  *      -> { entries: [{ period, id, n, by, at, note? }], items: [...] | null }
  *      period = the date the tick is saved under: the day for daily tasks, else the first day of its
- *      week (Monday) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
- *      Entries whose period is between from and to (inclusive) are returned; use a Monday as from.
+ *      week (Sunday; weeks run Sun-Sat like Amazon's scorecard) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
+ *      Entries whose period is between from and to (inclusive) are returned; use a Sunday as from.
  * POST /api/checklist  JSON
  *      { action: 'check',   station, date, list, id, by, note? }
  *      { action: 'uncheck', station, date, list, id }

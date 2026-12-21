@@ -35,8 +35,9 @@ describe('checklist logic', () => {
   })
 
   it('works out week, month and quarter periods', () => {
-    expect(periodStart('2026-12-27', 'week')).toBe('2026-12-21') // Sunday -> its Monday
-    expect(periodEnd('2026-12-21', 'week')).toBe('2026-12-27')
+    expect(periodStart('2026-12-26', 'week')).toBe('2026-12-20') // Saturday -> its Sunday
+    expect(periodStart('2026-12-20', 'week')).toBe('2026-12-20')
+    expect(periodEnd('2026-12-21', 'week')).toBe('2026-12-26')
     expect(periodStart('2026-12-21', 'month')).toBe('2026-12-01')
     expect(periodEnd('2026-02-10', 'month')).toBe('2026-02-28')
     expect(periodStart('2026-12-21', 'quarter')).toBe('2026-10-01')
@@ -64,7 +65,7 @@ describe('checklist logic', () => {
     const done = { 'm-shoutouts': A, 'm-shoutouts.2': A }
     expect(ticksOf(item, done)).toHaveLength(2)
     expect(itemState(item, done, '2026-12-23', '2026-12-23', 23 * 60)).toBe('open') // week not over
-    expect(itemState(item, done, '2026-12-21', '2026-12-28', 0)).toBe('late') // looking back after the week ended
+    expect(itemState(item, done, '2026-12-21', '2026-12-27', 0)).toBe('late') // looking back after the week ended
     expect(itemState(item, { ...done, 'm-shoutouts.3': A }, '2026-12-23', '2026-12-23', 0)).toBe('done')
   })
 

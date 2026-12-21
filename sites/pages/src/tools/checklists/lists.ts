@@ -14,7 +14,7 @@ export interface ChecklistItem {
   link?: string
   /** Days it applies, 0 = Sunday ... 6 = Saturday. Empty = every day. Daily tasks only. */
   days?: number[]
-  /** How often: every day (default), once a week (Mon-Sun), month, quarter, or as needed (no tick, a standing duty). */
+  /** How often: every day (default), once a week (Sun-Sat), month, quarter, or as needed (no tick, a standing duty). */
   every?: Every
   /** How many times per period, e.g. 21 shoutouts a week. Default 1. */
   times?: number
@@ -171,9 +171,9 @@ function addDaysIso(iso: string, n: number): string {
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12)).toISOString().slice(0, 10)
 }
 
-/** First day of the period a task's ticks are saved under: the day, its Monday, the 1st of the month, or of the quarter. */
+/** First day of the period a task's ticks are saved under: the day, its Sunday, the 1st of the month, or of the quarter. */
 export function periodStart(iso: string, every: Every): string {
-  if (every === 'week') return addDaysIso(iso, -((weekday(iso) + 6) % 7))
+  if (every === 'week') return addDaysIso(iso, -weekday(iso)) // Sunday: BRDZ and Amazon scorecard weeks run Sun-Sat
   if (every === 'month') return `${iso.slice(0, 7)}-01`
   if (every === 'quarter') {
     const m = Number(iso.slice(5, 7))
