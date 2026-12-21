@@ -5,7 +5,8 @@
  * GET  /api/checklist?station=DII4&date=2026-12-21&list=dispatcher
  *      -> { done: { [itemId]: { by, at, note } }, items: [...] | null }   (items null = use the starting list)
  * GET  /api/checklist?station=ALL&list=ops-manager&from=2026-12-14&to=2026-12-20       (range, for reports)
- *      -> { entries: [{ period, id, n, by, at, note? }], items: [...] | null }
+ *      -> { entries: [{ period, id, n, by, at, note? }], items: [...] | null, tasks: [...] }
+ *      tasks = the list in use: the edited one, else the starting list.
  *      period = the date the tick is saved under: the day for daily tasks, else the first day of its
  *      week (Sunday; weeks run Sun-Sat like Amazon's scorecard) / month / quarter. Counted tasks have one entry per log (n = 1, 2, ...).
  *      Entries whose period is between from and to (inclusive) are returned; use a Sunday as from.
@@ -23,6 +24,8 @@
  * Each check-off is its own key, so two people ticking at once never overwrite each other.
  * Check-offs are kept 400 days.
  */
+
+import { DEFAULT_LISTS } from '../../src/tools/checklists/lists.ts'
 
 const LISTS = new Set(['dispatcher', 'ops-manager', 'performance-coordinator', 'hr-manager'])
 const PER_STATION = new Set(['dispatcher'])
@@ -68,7 +71,8 @@ export async function onRequestGet({ request, env }) {
     } while (cur)
     entries.sort((x, y) => x.at - y.at)
     const items = await env.CHECKLISTS.get(listKey(b.station, b.list), 'json')
-    return json({ entries, items: Array.isArray(items) && items.length ? items : null })
+    const edited = Array.isArray(items) && items.length ? items : null
+    return json({ entries, items: edited, tasks: edited || DEFAULT_LISTS[b.list] })
   }
   if (!okDate(q.date)) return json({ error: 'date must be YYYY-MM-DD' }, 400)
   const done = {}
