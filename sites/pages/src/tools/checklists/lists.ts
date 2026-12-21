@@ -74,7 +74,7 @@ const DISPATCHER: ChecklistItem[] = [
   { id: 'd-bags', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create bags' },
   { id: 'd-sweeper-plan', section: 'Morning (8:30 to stand-up)', due: '10:10', text: 'Create sweeper plan' },
 
-  { id: 'd-standup', section: 'Loadout (stand-up to 1:00)', text: 'Stand-up: check uniforms, PAGE+' },
+  { id: 'd-standup', section: 'Loadout (stand-up to 1:00)', due: '12:00', text: 'Stand-up: check uniforms, PAGE+' },
   { id: 'd-loadout', section: 'Loadout (stand-up to 1:00)', due: '13:00', text: 'Successful loadout with 95%+ OTD, or give the reason why not' },
   { id: 'd-vto-channel', section: 'Loadout (stand-up to 1:00)', due: '12:05', text: 'Delete the VTO channel so drivers see the rules and the tenured drivers list' },
   { id: 'd-love-letter-1', section: 'Loadout (stand-up to 1:00)', due: '12:30', text: 'Post the FIRST Love Letter right after loadout', link: '/dispatch/love-letter' },
