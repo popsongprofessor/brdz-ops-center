@@ -94,7 +94,9 @@ const TIMETABLE = [
   { job: 'hr-drivers', stations: ['DII5'], at: ['5:40'] },
   // Weekly Ops Manager report (Clifford, 2026-12-21): email Monday 6:00 AM ET about the Sun-Sat week before; the pull runs first.
   { job: 'ops-report-pull', stations: ['DII5'], at: ['5:30'], dow: [1] },
-  { job: 'ops-report', stations: ['DII5'], at: ['6:00', '6:20', '7:00'], dow: [1] }
+  { job: 'ops-report', stations: ['DII5'], at: ['6:00', '6:20', '7:00'], dow: [1] },
+  // Weekly dispatcher red flags (Clifford, 2026-12-21): Monday 6:00 AM ET, both stations in one email to Clifford and Orlando.
+  { job: 'dispatch-week', stations: ['DII5'], at: ['6:00', '6:20', '7:00'], dow: [1] }
 ];
 
 const home = p => String(p || '').replace(/^~(?=\/|$)/, os.homedir());

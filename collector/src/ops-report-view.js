@@ -52,13 +52,17 @@ const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2
 const dayOf = d => DAY[dow(d)];
 // One thing that was due on `date` (by `mins`, else by the end of that day) against the tick that finished it.
 // `at` is when it was done and can be typed in; `saved` (when the tick was really made) only adds a "logged later" remark.
+// A tick with missed is dispatch's (or Orlando's) own "Not completed" mark: its state is 'notdone', never on time or late.
 function judge(tick, date, mins, tz = TZ) {
   const over = ms => { const a = et(ms, tz); return a.date > date || (a.date === date && mins !== null && a.mins > mins); };
   if (!tick) return { date, state: 'missed' };
-  const a = et(tick.at, tz), out = { date, state: over(tick.at) ? 'late' : 'ontime', when: `${a.date === date ? '' : dayOf(a.date) + ' '}${clock(a.mins)}` };
+  const a = et(tick.at, tz), out = { date, state: tick.missed ? 'notdone' : over(tick.at) ? 'late' : 'ontime', when: `${a.date === date ? '' : dayOf(a.date) + ' '}${clock(a.mins)}` };
   if (out.state === 'ontime' && tick.saved && over(tick.saved)) out.logged = `${dayOf(et(tick.saved, tz).date)} ${clock(et(tick.saved, tz).mins)}`;
   return out;
 }
+const finished = l => l.filter(e => !e.missed);
+// What settled a task that needs `goal` ticks: the tick that finished it, else a "Not completed" mark.
+const settle = (l, goal = 1) => finished(l)[goal - 1] || l.find(e => e.missed);
 // Every task the list tracks. A daily task is due once per day it applies (routes running, check-offs begun); a weekly one is due
 // Saturday; a monthly or quarterly one only counts in the week its due date falls in. due[] holds one judged entry per time due.
 function tasks(checks, week, noRouteDay = () => false) {
@@ -71,26 +75,26 @@ function tasks(checks, week, noRouteDay = () => false) {
       const mins = minutes(t.due);
       if (t.catchUpFor) {   // "Catch-up for Friday, Saturday": ticked and due on the Sunday after the week it covers; nothing to catch up when neither day ran routes
         const sun = addDays(week.end, 1);
-        if (week7.slice(5).some(d => d >= START && !noRouteDay(d))) rows.push(Object.assign(row, { catchUpFor: t.catchUpFor, by: `Sunday${mins === null ? '' : ' ' + clock(mins)}`, due: [judge(mine.find(e => e.period === sun), sun, mins)], notes: say(mine.filter(e => e.period === sun)) }));
+        if (week7.slice(5).some(d => d >= START && !noRouteDay(d))) rows.push(Object.assign(row, { catchUpFor: t.catchUpFor, by: `Sunday${mins === null ? '' : ' ' + clock(mins)}`, due: [judge(settle(mine.filter(e => e.period === sun)), sun, mins)], notes: say(mine.filter(e => e.period === sun)) }));
         continue;
       }
       const days = week7.filter(d => d >= START && !noRouteDay(d) && (!(t.days || []).length || t.days.includes(dow(d))));
-      if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(mine.find(e => e.period === d), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
+      if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(settle(mine.filter(e => e.period === d)), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
     } else if (every === 'week') {
       const day = t.dueDow == null ? 6 : t.dueDow, on = week7[day], mins = t.dueDow == null ? null : minutes(t.due);   // Saturday unless the task names its own day
       if (on < START) continue;
-      const hit = mine.filter(e => e.period === week.start), one = judge(hit[goal - 1], on, mins);
+      const all = mine.filter(e => e.period === week.start), hit = finished(all), one = judge(settle(all, goal), on, mins);
       if (one.state === 'missed' && hit.length) one.state = 'part';
-      rows.push(Object.assign(row, { by: LONG[day] + (mins === null ? '' : ' ' + clock(mins)), due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(hit) }));
+      rows.push(Object.assign(row, { by: LONG[day] + (mins === null ? '' : ' ' + clock(mins)), due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(all) }));
     } else if (every === 'once') {   // one-time task: judged in the week it was due; left out before that, and shown as overdue after it until done
-      const on = t.dueDate, mins = minutes(t.due), hit = mine.filter(e => e.period === on);
+      const on = t.dueDate, mins = minutes(t.due), all = mine.filter(e => e.period === on), hit = finished(all);
       if (!on || on < START || on > week.end) continue;
-      Object.assign(row, { by: nice(on) + (mins === null ? '' : ' ' + clock(mins)), due: [judge(hit[0], on, mins)], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(hit) });
+      Object.assign(row, { by: nice(on) + (mins === null ? '' : ' ' + clock(mins)), due: [judge(settle(all), on, mins)], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(all) });
       if (on >= week.start) rows.push(row); else if (!hit.length) later.push(Object.assign(row, { open: true, past: true }));
     } else {   // the month or quarter the week started in, so one that ends midweek is judged after its last day
-      const p = periodStart(week.start, every), hit = mine.filter(e => e.period === p), due = dueDate(t, p), one = judge(hit[goal - 1], due, null);
+      const p = periodStart(week.start, every), all = mine.filter(e => e.period === p), hit = finished(all), due = dueDate(t, p), one = judge(settle(all, goal), due, null);
       if (one.state === 'missed' && hit.length) one.state = 'part';
-      Object.assign(row, { by: nice(due), due: [one], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(hit.filter(e => et(e.at).date >= week.start)) });
+      Object.assign(row, { by: nice(due), due: [one], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(all.filter(e => et(e.at).date >= week.start)) });
       if (due >= week.start && due <= week.end && due >= START) rows.push(row); else later.push(Object.assign(row, { open: hit.length < goal, past: due < week.start && due >= START }));
     }
   }
@@ -106,7 +110,7 @@ function build(data, checks, { noRouteDay } = {}) {
   const all = t.rows.flatMap(r => r.due), n = s => all.filter(x => x.state === s).length, by = [...new Set((checks ? checks.entries : []).map(e => e.by).filter(Boolean))];
   const shown = new Set(t.rows.concat(t.later).map(r => r.id)), missedNumbers = r => res.filter(x => x.tasks.includes(r.id)).flatMap(x => ST.filter(st => x[st].met === false && !x[st].stale).map(st => ({ x, st })));
   return { week: data.week, notes: data.notes || [], who: by.length === 1 ? by[0] : 'The Ops Manager', results: res, tasks: checks ? t : null,
-    counts: { due: all.length, ontime: n('ontime'), late: n('late'), part: n('part'), missed: n('missed') },
+    counts: { due: all.length, ontime: n('ontime'), late: n('late'), part: n('part'), missed: n('missed'), notdone: n('notdone') },
     behind: t.rows.filter(r => r.due.some(x => x.state !== 'ontime')).sort((a, b) => ok(a) - ok(b)),
     doneButShort: t.rows.filter(r => r.due.every(x => x.state === 'ontime' || x.state === 'late')).map(r => ({ row: r, short: missedNumbers(r) })).filter(x => x.short.length),
     other: res.filter(x => !x.tasks.some(id => shown.has(id))), partial: data.week.start < START };
@@ -119,16 +123,17 @@ const list = (due, s) => due.filter(x => x.state === s);
 // The task's verdict in words: { text, color, detail }.
 const name = x => (x.catchUp ? 'Fri/Sat catch-up' : dayOf(x.date));
 function verdict(r) {
-  const on = list(r.due, 'ontime'), late = list(r.due, 'late'), missed = list(r.due, 'missed'), logged = r.due.filter(x => x.logged);
+  const on = list(r.due, 'ontime'), late = list(r.due, 'late'), missed = list(r.due, 'missed'), marked = list(r.due, 'notdone'), logged = r.due.filter(x => x.logged);
   if (r.every === 'day') {
-    const text = r.due.length === 1 ? { ontime: 'On time', late: 'Late', missed: 'Missed' }[r.due[0].state] : `${on.length} of ${r.due.length} on time`;
+    const text = r.due.length === 1 ? { ontime: 'On time', late: 'Late', missed: 'Missed', notdone: 'Not completed' }[r.due[0].state] : `${on.length} of ${r.due.length} on time`;
     if (r.due.length === 1 && late.length) return { text, color: AMBER, detail: [`${name(late[0])} ${late[0].when}`] };
     const detail = [late.length ? `Late: ${late.map(x => `${name(x)} (${x.when})`).join(', ')}` : '', missed.length && (r.due.length > 1) ? `Missed: ${missed.map(x => name(x)).join(', ')}` : '',
+      marked.length && r.due.length > 1 ? `Marked not completed: ${marked.map(x => name(x)).join(', ')}` : '',
       logged.length ? `Ticked after the due time: ${logged.map(x => `${name(x)} (${x.logged})`).join(', ')}` : ''];
-    return { text, color: on.length === r.due.length ? GREEN : missed.length ? RED : AMBER, detail: detail.filter(Boolean) };
+    return { text, color: on.length === r.due.length ? GREEN : missed.length || marked.length ? RED : AMBER, detail: detail.filter(Boolean) };
   }
-  const x = r.due[0], text = { ontime: 'On time', late: 'Late', missed: 'Missed', part: 'Not finished' }[x.state];
-  return { text, color: { ontime: GREEN, late: AMBER, missed: RED, part: RED }[x.state], detail: [r.goal > 1 ? `${r.count} of ${r.goal} done` : '', r.days.length ? r.days.join(', ') : '', x.logged ? `Ticked after the due date: ${x.logged}` : ''].filter(Boolean) };
+  const x = r.due[0], text = { ontime: 'On time', late: 'Late', missed: 'Missed', part: 'Not finished', notdone: 'Not completed' }[x.state];
+  return { text, color: { ontime: GREEN, late: AMBER, missed: RED, part: RED, notdone: RED }[x.state], detail: [r.goal > 1 ? `${r.count} of ${r.goal} done` : '', r.days.length ? r.days.join(', ') : '', x.logged ? `Ticked after the due date: ${x.logged}` : ''].filter(Boolean) };
 }
 function render(r) {
   const w = r.week, c = r.counts, share = c.due ? Math.round(100 * c.ontime / c.due) : 0;
@@ -144,7 +149,7 @@ function render(r) {
   const said = t => t.notes.map(x => `<div style="margin:6px 0 0;padding:4px 0 4px 10px;border-left:3px solid #98A2B3;font-size:13px;line-height:1.45;color:#101828"><b>Note, ${esc(x.day)}:</b> ${esc(x.note).replace(/\n/g, '<br>')}</div>`).join('');
 
   let h = r.tasks && c.due ? `<p style="font-size:18px;margin:0 0 4px;color:#101828">${esc(r.who)} did <b>${c.ontime} of ${c.due}</b> tasks on time (${share}%)</p>`
-    + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">${r.tasks ? `Check-offs began ${nice(START)}, so this week shows the numbers only` : 'The check-offs could not be read, so this shows the numbers only'}</p>`;
+    + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`, c.notdone ? `${c.notdone} marked not completed` : ''].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">${r.tasks ? `Check-offs began ${nice(START)}, so this week shows the numbers only` : 'The check-offs could not be read, so this shows the numbers only'}</p>`;
   h += small(`Week ${w.week}, Sunday ${nice(w.start)} to ${nice(w.end)}. A daily task counts once for each day it was due.` + (r.partial && r.tasks ? ` Check-offs began ${nice(START)}, so earlier days are not counted.` : ''));
   if (r.behind.length) h += h2('Late or missed') + ul(r.behind.slice(0, 10).map(t => { const v = verdict(t); return li(`${esc(t.text)}: ${strong(v.text, v.color)}${v.detail.length ? `. ${esc(v.detail.join('. '))}` : ''}`); })) + (r.behind.length > 10 ? small(`${r.behind.length - 10} more are in the list below.`) : '');
   if (r.doneButShort.length) h += h2('Checked off, but the number missed its target') + ul(r.doneButShort.map(x => li(`${esc(x.row.text)}: ${x.short.map(({ x: m, st }) => `${esc(m.label)} at ${st} was ${strong(m[st].text, RED)}`).join('; ')}`)));
@@ -163,4 +168,4 @@ function render(r) {
   const text = [subject, '', ...r.behind.map(t => { const v = verdict(t); return `${t.text}: ${[v.text, ...v.detail].join('. ')}`; })].join('\n');
   return { subject, html, text };
 }
-module.exports = { build, render, results, tasks, START, judge, periodStart, dueDate, minutes, clock, esc, et, COLOR: { RED, GREEN, AMBER, GREY, LINE } };
+module.exports = { build, render, results, tasks, START, judge, periodStart, dueDate, minutes, clock, esc, et, settle, finished, COLOR: { RED, GREEN, AMBER, GREY, LINE } };

@@ -74,7 +74,7 @@ test('ops report: numbers, check-offs and email, once per week', async () => {
   const t = Object.fromEntries(r.report.tasks.rows.map(x => [x.id, x.due.map(d => d.state)]));
   assert.deepStrictEqual(t.d1, ['ontime', 'ontime', 'missed', 'missed']);      // Dec 20 before the start, 25 and 26 no routes
   assert.deepStrictEqual([t['m-vorr'], t['m-scorecard']], [['late'], ['ontime']]);
-  assert.deepStrictEqual(r.report.counts, { due: 6, ontime: 3, late: 1, part: 0, missed: 2 });
+  assert.deepStrictEqual(r.report.counts, { due: 6, ontime: 3, late: 1, part: 0, missed: 2, notdone: 0 });
   assert.ok(r.report.doneButShort.some(x => x.row.id === 'm-scorecard' && x.short.some(m => m.st === 'DII5' && /S-ND-NR/.test(m.x.label))));   // ticked on time, number missed
   assert.match(r.mail.subject, /3 of 6 tasks done on time \(50%\)/); assert.match(r.mail.html, /Orlando did <b>3 of 6/); assert.match(r.mail.html, /Mon 8:30 AM/);
   assert.match(r.mail.html, /VORR &lt;95%&gt;/); assert.doesNotMatch(r.mail.html, /undefined|NaN|null/);

@@ -23,6 +23,7 @@ Object.assign(JOBS, { 'ops-report': require('./jobs/ops-report'), 'ops-report-pu
 
 // Daily Dispatcher checklist report: --once only builds the page (nothing sent); real sends follow dispatch's Submit, polled below.
 JOBS['dispatch-report'] = { run: o => require('./dispatch-report').preview(o) };
+JOBS['dispatch-week'] = require('./jobs/dispatch-week');
 
 const DATA_DIR = home(env('DATA_DIR', '~/brdz-collector/data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -53,7 +54,7 @@ const sink = new Sink({ url: env('SINK_URL'), key: env('SINK_KEY'), dryRun: env(
 const queue = new Queue({ log });
 
 const TIME_LIMIT_MIN = { dvic: 8, 'late-rts': 15, 'morning-count': 4, 'van-affinity': 5, edv: 8, 'fleetos-keepalive': 2, roster: 10, 'pace-history': 3, 'lifetime-routes': 8, 'hr-swaps': 10, 'hr-callouts': 6, 'edv-charge': 4, 'schedule-history': 6, 'late-rts-pre': 12, reminders: 15, 'van-history': 3, 'love-letter': 15, 'offer-routes': 20, 'dvic-phones': 4, 'day-of-ops': 3, 'reminders-cdf': 2, 'eff-morning': 12, 'eff-signups': 3, 'eff-eod': 1, 'ninemo-weekly': 5, 'ninemo-refresh': 5 };
-Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'hr-term': 40, 'hr-drivers': 4, 'ops-report': 10, 'ops-report-pull': 10 });
+Object.assign(TIME_LIMIT_MIN, { 'hr-swap-exec': 10, 'hr-writeups-exec': 20, 'hr-writeup-texts': 5, 'hr-term': 40, 'hr-drivers': 4, 'ops-report': 10, 'ops-report-pull': 10, 'dispatch-week': 3 });
 // opts: extra job options (e.g. force), and onResult(r) for button runs (marks the request failed when the pull gave nothing).
 function enqueue(job, station, trigger, slot, opts = {}) {
   const { onResult, ...extra } = opts;
