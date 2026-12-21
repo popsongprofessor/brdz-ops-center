@@ -95,7 +95,7 @@ Runbook of what Emeth did: `tools/hr-tools/ROBOT.md`. Same web app, same queues,
 ## Weekly Ops Manager report
 
 `ops-report-pull` (Mon 5:30 AM ET) and `ops-report` (Mon 6:00 AM ET) email Clifford the week before: Ops Manager check-offs next to the
-numbers behind them. Sources and how each number is worked out are at the top of `src/jobs/ops-report.js`; targets are in `src/ops-report-view.js`.
+numbers behind them, led by whether each task was done on time. Sources and how each number is worked out are at the top of `src/jobs/ops-report.js`; targets are in `src/ops-report-view.js`.
 Monthly and quarterly tasks are reported for the period the week started in. Later tries at 6:20 and 7:00 only send if 6:00 did not (the web app sends each week once).
 Setup: Pages secret `REPORT_KEY` (same value in `.env`), the sink web app with `REPORT_TO` set, the "BRDZ OPS WEEKLY LOVE LETTER" sheet in the
 sink's `READ_SHEETS` and shared to brdzstummec as Viewer, then `OPS_REPORT=live`. Try it: `node src/main.js --once ops-report DII5`

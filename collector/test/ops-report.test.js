@@ -42,6 +42,7 @@ const ENTRIES = [
   { id: 'd1', period: '2026-12-21', n: 1, at: at('2026-12-21', '09:00') }, { id: 'd1', period: '2026-12-22', n: 1, at: at('2026-12-22', '09:00') }, { id: 'd1', period: '2026-12-25', n: 1, at: at('2026-12-25', '09:00') },
   { id: 'm-vorr', period: '2026-12-21', n: 1, at: at('2026-12-21', '08:30') },
   { id: 'm-scorecard', period: '2026-12-20', n: 1, at: at('2026-12-22', '10:00') }, { id: 'm-scorecard', period: '2026-12-20', n: 2, at: at('2026-12-26', '23:30') }];
+ENTRIES.forEach(e => { e.by = 'Orlando'; });
 const site = calls => async (u, o) => { calls.push([u, o]); return { ok: true, json: async () => ({ entries: ENTRIES, tasks: TASKS }) }; };
 
 test('ops report: week and Amazon week number, across the year end', () => {
@@ -70,27 +71,28 @@ test('ops report: numbers, check-offs and email, once per week', async () => {
   const r = await R.run(opts);
   assert.strictEqual(b.state.opened, 1);   // used the saved pull
   assert.match(calls[0][0], /list=ops-manager&from=2026-10-01&to=2026-12-26$/); assert.strictEqual(calls[0][1].headers['X-Report-Key'], 'k-test');
-  const t = Object.fromEntries(r.report.tasks.weekly.map(x => [x.id, x]));
-  assert.deepStrictEqual([t.d1.goal, t.d1.done, t.d1.missed], [4, 2, ['Wed', 'Thu']]);          // Dec 20 before the start, 25 and 26 no routes
-  assert.deepStrictEqual([t['m-vorr'].goal, t['m-vorr'].done, t['m-vorr'].late], [1, 1, 1]);
-  assert.deepStrictEqual([t['m-scorecard'].done, t['m-scorecard'].days], [2, ['Tue', 'Sat']]);
-  assert.strictEqual(r.report.score, 83);                                                         // (50 + 100 + 100) / 3
-  assert.ok(r.report.missed.some(m => /S-ND-NR/.test(m.label) && m.st === 'DII5' && m.checked));   // ticked but missed
+  const t = Object.fromEntries(r.report.tasks.rows.map(x => [x.id, x.due.map(d => d.state)]));
+  assert.deepStrictEqual(t.d1, ['ontime', 'ontime', 'missed', 'missed']);      // Dec 20 before the start, 25 and 26 no routes
+  assert.deepStrictEqual([t['m-vorr'], t['m-scorecard']], [['late'], ['ontime']]);
+  assert.deepStrictEqual(r.report.counts, { due: 6, ontime: 3, late: 1, part: 0, missed: 2 });
+  assert.ok(r.report.doneButShort.some(x => x.row.id === 'm-scorecard' && x.short.some(m => m.st === 'DII5' && /S-ND-NR/.test(m.x.label))));   // ticked on time, number missed
+  assert.match(r.mail.subject, /3 of 6 tasks done on time \(50%\)/); assert.match(r.mail.html, /Orlando did <b>3 of 6/); assert.match(r.mail.html, /Mon 8:30 AM/);
   assert.match(r.mail.html, /VORR &lt;95%&gt;/); assert.doesNotMatch(r.mail.html, /undefined|NaN|null/);
   assert.strictEqual(s.sent.length, 1); assert.strictEqual(s.sent[0].id, '2026-12-20');
   assert.deepStrictEqual(await R.run(opts), { skipped: true });
   assert.strictEqual(s.sent.length, 1);
 });
 
-test('ops report: monthly and quarterly due dates, and write-ups', () => {
-  const T = (start, entries) => V.tasks({ entries, tasks: [{ id: 'mo', every: 'month', text: 'a' }, { id: 'd15', every: 'month', dueDay: 15, text: 'b' }, { id: 'q', every: 'quarter', text: 'c' }, { id: 'w', every: 'week', text: 'd' }] }, { start, end: R.addDays(start, 6) }, noRouteDay);
-  const say = x => x.longer.map(t => [t.id, t.done, t.due, t.overdue]);
-  assert.deepStrictEqual(say(T('2026-12-20', [])), [['mo', 0, '2026-12-31', false], ['d15', 0, '2026-12-15', false], ['q', 0, '2026-12-31', false]]);   // the 15th was before check-offs began
-  assert.deepStrictEqual(say(T('2026-12-27', [{ id: 'q', period: '2026-10-01', at: at('2026-12-31', '09:00') }])), [['mo', 0, '2026-12-31', true], ['d15', 0, '2026-12-15', false], ['q', 1, '2026-12-31', false]]);   // both ended midweek
-  assert.deepStrictEqual(say(T('2027-01-10', []))[1], ['d15', 0, '2027-01-15', true]);
-  assert.deepStrictEqual(T('2027-02-21', []).longer[0].due, '2027-02-28');
-  const r = V.render(V.build({ week: { start: '2027-01-10', end: '2027-01-16', week: 2 }, cortex: {} }, { tasks: [{ id: 'd15', every: 'month', dueDay: 15, text: 'Schedule' }, { id: 'w', every: 'week', text: 'd', section: 's' }], entries: [{ id: 'w', period: '2027-01-10', at: at('2027-01-12', '09:00'), note: 'Talked <b>' }] }, { noRouteDay }));
-  assert.match(r.html, /Schedule: <b>0 of 1<\/b>, was due Jan 15/); assert.match(r.html, /Tue: Talked &lt;b&gt;/);
+test('ops report: monthly and quarterly count only in the week they are due; unfinished counts; typed times', () => {
+  const T = (start, entries) => V.tasks({ entries, tasks: [{ id: 'mo', every: 'month', text: 'a' }, { id: 'd15', every: 'month', dueDay: 15, text: 'b' }, { id: 'q', every: 'quarter', text: 'c' }, { id: 'w', every: 'week', times: 3, text: 'd' }] }, { start, end: R.addDays(start, 6) }, noRouteDay);
+  const st = x => Object.fromEntries(x.rows.map(r => [r.id, r.due[0].state]));
+  const a = T('2026-12-20', []); assert.deepStrictEqual(st(a), { w: 'missed' }); assert.deepStrictEqual(a.later.map(r => [r.id, r.by, r.open, r.past]), [['mo', 'Dec 31', true, false], ['d15', 'Dec 15', true, false], ['q', 'Dec 31', true, false]]);   // the 15th was before check-offs began
+  const b = T('2026-12-27', [{ id: 'q', period: '2026-10-01', at: at('2026-12-31', '09:00') }, { id: 'mo', period: '2026-12-01', at: at('2027-01-01', '09:00') }, { id: 'w', period: '2026-12-27', at: at('2026-12-28', '09:00') }]);
+  assert.deepStrictEqual(st(b), { mo: 'late', q: 'ontime', w: 'part' });       // both periods ended midweek
+  assert.strictEqual(T('2027-01-17', []).later.find(r => r.id === 'd15').past, true); assert.strictEqual(T('2027-02-21', []).later.length, 3);
+  const mail = V.render(V.build({ week: { start: '2027-01-10', end: '2027-01-16', week: 2 }, cortex: {} }, { tasks: [{ id: 'x', section: 's', text: 'Coaching', due: '22:00', days: [2] }, { id: 'w', every: 'week', text: 'd', section: 's' }],
+    entries: [{ id: 'x', period: '2027-01-12', at: at('2027-01-12', '21:00'), saved: at('2027-01-13', '08:05'), note: 'Talked <b>' }] }, { noRouteDay }));
+  assert.match(mail.html, /Ticked after the due time: Tue \(Wed 8:05 AM\)/); assert.match(mail.html, /Tue: Talked &lt;b&gt;/); assert.match(mail.subject, /1 of 2 tasks/);
 });
 
 test('ops report: capacity target doubles the station lead over 100%', () => {

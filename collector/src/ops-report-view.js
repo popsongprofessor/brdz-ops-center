@@ -1,5 +1,6 @@
 'use strict';
-// Weekly Ops Manager report: pulled numbers + check-offs -> scored rows -> email. Pure, no reads or writes.
+// Weekly Ops Manager report: check-offs + pulled numbers -> scored rows -> email. Pure, no reads or writes.
+// Clifford, 2026-12-21: first of all a report on whether each task was done on time; a task with a number also shows its number.
 const ST = ['DII4', 'DII5'], TZ = 'America/New_York';
 const START = '2026-12-21';   // first day check-offs were recorded; earlier days are never counted as missed
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -9,6 +10,7 @@ const nice = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
 const et = ms => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value; }); return { date: `${o.year}-${o.month}-${o.day}`, mins: +o.hour * 60 + +o.minute }; };
 const int = v => Math.round(v).toLocaleString('en-US'), pct = v => (Math.round(v * 10) / 10) + '%';
 
+// stale = the number is from another time than the report week, so it is shown but not held against a checked-off task.
 // Each result: which checklist tasks it backs up, the target in words, and per station { text, met: true | false | null, note }.
 function results(d) {
   const wk = d.week, rows = [];
@@ -30,7 +32,7 @@ function results(d) {
     return r && { text: pct(r.score), met: goal === null ? null : r.score >= goal - 1e-9, note: join(goal === null ? '' : `target ${pct(goal)}, station ${pct(r.station)}`, r.published ? '' : `through ${nice(r.through)}`) }; });
   add('Routes completed', '', ['m-capacity'], c => c.routes > 0 && { text: int(c.routes), met: null });
   add('Newest published scorecard', 'Fantastic Plus', ['m-fantastic'], c => c.scorecard && { text: `${c.scorecard.score} ${c.scorecard.tier}`, met: c.scorecard.tier === 'Fantastic Plus', note: `week ${c.scorecard.week}`, stale: c.scorecard.week !== wk.week });
-  add('Vans in service this morning (VORR)', '95%+', ['m-vorr'], c => c.vans && { text: pct(100 * (c.vans.active - c.vans.grounded) / c.vans.active), met: c.vans.grounded / c.vans.active <= 0.05, note: `${c.vans.grounded} of ${c.vans.active} grounded` });
+  add('Vans in service this morning (VORR)', '95%+', ['m-vorr'], c => c.vans && { text: pct(100 * (c.vans.active - c.vans.grounded) / c.vans.active), met: c.vans.grounded / c.vans.active <= 0.05, note: `${c.vans.grounded} of ${c.vans.active} grounded`, stale: true });
   add('Fleet Execution', 'Fantastic', ['m-fleet-exec'], c => c.fleetExec && c.fleetExec.tier && { text: c.fleetExec.tier, met: c.fleetExec.tier === 'Fantastic', note: `week ${c.fleetExec.week}`, stale: c.fleetExec.week !== wk.week });
   add('VSA hits', '0', ['m-vsa'], (c, s) => s.vsa && { text: int(s.vsa.value), met: s.vsa.value === 0, note: old(s.vsa.week), stale: s.vsa.week !== wk.week });
   add('Van cleanliness', '95%+', ['m-clean'], (c, s) => s.clean && { text: pct(s.clean.value), met: s.clean.value >= 95, note: old(s.clean.week), stale: s.clean.week !== wk.week });
@@ -44,73 +46,102 @@ function dueDate(t, start) {   // same rule as dueDate in the site's lists.ts: m
   const months = t.every === 'month' ? 1 : 3, last = new Date(Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1 + months, 0)).toISOString().slice(0, 10);
   return t.every === 'month' && t.dueDay ? start.slice(0, 8) + String(Math.min(t.dueDay, +last.slice(8, 10))).padStart(2, '0') : last;
 }
-// Check-offs against each task's own goal for the week. Daily tasks: only their days, only days routes run, only since START.
+const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'AM' : 'PM'}`;
+const dayOf = d => DAY[dow(d)];
+// One thing that was due on `date` (by `mins`, else by the end of that day) against the tick that finished it.
+// `at` is when it was done and can be typed in; `saved` (when the tick was really made) only adds a "logged later" remark.
+function judge(tick, date, mins) {
+  const over = ms => { const a = et(ms); return a.date > date || (a.date === date && mins !== null && a.mins > mins); };
+  if (!tick) return { date, state: 'missed' };
+  const a = et(tick.at), out = { date, state: over(tick.at) ? 'late' : 'ontime', when: `${a.date === date ? '' : dayOf(a.date) + ' '}${clock(a.mins)}` };
+  if (out.state === 'ontime' && tick.saved && over(tick.saved)) out.logged = `${dayOf(et(tick.saved).date)} ${clock(et(tick.saved).mins)}`;
+  return out;
+}
+// Every task the list tracks. A daily task is due once per day it applies (routes running, check-offs begun); a weekly one is due
+// Saturday; a monthly or quarterly one only counts in the week its due date falls in. due[] holds one judged entry per time due.
 function tasks(checks, week, noRouteDay = () => false) {
-  const week7 = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(week.start, i)), weekly = [], longer = [];
+  const week7 = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(week.start, i)), rows = [], later = [], ongoing = [];
   for (const t of checks.tasks) {
-    const every = t.every || 'day', goal = Math.max(1, Math.floor(t.times || 1)), mine = checks.entries.filter(e => e.id === t.id);
-    if (every === 'asneeded') continue;
-    const row = { id: t.id, section: t.section, text: t.text, every, notes: [] }, say = l => l.filter(e => e.note).map(e => ({ day: DAY[dow(et(e.at).date)], note: String(e.note) }));
+    const every = t.every || 'day', goal = Math.max(1, Math.floor(t.times || 1)), mine = checks.entries.filter(e => e.id === t.id).sort((a, b) => a.at - b.at);
+    const row = { id: t.id, section: t.section, text: t.text, every, goal }, say = l => l.filter(e => e.note).map(e => ({ day: dayOf(et(e.at).date), note: String(e.note) }));
+    if (every === 'asneeded') { ongoing.push(row); continue; }
     if (every === 'day') {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(t.due || ''), mins = m ? +m[1] * 60 + +m[2] : null;
       const days = week7.filter(d => d >= START && !noRouteDay(d) && (!(t.days || []).length || t.days.includes(dow(d))));
-      if (!days.length) continue;
-      const hit = days.map(d => mine.find(e => e.period === d)).filter(Boolean), due = /^(\d{1,2}):(\d{2})$/.exec(t.due || '');
-      Object.assign(row, { goal: days.length, notes: say(mine.filter(e => week7.includes(e.period))), done: hit.length, days: hit.map(e => DAY[dow(e.period)]), missed: days.filter(d => !mine.some(e => e.period === d)).map(d => DAY[dow(d)]),
-        late: due ? hit.filter(e => { const a = et(e.at); return a.date > e.period || (a.date === e.period && a.mins > +due[1] * 60 + +due[2]); }).length : 0 });
-      weekly.push(row);
+      if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(mine.find(e => e.period === d), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
     } else if (every === 'week') {
-      const hit = mine.filter(e => e.period === week.start);
-      Object.assign(row, { goal, notes: say(hit), done: Math.min(goal, hit.length), logged: hit.length, days: [...new Set(hit.map(e => et(e.at)).map(a => (a.date > week.end ? 'after the week' : DAY[dow(a.date)])))], missed: [], late: 0 });
-      weekly.push(row);
-    } else {   // the month or quarter the week started in, so one that ends midweek is still reported after its last day
-      const p = periodStart(week.start, every), hit = mine.filter(e => e.period === p), due = dueDate(t, p);
-      const done = Math.min(goal, hit.length), overdue = done < goal && due <= week.end && due >= START;
-      longer.push(Object.assign(row, { goal, done, due, overdue, notes: say(hit.filter(e => et(e.at).date >= week.start)) }));
+      const hit = mine.filter(e => e.period === week.start), one = judge(hit[goal - 1], week.end, null);
+      if (one.state === 'missed' && hit.length) one.state = 'part';
+      rows.push(Object.assign(row, { by: 'Saturday', due: [one], count: hit.length, days: [...new Set(hit.map(e => dayOf(et(e.at).date)))], notes: say(hit) }));
+    } else {   // the month or quarter the week started in, so one that ends midweek is judged after its last day
+      const p = periodStart(week.start, every), hit = mine.filter(e => e.period === p), due = dueDate(t, p), one = judge(hit[goal - 1], due, null);
+      if (one.state === 'missed' && hit.length) one.state = 'part';
+      Object.assign(row, { by: nice(due), due: [one], count: hit.length, days: hit.map(e => nice(et(e.at).date)), notes: say(hit.filter(e => et(e.at).date >= week.start)) });
+      if (due >= week.start && due <= week.end && due >= START) rows.push(row); else later.push(Object.assign(row, { open: hit.length < goal, past: due < week.start && due >= START }));
     }
   }
-  return { weekly, longer };
+  return { rows, later, ongoing };
 }
 
 function build(data, checks, { noRouteDay } = {}) {
-  const res = results(data), t = checks ? tasks(checks, data.week, noRouteDay) : null;
-  const cells = res.flatMap(r => ST.map(st => ({ r, st, c: r[st] }))).filter(x => x.c.met !== null);
-  // every task counts the same: 21 shoutouts weigh as much as one meeting
-  const score = t && t.weekly.length ? Math.round(100 * t.weekly.reduce((a, x) => a + x.done / x.goal, 0) / t.weekly.length) : null;
-  const ticked = new Set(t ? t.weekly.concat(t.longer).filter(x => x.done >= x.goal).map(x => x.id) : []);
-  return { week: data.week, notes: data.notes || [], results: res, tasks: t, score, targets: { met: cells.filter(x => x.c.met).length, of: cells.length },
-    missed: cells.filter(x => !x.c.met).map(x => ({ label: x.r.label, st: x.st, text: x.c.text, target: x.r.target, note: x.c.note || '', checked: x.r.tasks.some(id => ticked.has(id)) })),
-    behind: t ? t.longer.filter(x => x.overdue).concat(t.weekly.filter(x => x.done < x.goal).sort((a, b) => a.done / a.goal - b.done / b.goal)) : [], partial: data.week.start < START };
+  const res = results(data), t = checks ? tasks(checks, data.week, noRouteDay) : { rows: [], later: [], ongoing: [] };
+  const all = t.rows.flatMap(r => r.due), n = s => all.filter(x => x.state === s).length, by = [...new Set((checks ? checks.entries : []).map(e => e.by).filter(Boolean))];
+  const shown = new Set(t.rows.concat(t.later).map(r => r.id)), missedNumbers = r => res.filter(x => x.tasks.includes(r.id)).flatMap(x => ST.filter(st => x[st].met === false && !x[st].stale).map(st => ({ x, st })));
+  return { week: data.week, notes: data.notes || [], who: by.length === 1 ? by[0] : 'The Ops Manager', results: res, tasks: checks ? t : null,
+    counts: { due: all.length, ontime: n('ontime'), late: n('late'), part: n('part'), missed: n('missed') },
+    behind: t.rows.filter(r => r.due.some(x => x.state !== 'ontime')).sort((a, b) => ok(a) - ok(b)),
+    doneButShort: t.rows.filter(r => r.due.every(x => x.state === 'ontime' || x.state === 'late')).map(r => ({ row: r, short: missedNumbers(r) })).filter(x => x.short.length),
+    other: res.filter(x => !x.tasks.some(id => shown.has(id))), partial: data.week.start < START };
 }
+const ok = r => r.due.filter(x => x.state === 'ontime').length / r.due.length;
 
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const RED = '#B42318', GREEN = '#1B7F4B', GREY = '#667085', LINE = '#E4E7EC';
-function render(r) {
-  const w = r.week, range = `${nice(w.start)} to ${nice(w.end)}`, full = r.tasks ? r.tasks.weekly.filter(x => x.done >= x.goal).length : 0;
-  const subject = `Ops Manager week ${w.week}: ${r.targets.met} of ${r.targets.of} targets hit` + (r.score === null ? '' : `, tasks ${r.score}% done`);
-  const h2 = t => `<h2 style="font-size:16px;margin:28px 0 8px;color:#101828">${t}</h2>`, small = t => `<div style="font-size:12px;color:${GREY};line-height:1.4">${t}</div>`;
-  const td = (x, extra = '') => `<td style="padding:8px 10px 8px 0;border-top:1px solid ${LINE};vertical-align:top;font-size:14px;${extra}">${x}</td>`;
-  const th = x => `<th align="left" style="padding:0 10px 6px 0;font-size:12px;font-weight:600;color:${GREY}">${x}</th>`;
-  const table = (head, body) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${head.map(th).join('')}</tr>${body}</table>`;
-  const cell = c => `<span style="font-weight:600;color:${c.met === null ? '#101828' : c.met ? GREEN : RED}">${esc(c.text)}${c.met === null ? '' : c.met ? ' ✓' : ' ✗'}</span>` + (c.note ? small(esc(c.note)) : '');
-  const li = x => `<li style="margin:0 0 6px;font-size:14px;line-height:1.45">${x}</li>`, ul = l => `<ul style="margin:0;padding-left:20px">${l.join('')}</ul>`;
-  let h = `<p style="font-size:18px;margin:0 0 4px;color:#101828"><b>${r.targets.met} of ${r.targets.of}</b> station targets hit` + (r.score === null ? '' : `, and tasks were <b>${r.score}%</b> done`) + '</p>';
-  h += small(`Week ${w.week}, Sunday ${range}` + (r.tasks ? `. ${full} of ${r.tasks.weekly.length} daily and weekly tasks were fully checked off.` : '.') + (r.partial ? ` Check-offs started ${nice(START)}, so earlier days are not counted.` : ''));
-  if (r.missed.length) h += h2('Targets missed') + ul(r.missed.map(m => li(`<b>${esc(m.label)}, ${m.st}:</b> ${esc(m.text)} against a target of ${esc(m.target)}${m.note ? ` (${esc(m.note)})` : ''}.${m.checked ? ' The task for this was fully checked off.' : ''}`)));
-  if (r.behind.length) h += h2('Tasks furthest behind') + ul(r.behind.slice(0, 8).map(t => li(`${esc(t.text)}: <b>${t.done} of ${t.goal}</b>${t.overdue ? `, was due ${nice(t.due)}` : (t.missed || []).length && t.done ? `, missed ${t.missed.join(', ')}` : ''}`))) + (r.behind.length > 8 ? small(`${r.behind.length - 8} more are in the task list below.`) : '');
-  h += h2('Results by station') + table(['Measure', 'Target', 'DII4', 'DII5'], r.results.map(x => `<tr>${td(esc(x.label))}${td(esc(x.target), `color:${GREY}`)}${td(cell(x.DII4))}${td(cell(x.DII5))}</tr>`).join(''));
-  if (r.tasks) {
-    const said = t => t.notes.map(x => small(`${esc(x.day)}: ${esc(x.note)}`)).join('');
-    const body = l => l.map((t, i) => (i && l[i - 1].section === t.section ? '' : `<tr><td colspan="3" style="padding:14px 0 4px;font-size:13px;font-weight:600;color:#101828">${esc(t.section)}</td></tr>`)
-      + `<tr>${td(esc(t.text) + said(t))}${td(`<span style="font-weight:600;white-space:nowrap;color:${t.done >= t.goal ? GREEN : RED}">${t.done} of ${t.goal}</span>` + (t.late ? small(`${t.late} after the due time`) : ''))}${td(small(esc((t.days || []).join(', ') || 'None')))}</tr>`).join('');
-    h += h2('Daily and weekly tasks') + table(['Task', 'Done', 'Days logged'], body(r.tasks.weekly));
-    if (r.tasks.longer.length) h += h2('Monthly and quarterly tasks') + table(['Task', 'So far', 'Due'], r.tasks.longer.map(t => `<tr>${td(esc(t.text) + said(t))}${td(`<span style="font-weight:600;color:${t.done >= t.goal ? GREEN : t.overdue ? RED : '#101828'}">${t.done} of ${t.goal}</span>`)}${td(nice(t.due))}</tr>`).join(''));
+const RED = '#B42318', GREEN = '#1B7F4B', AMBER = '#93580C', GREY = '#667085', LINE = '#E4E7EC';
+const list = (due, s) => due.filter(x => x.state === s);
+// The task's verdict in words: { text, color, detail }.
+function verdict(r) {
+  const on = list(r.due, 'ontime'), late = list(r.due, 'late'), missed = list(r.due, 'missed'), logged = r.due.filter(x => x.logged);
+  if (r.every === 'day') {
+    const text = r.due.length === 1 ? { ontime: 'On time', late: 'Late', missed: 'Missed' }[r.due[0].state] : `${on.length} of ${r.due.length} on time`;
+    if (r.due.length === 1 && late.length) return { text, color: AMBER, detail: [`${dayOf(late[0].date)} ${late[0].when}`] };
+    const detail = [late.length ? `Late: ${late.map(x => `${dayOf(x.date)} (${x.when})`).join(', ')}` : '', missed.length && (r.due.length > 1) ? `Missed: ${missed.map(x => dayOf(x.date)).join(', ')}` : '',
+      logged.length ? `Ticked after the due time: ${logged.map(x => `${dayOf(x.date)} (${x.logged})`).join(', ')}` : ''];
+    return { text, color: on.length === r.due.length ? GREEN : missed.length ? RED : AMBER, detail: detail.filter(Boolean) };
   }
+  const x = r.due[0], text = { ontime: 'On time', late: 'Late', missed: 'Missed', part: 'Not finished' }[x.state];
+  return { text, color: { ontime: GREEN, late: AMBER, missed: RED, part: RED }[x.state], detail: [r.goal > 1 ? `${r.count} of ${r.goal} done` : '', r.days.length ? r.days.join(', ') : '', x.logged ? `Ticked after the due date: ${x.logged}` : ''].filter(Boolean) };
+}
+function render(r) {
+  const w = r.week, c = r.counts, share = c.due ? Math.round(100 * c.ontime / c.due) : 0;
+  const subject = r.tasks && c.due ? `Ops Manager week ${w.week}: ${c.ontime} of ${c.due} tasks done on time (${share}%)` : `Ops Manager week ${w.week}: check-offs missing, numbers only`;
+  const h2 = t => `<h2 style="font-size:16px;margin:28px 0 8px;color:#101828">${t}</h2>`, small = t => `<div style="font-size:12px;color:${GREY};line-height:1.45">${t}</div>`;
+  const td = (x, extra = '') => `<td style="padding:9px 12px 9px 0;border-top:1px solid ${LINE};vertical-align:top;font-size:14px;line-height:1.4;${extra}">${x}</td>`;
+  const table = (cols, body) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${cols.map(([x, wd]) => `<th align="left" width="${wd}" style="padding:0 12px 6px 0;font-size:12px;font-weight:600;color:${GREY}">${x}</th>`).join('')}</tr>${body}</table>`;
+  const li = x => `<li style="margin:0 0 6px;font-size:14px;line-height:1.45">${x}</li>`, ul = l => `<ul style="margin:0;padding-left:20px">${l.join('')}</ul>`;
+  const strong = (t, color) => `<span style="font-weight:600;color:${color}">${esc(t)}</span>`;
+  const number = x => `<div style="margin:0 0 6px"><div style="font-size:12px;color:${GREY}">${esc(x.label)}${x.target ? `, target ${esc(x.target)}` : ''}</div>`
+    + ST.map(st => `<div style="font-size:13px">${st}: ${strong(x[st].text + (x[st].met === null ? '' : x[st].met ? ' ✓' : ' ✗'), x[st].met === null ? '#101828' : x[st].met ? GREEN : RED)}${x[st].note ? ` <span style="font-size:12px;color:${GREY}">${esc(x[st].note)}</span>` : ''}</div>`).join('') + '</div>';
+  const numbers = id => r.results.filter(x => x.tasks.includes(id)).map(number).join('');
+  const said = t => t.notes.map(x => small(`${esc(x.day)}: ${esc(x.note)}`)).join('');
+
+  let h = r.tasks && c.due ? `<p style="font-size:18px;margin:0 0 4px;color:#101828">${esc(r.who)} did <b>${c.ontime} of ${c.due}</b> tasks on time (${share}%)</p>`
+    + `<p style="font-size:14px;margin:0 0 4px">${[`${c.late} late`, c.part ? `${c.part} not finished` : '', `${c.missed} missed`].filter(Boolean).join(', ')}</p>` : `<p style="font-size:18px;margin:0 0 4px;color:#101828">The check-offs could not be read, so this shows the numbers only</p>`;
+  h += small(`Week ${w.week}, Sunday ${nice(w.start)} to ${nice(w.end)}. A daily task counts once for each day it was due.` + (r.partial && r.tasks ? ` Check-offs began ${nice(START)}, so earlier days are not counted.` : ''));
+  if (r.behind.length) h += h2('Late or missed') + ul(r.behind.slice(0, 10).map(t => { const v = verdict(t); return li(`${esc(t.text)}: ${strong(v.text, v.color)}${v.detail.length ? `. ${esc(v.detail.join('. '))}` : ''}`); })) + (r.behind.length > 10 ? small(`${r.behind.length - 10} more are in the list below.`) : '');
+  if (r.doneButShort.length) h += h2('Checked off, but the number missed its target') + ul(r.doneButShort.map(x => li(`${esc(x.row.text)}: ${x.short.map(({ x: m, st }) => `${esc(m.label)} at ${st} was ${strong(m[st].text, RED)}`).join('; ')}`)));
+  if (r.tasks && r.tasks.rows.length) {
+    const l = r.tasks.rows, sections = [...new Set(l.map(t => t.section))];
+    h += h2('Every task') + table([['Task', '40%'], ['Done on time?', '25%'], ['Result', '35%']], sections.map(s => `<tr><td colspan="3" style="padding:16px 0 5px;font-size:13px;font-weight:600;color:#101828">${esc(s)}</td></tr>` + l.filter(t => t.section === s).map(t => { const v = verdict(t);
+      return `<tr>${td(esc(t.text) + small(`${{ day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly' }[t.every]}${t.by ? `, due ${esc(t.by)}` : ''}`) + said(t))}${td(strong(v.text, v.color) + v.detail.map(x => small(esc(x))).join(''))}${td(numbers(t.id))}</tr>`; }).join('')).join(''));
+    if (r.tasks.later.length) h += h2('Monthly and quarterly, not due this week') + table([['Task', '40%'], ['So far', '25%'], ['Result', '35%']], r.tasks.later.map(t => `<tr>${td(esc(t.text) + small(`${t.every === 'month' ? 'Monthly' : 'Quarterly'}, due ${esc(t.by)}`) + said(t))}${td(t.open ? (t.past ? strong('Overdue', RED) : 'Open') : strong('Done', GREEN) + small(esc(t.days.join(', '))))}${td(numbers(t.id))}</tr>`).join(''));
+  }
+  if (r.other.length) h += h2(r.tasks ? 'Numbers for ongoing duties' : 'Numbers') + r.other.map(number).join('');
   h += h2('About these numbers') + ul([
     `Amazon publishes the week ${w.week} scorecard midweek. The delivery, returns and safety numbers here are added up from Amazon's daily figures and can still move a little.`,
     'On-time departure, clocked hours, uniform, VSA, cleanliness, FCA and driver sentiment come from the weekly Love Letter sheet. When the newest week is not filled in yet, the last filled week is shown and labeled.',
     ...(r.notes.length ? ['Could not be read this time: ' + esc(r.notes.join('; ')) + '.'] : [])].map(li));
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#fff;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#344054"><div style="max-width:720px;margin:0 auto;padding:20px 16px">${h}</div></body></html>`;
-  const text = [subject, `Week ${w.week}, ${range}`, '', ...r.missed.map(m => `Missed: ${m.label}, ${m.st}: ${m.text} (target ${m.target})`), ...r.behind.map(t => `Behind: ${t.text}: ${t.done} of ${t.goal}`)].join('\n');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#fff;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#344054"><div style="max-width:760px;margin:0 auto;padding:20px 16px">${h}</div></body></html>`;
+  const text = [subject, '', ...r.behind.map(t => { const v = verdict(t); return `${t.text}: ${[v.text, ...v.detail].join('. ')}`; })].join('\n');
   return { subject, html, text };
 }
 module.exports = { build, render, results, tasks, START };
