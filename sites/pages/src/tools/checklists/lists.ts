@@ -54,7 +54,7 @@ export interface ChecklistDef {
    with the station toggle. Ops Manager built first. Lists that cover both stations use Eastern time. */
 export const CHECKLISTS: ChecklistDef[] = [
   { id: 'ops-manager', name: 'Ops Manager Checklist', desc: "Orlando's daily, weekly, monthly and quarterly tasks", perStation: false, live: true, person: 'Orlando' },
-  { id: 'dispatcher', name: 'Dispatcher Checklist', desc: 'Daily dispatch tasks, from morning count to the Love Letter. DII4 / DII5 toggle', perStation: true, live: true },
+  { id: 'dispatcher', name: 'Dispatcher Checklist', desc: 'Daily dispatch SOP, morning to close. Same tasks at DII4 and DII5 in local time', perStation: true, live: true },
   { id: 'performance-coordinator', name: 'Performance Coordinator Checklist', desc: 'Scorecard, coaching, safety and quality follow-ups', perStation: false, live: false },
   { id: 'hr-manager', name: 'HR Manager Checklist', desc: 'Swaps, write-ups, HR flags, onboarding and trainers', perStation: false, live: false },
 ]
@@ -63,23 +63,54 @@ export const LIST_IDS = CHECKLISTS.map((c) => c.id)
 export const checklistDef = (id: string | undefined) => CHECKLISTS.find((c) => c.id === id)
 export const SHARED_TZ = { tz: 'America/New_York', zone: 'ET' }
 
+// From the "DII5 DAILY DISPATCH" Asana project (Clifford, 2026-12-21). The same list runs at both stations,
+// with the same clock times in each station's own time zone (DII5 Eastern, DII4 Central). Every day.
 const DISPATCHER: ChecklistItem[] = [
-  { id: 'd-count', section: 'Morning', due: '07:45', text: "Check today's route count and who is rostered", link: '/dispatch/board' },
-  { id: 'd-vto-post', section: 'Morning', due: '08:45', text: 'Work out VTO and BUD and post the offer in #VTO', link: '/dispatch/board' },
-  { id: 'd-vto-award', section: 'Morning', due: '09:00', text: 'Award VTO and BUD by reply order and set the shift blocks in Cortex', link: '/dispatch/board' },
-  { id: 'd-swaps', section: 'Morning', due: '09:15', text: 'Finish swaps and van assignments', link: '/dispatch/board' },
-  { id: 'd-stamp', section: 'Morning', due: '09:30', text: 'Stamp and print the route sheets', link: '/dispatch/board' },
-  { id: 'd-standup', section: 'Morning', due: '09:30', text: 'Post stand-up times to #VTO', link: '/dispatch/board' },
-  { id: 'd-edv', section: 'Morning', due: '10:30', text: 'Check the EDV Mileage Map and van charge on long EDV routes', link: '/dispatch/edv-map' },
-  { id: 'd-reminders', section: 'Morning', due: '11:00', text: 'Send Driver Reminder texts (pickups, hub, high-risk CDF stops)', link: '/dispatch/reminders' },
-  { id: 'd-sweepers', section: 'Launch', due: '11:30', text: 'Pick sweepers and rescue drivers' },
-  { id: 'd-dvic', section: 'Launch', due: '14:00', text: 'Run the DVIC checks (11:30 to 2:00) and text drivers under 90 seconds', link: '/dispatch/dvic' },
-  { id: 'd-pace', section: 'On the road', due: '15:00', text: 'Send Pace Check texts to High and Watch routes on the Late RTS map', link: '/dispatch/late-rts' },
-  { id: 'd-rescues', section: 'On the road', due: '17:00', text: 'Send rescues where the Late RTS map shows risk', link: '/dispatch/late-rts' },
-  { id: 'd-roster', section: 'Evening', due: '18:30', text: "Build tomorrow's roster once the route count lands", link: '/dispatch/board' },
-  { id: 'd-roster-cortex', section: 'Evening', due: '19:00', text: 'Enter the roster in Cortex (Edit Route Assignments)', link: '/dispatch/board' },
-  { id: 'd-ore', section: 'Evening', due: '19:30', text: "Put first-route drivers on an ORE route and add the trainer's Rider block" },
-  { id: 'd-love-letter', section: 'Evening', due: '21:00', text: 'Check and post the Love Letter in Discord', link: '/dispatch/love-letter' },
+  { id: 'd-edv-charge', section: 'Morning (8:00 to 10:45)', due: '08:30', text: 'Check EDV charge and swap vans if needed', link: '/dispatch/edv-map' },
+  { id: 'd-9mo-plan', section: 'Morning (8:00 to 10:45)', due: '09:00', text: 'Build the 9mo plan' },
+  { id: 'd-wave-times', section: 'Morning (8:00 to 10:45)', due: '09:15', text: 'Post wave times and stand-up times', link: '/dispatch/board' },
+  { id: 'd-bags', section: 'Morning (8:00 to 10:45)', due: '10:10', text: 'Create bags and swap people into dispatch-preferred routes (9:20 to 10:10)', link: '/dispatch/board' },
+  { id: 'd-standup-1', section: 'Morning (8:00 to 10:45)', due: '10:25', text: 'First stand-up (10:45 and 10:50 waves): check uniforms, PAGE+ SUMs' },
+  { id: 'd-standup-2', section: 'Morning (8:00 to 10:45)', due: '10:45', text: 'Second stand-up (11:05, 11:10, 11:15 and 11:30 waves): check uniforms, PAGE+ SUMs' },
+
+  { id: 'd-vto-channel', section: 'Loadout (10:45 to 12:30)', due: '12:05', text: 'Confirm everyone has left, then delete the VTO channel so drivers see the rules and the tenured drivers list' },
+  { id: 'd-love-letter-1', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Post the FIRST Love Letter right after loadout', link: '/dispatch/love-letter' },
+  { id: 'd-buds', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Release BUDs (or keep them for extra tasks)' },
+  { id: 'd-duties', section: 'Loadout (10:45 to 12:30)', due: '12:30', text: 'Agree who (Dispatch or AD) handles outside duties today: Netradyne downgrades, inventory, HR items. Keep the safety phone and problem phone separate' },
+
+  { id: 'd-scheduling', section: 'On-Road (12:30 to 6:00)', due: '13:00', text: 'Update Scheduling for call-outs and VTO by 1:00 (it locks after 1)' },
+  { id: 'd-ementor', section: 'On-Road (12:30 to 6:00)', due: '14:00', text: 'Check everyone is signed into eMentor and Netradynes are active by 2:00' },
+  { id: 'd-rescue-plan', section: 'On-Road (12:30 to 6:00)', due: '14:00', text: 'Make rescue and sweeper plans', link: '/dispatch/late-rts' },
+  { id: 'd-outside-duties', section: 'On-Road (12:30 to 6:00)', due: '17:00', text: 'Outside duties until 5:00: Netradyne downgrades, inventory, HR items' },
+  { id: 'd-roster', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: "When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs", link: '/dispatch/board' },
+  { id: 'd-pre-vto', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: 'Decide whether PRE VTO is needed' },
+  { id: 'd-desk', section: 'On-Road (12:30 to 6:00)', due: '17:30', text: 'Organize the desk and prep the cart to go outside' },
+  { id: 'd-8h-routes', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Roster the right drivers to 8-hour and 10-hour routes (only fast drivers on 8-hour routes; use the list)', link: '/dispatch/board' },
+  { id: 'd-pace', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Monitor safety and send pace updates', link: '/dispatch/late-rts' },
+  { id: 'd-clock-out', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Clock drivers out by their projected RTS time (8-hour or 10-hour routes)' },
+  { id: 'd-rts-coaching-plan', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'Plan RTS in-person coaching: who, and on what (Netradyne events, customer feedback, contact compliance, DVIC, pace)' },
+  { id: 'd-cart', section: 'On-Road (12:30 to 6:00)', due: '18:00', text: 'AD or Dispatch goes outside with the cart while the other finishes computer work' },
+  { id: 'd-ecoaching', section: 'On-Road (12:30 to 6:00)', due: '19:30', text: 'Send electronic coaching (9mo app)' },
+
+  { id: 'd-rescues', section: 'RTS & Close (6:00 to 10:00)', due: '18:00', text: 'Send rescues as drivers finish (25+ stops left or real issues)', link: '/dispatch/late-rts' },
+  { id: 'd-container', section: 'RTS & Close (6:00 to 10:00)', due: '19:00', text: 'At the container: greet drivers, in-person coaching, check vans, guide parking into lanes' },
+  { id: 'd-ld-rts', section: 'RTS & Close (6:00 to 10:00)', due: '20:00', text: 'LD comes back to help at RTS: check bags, clean vans as they arrive, greet drivers' },
+  { id: 'd-ld-inside', section: 'RTS & Close (6:00 to 10:00)', due: '20:50', text: 'LD goes inside: put up bags, charge phones, check EDV charging' },
+  { id: 'd-close-out', section: 'RTS & Close (6:00 to 10:00)', due: '21:00', text: 'Close out: final EDV charging check, count and check bags, charge phones' },
+  { id: 'd-slow-drivers', section: 'RTS & Close (6:00 to 10:00)', due: '21:00', text: 'Report slow drivers directly to Orlando for next-day results' },
+  { id: 'd-ld-leaves', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'LD leaves NO LATER than 9:15 PM' },
+  { id: 'd-pre-vto-open', section: 'RTS & Close (6:00 to 10:00)', due: '21:15', text: 'Open PRE VTO after the last driver is back, or by 9:15 PM' },
+  { id: 'd-love-letter', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Post the Love Letter within 15 minutes of the last driver signing out', link: '/dispatch/love-letter' },
+  { id: 'd-coaching-logged', section: 'RTS & Close (6:00 to 10:00)', due: '22:00', text: 'Coaching done today and logged in the 9mo app (at least 15 a day)' },
+
+  // Standing rules: apply all day, every day. Ticked once a day to show they were looked over.
+  { id: 'd-ongoing-review', section: 'Ongoing', due: '10:00', text: 'Looked over the standing rules today' },
+  { id: 'd-discord', section: 'Ongoing', every: 'asneeded', text: 'Answer Discord messages within 5 minutes' },
+  { id: 'd-fleet', section: 'Ongoing', every: 'asneeded', text: 'Report every fleet issue to Daily Fleet (message Jared or Orlando right away)', link: '/fleet/vehicle-flags' },
+  { id: 'd-policies', section: 'Ongoing', every: 'asneeded', text: 'Stay current on policies: injury, attendance, bonuses, overtime' },
+  { id: 'd-rescue-rule', section: 'Ongoing', every: 'asneeded', text: 'Rescues only for drivers with 25+ stops left OR real issues (no splitting 10 to 20 stops)' },
+  { id: 'd-uniforms', section: 'Ongoing', every: 'asneeded', text: 'Check uniforms at every stand-up; escalate to Gerardo, then Orlando, then Cliff' },
+  { id: 'd-ld-rule', section: 'Ongoing', every: 'asneeded', text: 'The LD is the last "driver" to clock out or helps dispatch at RTS, and is clocked out by 9:15 PM' },
 ]
 
 // Clifford's Ops Manager responsibilities (Google Doc "Operations Manager"), with his edits of 2026-12-21

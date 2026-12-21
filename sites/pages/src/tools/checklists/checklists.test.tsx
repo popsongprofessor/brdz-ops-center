@@ -66,6 +66,17 @@ describe('checklist logic', () => {
     expect(new Set(list.map((i) => i.id)).size).toBe(list.length)
   })
 
+  it('Dispatcher: the DII5 Asana SOP, every day, standing rules in the Ongoing box', () => {
+    const list = DEFAULT_LISTS.dispatcher
+    expect(new Set(list.map((i) => i.id)).size).toBe(list.length)
+    const sat = itemsFor(list, '2026-12-26').map((i) => i.id)
+    expect(sat).toContain('d-wave-times')
+    expect(sat).toContain('d-love-letter')
+    expect(list.find((i) => i.id === 'd-scheduling')).toMatchObject({ due: '13:00' })
+    expect(standing(list).map((i) => i.id)).toContain('d-discord')
+    expect(sat).not.toContain('d-discord')
+  })
+
   it('one-time tasks: show from the day added, late after the due time, filed under the due date', () => {
     const t = { id: 'a-1', section: 'One-Time Tasks', text: 'Order cones', every: 'once' as const, dueDate: '2026-12-23', due: '17:00', createdOn: '2026-12-21' }
     expect(itemsFor([t], '2026-12-20')).toHaveLength(0)
@@ -287,9 +298,9 @@ describe('checklist page', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/checklists/dispatcher']}><AppRoutes /></MemoryRouter>)
     expect(await screen.findByText(/save on this device only/)).toBeInTheDocument()
-    const box = screen.getByRole('checkbox', { name: /Stamp and print the route sheets/ })
+    const box = screen.getByRole('checkbox', { name: /Build the 9mo plan/ })
     await user.click(box)
-    await user.type(screen.getByLabelText(/Write-up/), 'All 40 printed')
+    await user.type(screen.getByLabelText(/Write-up/), 'Plan built')
     await user.click(screen.getByRole('button', { name: 'Mark done' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/Type your name at the top/)
     expect(box).not.toBeChecked()
@@ -297,7 +308,7 @@ describe('checklist page', () => {
     await user.click(screen.getByRole('button', { name: 'Mark done' }))
     await waitFor(() => expect(box).toBeChecked())
     expect(screen.getByText(/by Sam Lee/)).toBeInTheDocument()
-    expect(screen.getByText('All 40 printed')).toBeInTheDocument()
+    expect(screen.getByText('Plan built')).toBeInTheDocument()
     expect(Object.keys(localStorage).some((k) => k.startsWith('brdzChecklist:done:'))).toBe(true)
   })
 
