@@ -70,7 +70,7 @@ test('ops report: numbers, check-offs and email, once per week', async () => {
   const opts = { browser: b, sink: sink(s), dataDir, now: MON, live: true, fetchImpl: site(calls) };
   const r = await R.run(opts);
   assert.strictEqual(b.state.opened, 1);   // used the saved pull
-  assert.match(calls[0][0], /list=ops-manager&from=2026-10-01&to=2026-12-26$/); assert.strictEqual(calls[0][1].headers['X-Report-Key'], 'k-test');
+  assert.match(calls[0][0], /list=ops-manager&from=2026-10-01&to=2026-12-27$/); assert.strictEqual(calls[0][1].headers['X-Report-Key'], 'k-test');
   const t = Object.fromEntries(r.report.tasks.rows.map(x => [x.id, x.due.map(d => d.state)]));
   assert.deepStrictEqual(t.d1, ['ontime', 'ontime', 'missed', 'missed']);      // Dec 20 before the start, 25 and 26 no routes
   assert.deepStrictEqual([t['m-vorr'], t['m-scorecard']], [['late'], ['ontime']]);
@@ -100,6 +100,15 @@ test('ops report: capacity target doubles the station lead over 100%', () => {
   assert.deepStrictEqual(row(105, 103), [false, 'target 106%, station 103%']);
   assert.deepStrictEqual(row(106, 103), [true, 'target 106%, station 103%']);
   assert.deepStrictEqual([row(100, 96.4)[0], row(99.2, 96)[0], row(101, null)[0]], [true, false, null]);
+});
+
+test('ops report: weekend catch-up on the next Sunday belongs to the week it covers', () => {
+  const list = [{ id: 'm-rts', every: 'day', days: [0, 1, 2, 3, 4], due: '22:00', text: 'RTS' }, { id: 'm-rts-cu', every: 'day', days: [0], due: '15:00', catchUpFor: 'm-rts', text: 'Catch-up' }];
+  const T = (start, entries) => V.tasks({ entries, tasks: list }, { start, end: R.addDays(start, 6) }, noRouteDay).rows;
+  const tick = (id, d, h) => ({ id, period: d, at: at(d, h) });
+  const jan = T('2027-01-03', [tick('m-rts', '2027-01-03', '21:00'), tick('m-rts-cu', '2027-01-03', '14:00'), tick('m-rts', '2027-01-10', '21:00'), tick('m-rts-cu', '2027-01-10', '15:30')]);
+  assert.deepStrictEqual(jan.map(r => r.due.map(x => x.date + ' ' + x.state)), [['2027-01-03 ontime', '2027-01-04 missed', '2027-01-05 missed', '2027-01-06 missed', '2027-01-07 missed'], ['2027-01-10 late']]);
+  assert.deepStrictEqual(T('2026-12-20', []).map(r => r.id), ['m-rts']);   // Dec 25 and 26: no routes, nothing to catch up
 });
 
 test('ops report: DC DPMO target is under 2,000', () => {

@@ -159,8 +159,8 @@ async function pull({ browser, sink, log = () => {}, dataDir, now = Date.now(), 
 
 async function checkoffs(week, { fetchImpl = globalThis.fetch, key = env('REPORT_KEY'), site = env('SITE_URL', SITE) } = {}) {
   if (!key) throw new Error('REPORT_KEY is not set');
-  const from = `${week.start.slice(0, 4)}-${String(Math.floor((+week.start.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;   // the quarter the week started in
-  const r = await fetchImpl(`${site}/api/checklist?station=ALL&list=ops-manager&from=${from}&to=${week.end}`, { headers: { 'X-Report-Key': key }, redirect: 'manual' });
+  const from = `${week.start.slice(0, 4)}-${String(Math.floor((+week.start.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;   // the quarter the week started in, through the Sunday after the week (weekend catch-ups are filed there)
+  const r = await fetchImpl(`${site}/api/checklist?station=ALL&list=ops-manager&from=${from}&to=${addDays(week.end, 1)}`, { headers: { 'X-Report-Key': key }, redirect: 'manual' });
   if (!r.ok) throw new Error('the site answered ' + r.status);
   const j = await r.json(); if (!Array.isArray(j.entries) || !Array.isArray(j.tasks)) throw new Error('unexpected reply from the site');
   return j;

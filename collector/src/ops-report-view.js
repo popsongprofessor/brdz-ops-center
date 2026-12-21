@@ -67,6 +67,11 @@ function tasks(checks, week, noRouteDay = () => false) {
     if (every === 'asneeded') { ongoing.push(row); continue; }
     if (every === 'day') {
       const m = /^(\d{1,2}):(\d{2})$/.exec(t.due || ''), mins = m ? +m[1] * 60 + +m[2] : null;
+      if (t.catchUpFor) {   // "Catch-up for Friday, Saturday": ticked and due on the Sunday after the week it covers; nothing to catch up when neither day ran routes
+        const sun = addDays(week.end, 1);
+        if (week7.slice(5).some(d => d >= START && !noRouteDay(d))) rows.push(Object.assign(row, { catchUp: true, by: `Sunday${mins === null ? '' : ' ' + clock(mins)}`, due: [judge(mine.find(e => e.period === sun), sun, mins)], notes: say(mine.filter(e => e.period === sun)) }));
+        continue;
+      }
       const days = week7.filter(d => d >= START && !noRouteDay(d) && (!(t.days || []).length || t.days.includes(dow(d))));
       if (days.length) rows.push(Object.assign(row, { by: mins === null ? '' : clock(mins), due: days.map(d => judge(mine.find(e => e.period === d), d, mins)), notes: say(mine.filter(e => week7.includes(e.period))) }));
     } else if (every === 'week') {
@@ -132,7 +137,7 @@ function render(r) {
   if (r.tasks && r.tasks.rows.length) {
     const l = r.tasks.rows, sections = [...new Set(l.map(t => t.section))];
     h += h2('Every task') + table([['Task', '40%'], ['Done on time?', '25%'], ['Result', '35%']], sections.map(s => `<tr><td colspan="3" style="padding:16px 0 5px;font-size:13px;font-weight:600;color:#101828">${esc(s)}</td></tr>` + l.filter(t => t.section === s).map(t => { const v = verdict(t);
-      return `<tr>${td(esc(t.text) + small(`${{ day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly' }[t.every]}${t.by ? `, due ${esc(t.by)}` : ''}`) + said(t))}${td(strong(v.text, v.color) + v.detail.map(x => small(esc(x))).join(''))}${td(numbers(t.id))}</tr>`; }).join('')).join(''));
+      return `<tr>${td(esc(t.text) + small(`${t.catchUp ? 'Catch-up' : { day: 'Daily', week: 'Weekly', month: 'Monthly', quarter: 'Quarterly' }[t.every]}${t.by ? `, due ${esc(t.by)}` : ''}`) + said(t))}${td(strong(v.text, v.color) + v.detail.map(x => small(esc(x))).join(''))}${td(numbers(t.id))}</tr>`; }).join('')).join(''));
     if (r.tasks.later.length) h += h2('Monthly and quarterly, not due this week') + table([['Task', '40%'], ['So far', '25%'], ['Result', '35%']], r.tasks.later.map(t => `<tr>${td(esc(t.text) + small(`${t.every === 'month' ? 'Monthly' : 'Quarterly'}, due ${esc(t.by)}`) + said(t))}${td(t.open ? (t.past ? strong('Overdue', RED) : 'Open') : strong('Done', GREEN) + small(esc(t.days.join(', '))))}${td(numbers(t.id))}</tr>`).join(''));
   }
   if (r.other.length) h += h2(r.tasks ? 'Numbers for ongoing duties' : 'Numbers') + r.other.map(number).join('');
