@@ -58,6 +58,10 @@ describe('checklist logic', () => {
     const sunday = itemsFor(list, '2026-12-27')
     const cu = sunday.find((i) => i.id === 'm-dcdpmo-cu')!
     expect(cu).toMatchObject({ due: '15:00', days: [0], catchUpFor: 'm-dcdpmo', section: 'Weekend Catch-up' })
+    expect(list.find((i) => i.id === 'm-dcdpmo')!.due).toBe('22:00')
+    expect(list.find((i) => i.id === 'm-safety')!.due).toBe('22:00')
+    expect(sunday.map((i) => i.id)).not.toContain('m-dsp-dii4-cu')
+    expect(sunday.map((i) => i.id)).toContain('m-dsp-dii4')
     expect(cu.text).toBe('Catch-up for Friday and Saturday: Ensure projected DC DPMO is under 2,000')
     expect(ids('2026-12-21')).not.toContain('m-dcdpmo-cu') // catch-ups only on Sunday
     expect(sunday.map((i) => i.id)).not.toContain('m-vorr-cu') // Monday-only task has none

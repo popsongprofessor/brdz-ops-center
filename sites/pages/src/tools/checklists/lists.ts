@@ -119,9 +119,9 @@ const DISPATCHER: ChecklistItem[] = [
 // (or dueDay), quarterly on the quarter's last day. Meetings, then Ongoing, sit at the bottom.
 const SUN_THU = [0, 1, 2, 3, 4]
 const OPS_MANAGER: ChecklistItem[] = [
-  { id: 'm-dcdpmo', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure projected DC DPMO is under 2,000' },
-  { id: 'm-dsb', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure S-ND-NR is 0' },
-  { id: 'm-safety', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure Safety will be in the top 25% of Fantastic' },
+  { id: 'm-dcdpmo', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure projected DC DPMO is under 2,000' },
+  { id: 'm-dsb', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure S-ND-NR is 0' },
+  { id: 'm-safety', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure Safety will be in the top 25% of Fantastic' },
   { id: 'm-dvic', section: 'Day of Ops', due: '17:00', days: SUN_THU, text: 'Ensure DVIC compliance is 100%', link: '/dispatch/dvic' },
   { id: 'm-otd', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Ensure OTD is 95%+' },
   { id: 'm-coaching', section: 'Day of Ops', due: '22:00', days: SUN_THU, text: 'Coaching queue is empty for drivers working today' },
@@ -174,9 +174,12 @@ const OPS_MANAGER: ChecklistItem[] = [
 ]
 
 /** Sunday 3 PM catch-up for each Sunday-to-Thursday daily task, covering Friday and Saturday. Listed first on Sundays. */
+// Clifford 2026-12-21: no weekend catch-up for the daily dispatcher check-ins.
+const NO_CATCH_UP = new Set(['m-dsp-dii4', 'm-dsp-dii5'])
+
 function withCatchUps(list: ChecklistItem[]): ChecklistItem[] {
   const catchUps = list
-    .filter((it) => (it.every || 'day') === 'day' && it.section !== 'Ongoing' && it.days?.includes(0) && !it.days.includes(5))
+    .filter((it) => !NO_CATCH_UP.has(it.id) && (it.every || 'day') === 'day' && it.section !== 'Ongoing' && it.days?.includes(0) && !it.days.includes(5))
     .map((it): ChecklistItem => ({ id: `${it.id}-cu`, section: 'Weekend Catch-up', due: '15:00', days: [0], catchUpFor: it.id, text: `Catch-up for Friday and Saturday: ${it.text}`, ...(it.link ? { link: it.link } : {}) }))
   return [...catchUps, ...list]
 }
