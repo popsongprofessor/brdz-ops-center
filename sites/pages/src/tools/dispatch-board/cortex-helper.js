@@ -69,6 +69,7 @@
   }
   /* Clifford Dec 17 2026: never put Cycle 1 drivers on Cycle 0 blocks. Cycle 0 = waves that start before 9:00 AM. */
   var C0_BEFORE = 9 * 60;
+  var usedVans = {};   // van number -> driver, vans this run has put on a row (see pickVan)
   /* Dec 17 live run: find each row's wave from the nearest time heading above it in the page ("8:00 AM", "12:05 PM"). */
   var TIME = /^\s*(\d{1,2}):(\d{2})\s*(AM|PM)\s*$/i;
   var waves = Array.from(document.querySelectorAll('p, span, h2, h3, h4, div')).filter(function (el) { return !el.closest('tr') && !el.closest('#brdz-roster-panel') && el.children.length === 0 && TIME.test(el.textContent || ''); }).map(function (el) {
@@ -139,7 +140,8 @@
     w.done = true; filled++; if (res.loose) w.loose = res.loose;
     if (!w.van && !w.vanNo) { mark(row.tr, w.loose ? 'warn' : 'ok', w.driver + ' · no van (dispatch picks)' + (w.loose ? ' · ' + w.loose : '')); log(w.driver + ' → ' + row.svc + ' · no van, dispatch picks' + (w.loose ? ' (' + w.loose + ')' : ''), w.loose ? '#92400e' : '#166534'); await sleep(100); continue; }
     var vres = await pickVan(row, w);
-    if (vres.ok && w.loose) { mark(row.tr, 'warn', w.driver + ' · ' + vres.label + ' · ' + w.loose); log(w.driver + ' → ' + row.svc + ' · ' + vres.label + ' (' + w.loose + ')', '#92400e'); }
+    if (vres.ok && vres.alt) { mark(row.tr, 'warn', w.driver + ' · ' + vres.alt + (w.loose ? ' · ' + w.loose : '')); log(w.driver + ' → ' + row.svc + ' · ' + vres.alt, '#92400e'); }
+    else if (vres.ok && w.loose) { mark(row.tr, 'warn', w.driver + ' · ' + vres.label + ' · ' + w.loose); log(w.driver + ' → ' + row.svc + ' · ' + vres.label + ' (' + w.loose + ')', '#92400e'); }
     else if (vres.ok) { mark(row.tr, 'ok', w.driver + ' · ' + vres.label); log(w.driver + ' → ' + row.svc + ' · ' + vres.label, '#166534'); }
     else { vanMiss++; mark(row.tr, 'warn', w.driver + ' set; van: ' + vres.why); log(w.driver + ' → ' + row.svc + ' (van: ' + vres.why + ')', '#92400e'); }
     await sleep(150);
@@ -219,19 +221,57 @@
     var ok = await waitFor(function () { return norm(valueText(row.input)) === got; }, 2500);
     return ok ? { ok: true, loose: info.loose || '' } : { ok: false, why: 'Cortex did not take the pick' };
   }
+  /* Dec 21 2026 DII4 live run: Cortex refused 5 vans at Save ("Already assigned to an overlapping block") and then failed every
+     other row in that save. The van picker now goes by Cortex's own list: a van outside the "Available" group, a van already shown
+     on another row of this page, or a van this run already used is never picked. The row gets the next Available van of the same
+     tier instead (amber, with why), or no van. */
+  function vanNoOf(t) { var m = /^\s*#\s*(\d+)/.exec(String(t || '')); return m ? String(+m[1]) : ''; }
+  function pageVans() {   // van number -> where it already sits on this page
+    var out = {};
+    Array.from(document.querySelectorAll('input[aria-label="Select vehicle"]')).forEach(function (inp) {
+      var t = valueText(inp), n = vanNoOf(t); if (!n) return;
+      var tr = inp.closest('tr'), tds = tr ? tr.querySelectorAll('td') : [], da = tr && tr.querySelector('input[aria-label="Select DA"]'), wv = waveOf(inp);
+      out[n] = { input: inp, where: (wv ? wv.label + ' wave' : 'another row') + (tds[0] && tds[0].textContent.trim() && tds[0].textContent.trim() !== '—' ? ' ' + tds[0].textContent.trim() : '') + (da && valueText(da) && !/^select da$/i.test(valueText(da)) ? ' (' + valueText(da) + ')' : '') };
+    });
+    return out;
+  }
   async function pickVan(row, w) {
     if (!row.van) return { ok: false, why: 'no vehicle box on this row' };
     var first = function (o) { var pp = o.querySelector('p'); return (pp ? pp.textContent : o.textContent).trim(); };
-    var num = String(w.vanNo || '').replace(/\D/g, '');
-    var find = function (os) { return (num && os.find(function (o) { return new RegExp('^#' + num + '\\b').test(first(o)); })) || (w.van && os.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; })) || null; };
+    var tierOf = function (o) { var ps = o.querySelectorAll('p'); return ps.length > 1 ? ps[ps.length - 1].textContent.trim() : ''; };
+    var num = String(w.vanNo || '').replace(/\D/g, ''); if (num) num = String(+num);
+    var find = function (os) { return (num && os.find(function (o) { return new RegExp('^#\\s*0*' + num + '\\b').test(first(o)); })) || (w.van && os.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; })) || null; };
     var opt = null, tries = [num ? '#' + num : '', w.van || ''].filter(Boolean);
     for (var i = 0; i < tries.length && !opt; i++) opt = await search(row.van, tries[i], find);
-    if (!opt) { setNative(row.van, ''); closeList(row.van); return { ok: false, why: (num ? '#' + num + ' ' : '') + (w.van || '') + ' not in the Cortex van list' }; }
+    var want = (num ? '#' + num + ' ' : '') + (w.van || '');
+    var held = pageVans(), taken = '', tier = opt ? tierOf(opt) : '';
+    var n0 = opt ? vanNoOf(first(opt)) : num;
+    if (n0 && usedVans[n0]) taken = want.trim() + ' is already given to ' + usedVans[n0] + ' in this fill';
+    else if (n0 && held[n0] && held[n0].input !== row.van) taken = want.trim() + ' is already on the ' + held[n0].where;
+    else if (opt && !/^available$/i.test(groupOf(opt))) taken = want.trim() + ' is already on an overlapping block in Cortex (' + (groupOf(opt) || 'not Available') + ')';
+    else if (!opt) taken = want.trim() + ' not in the Cortex van list';
+    if (taken) {
+      /* next Available van of the same tier (or of the row's kind when the planned van wasn't found) that nobody else has */
+      var kindRe = { EDV: /electric|rivian|rpv/i, XL: /extra large/i, L: /^(?!.*extra).*large/i, CDV: /cdv|cargo/i }[row.kind];
+      var ok2 = function (o) {
+        var n = vanNoOf(first(o)); if (!n || usedVans[n] || held[n]) return false;
+        if (!/^available$/i.test(groupOf(o))) return false;
+        var t = tierOf(o); return tier ? t === tier : (kindRe ? kindRe.test(t) || kindRe.test(first(o)) : false);
+      };
+      var alt = await search(row.van, '', function (os) { return os.find(ok2) || null; });
+      if (!alt) { setNative(row.van, ''); closeList(row.van); return { ok: false, why: taken + '; no other Available ' + (tier || row.kind) + ' van, left empty' }; }
+      var altLabel = first(alt); press(alt);
+      var okA = await waitFor(function () { return vanNoOf(valueText(row.van)) === vanNoOf(altLabel); }, 2500);
+      if (!okA) return { ok: false, why: taken + '; Cortex did not take ' + altLabel };
+      usedVans[vanNoOf(altLabel)] = w.driver;
+      return { ok: true, label: altLabel, alt: taken + ', so ' + altLabel + ' instead' };
+    }
     var label = first(opt);
     press(opt);
     /* Dec 17 live run: the shown value can carry badges or be cut short, so accept the van number or the name at the start. */
-    var nl = norm(label), nn = num ? new RegExp('^#?\\s*' + num + '\\b') : null;
+    var nl = norm(label), nn = num ? new RegExp('^#?\\s*0*' + num + '\\b') : null;
     var ok = await waitFor(function () { var raw = valueText(row.van) || (row.van.closest('td') || {}).textContent || ''; var v = norm(raw); return v && (v.indexOf(nl) === 0 || nl.indexOf(v) === 0 || (nn && nn.test(raw.trim()))); }, 2500);
+    if (ok && vanNoOf(label)) usedVans[vanNoOf(label)] = w.driver;
     return ok ? { ok: true, label: label } : { ok: false, why: 'Cortex did not take ' + label };
   }
 

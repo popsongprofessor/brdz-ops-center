@@ -25,6 +25,6 @@ function select(label,items,initial){
 }
 document.getElementById('edit').onclick=()=>{ { const tr=document.createElement('tr'); tr.innerHTML='<td>TX9</td><td>Standard Parcel - Extra Large Van - US</td><td>10h</td><td></td>'; tr.children[3].appendChild(select('Select DA',DRIVERS,'')); document.getElementById('tb0').appendChild(tr); } for(const r of ROWS){ const tr=document.createElement('tr'); tr.setAttribute('role','row');
   const c=t=>{const td=document.createElement('td'); td.textContent=t; tr.appendChild(td); return td;};
-  c(r[0]); c(r[1]); c('10h'); const da=c(''); da.appendChild(select('Select DA',DRIVERS,r[2])); c(''); const vv=c(''); vv.appendChild(select('Select vehicle',VANS.map(v=>[v,'Available'])));
+  c(r[0]); c(r[1]); c('10h'); const da=c(''); da.appendChild(select('Select DA',DRIVERS,r[2])); c(''); const vv=c(''); vv.appendChild(select('Select vehicle',VANS.map(v=>[v,/^#12 /.test(v)?'Assigned to an overlapping block':'Available'])));
   document.getElementById('tb').appendChild(tr);} };
 </script></body></html>
