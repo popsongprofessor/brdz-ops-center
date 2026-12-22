@@ -3,7 +3,7 @@ import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { useStation } from '../../context/StationContext'
 import { isStationId, type StationId } from '../../config/stations'
 import {
-  balanceOf, coverHit, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, MAX_BALANCE, maybeCovered, pts, reviewReason, setBalance, timeText, typedBalance, uncoverHit,
+  balanceOf, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, MAX_BALANCE, pts, reviewReason, setBalance, timeText,
   type Batch, type Data, type Draft, type Driver, type Hit, type HitType, type Step,
 } from './rules'
 import { callNotes, driverMessage, trainerMessage } from './messages'
@@ -76,13 +76,6 @@ function Card({ hit, ctx, plain = false, children }: { hit: Hit; ctx: Ctx; plain
       {children}
     </article>
   )
-}
-
-/** A typed balance may already include an older hit; confirming it again would count it twice. */
-function TypedNote({ hit, data }: { hit: Hit; data: Data }) {
-  const s = typedBalance(data, hit.driverId)
-  if (!s || !maybeCovered(data, hit)) return null
-  return <p className="mt-2 text-[13px] text-[var(--br-muted)]">Balance {fmt(s.balance)} was typed on {dayText(s.date)}{s.lastHit ? `, last hit ${dayText(s.lastHit)}` : ''}. If it includes this hit, press Already in balance.</p>
 }
 
 /** Excuse = let the hit go without disputing it. It leaves the list, gives no points and stays in the archive. */
@@ -375,7 +368,6 @@ function Archive({ hits, ctx, batchText }: { hits: Hit[]; ctx: Ctx; batchText: S
   }
   // Points and calls go back one step; a won dispute goes back to the dispute, a termination to the review.
   function reopen(h: Hit) {
-    if (h.covered) return update((d) => uncoverHit(d, h.id))
     if (h.outcome !== 'points') return patch(h.id, { status: h.outcome === 'dismissed' ? 'disputed' : h.outcome === 'excused' ? 'new' : 'todo', outcome: undefined, excuse: undefined, mentioned: undefined, review: undefined, closedOn: undefined })
     update((d) => ({ ...d, owed: d.owed.filter((o) => !h.batchId || o.batchId !== h.batchId),
       hits: d.hits.map((x) => (x.id === h.id || (h.batchId && x.batchId === h.batchId) ? { ...x, status: 'assign' as const, outcome: undefined, closedOn: undefined, told: undefined } : x)) }))
@@ -389,7 +381,7 @@ function Archive({ hits, ctx, batchText }: { hits: Hit[]; ctx: Ctx; batchText: S
             <div><b className="text-base">{person(h.driverId)}</b>{h.trainerId ? <span className="text-[var(--br-muted)]"> with trainer {person(h.trainerId)}</span> : null}
               <div>{HIT_TYPES[h.type].label}, {dayText(h.date)} <span className="text-[var(--br-muted)]">· {h.station}{h.closedOn ? ` · closed ${dayText(h.closedOn)}` : ''}</span></div></div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold">{h.covered ? 'Already in balance' : OUTCOME[h.outcome || 'points']}{h.told ? `: +${fmt(hitPoints(h))}, balance ${fmt(h.told.before)} to ${fmt(h.told.after)}, ${h.told.shifts ? `${daysText(h.told.shifts)}${batch?.deferred ? ' (deferred)' : ''}` : 'no days off'}` : ''}{h.excuse ? `: ${h.excuse}` : ''}</span>
+              <span className="font-bold">{OUTCOME[h.outcome || 'points']}{h.told ? `: +${fmt(hitPoints(h))}, balance ${fmt(h.told.before)} to ${fmt(h.told.after)}, ${h.told.shifts ? `${daysText(h.told.shifts)}${batch?.deferred ? ' (deferred)' : ''}` : 'no days off'}` : ''}{h.excuse ? `: ${h.excuse}` : ''}</span>
               {batch ? <button type="button" className={small} aria-expanded={open === h.id} onClick={() => { void show(h) }}>{open === h.id ? 'Hide message' : 'Show message'}</button> : null}
               <button type="button" className={small} onClick={() => reopen(h)}>Reopen</button>
             </div>
@@ -491,10 +483,8 @@ function SafetyTool({ store, demo = false }: { store: Store; demo?: boolean }) {
               <Column title="Undetermined" hint="Watch the video, then decide." hits={fresh.length} empty="No new hits to check.">
                 {fresh.map((h) => (
                   <Card key={h.id} hit={h} ctx={ctx}>
-                    <TypedNote hit={h} data={data} />
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button type="button" className={smallRed} onClick={() => legit(h)}>Legitimate</button>
-                      {maybeCovered(data, h) ? <button type="button" className={small} onClick={() => setData((d) => coverHit(d, h.id, today()))}>Already in balance</button> : null}
                       <button type="button" className={small} onClick={() => ctx.patch(h.id, { status: 'disputed' })}>Dispute</button>
                       <Excuse hit={h} ctx={ctx} />
                     </div>

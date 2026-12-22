@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { driverMessage } from './messages'
-import { balanceOf, coverHit, effect, groupEffect, maybeCovered, reviewReason, setBalance, shiftsLost, uncoverHit, type Data, type Hit } from './rules'
+import { balanceOf, effect, groupEffect, reviewReason, setBalance, shiftsLost, type Data, type Hit } from './rules'
 
 let n = 0
 const hit = (o: Partial<Hit>): Hit => ({ id: `h${n++}`, station: 'DII5', driverId: 'a', type: 'speeding', date: '2026-10-01', time: '12:00', status: 'archived', outcome: 'points', ...o })
@@ -120,16 +120,5 @@ describe('Keeping It Safe points', () => {
   it('a 6 week reset between two hits in one message still counts', () => {
     const hs = [open({ date: '2026-10-01' }), open({ date: '2026-11-20' })]
     expect(groupEffect(data(hs), hs).steps.map((x) => x.shifts)).toEqual([1, 1])
-  })
-  it('a hit already in the typed balance is archived without counting twice', () => {
-    const h = open({ type: 'phone', date: '2026-12-04' }), later = open({ date: '2026-12-23' })
-    const d = data([h, later], { sets: [{ id: 's', driverId: 'a', date: '2026-12-22', balance: 2, covers: [] }] })
-    expect([maybeCovered(d, h), maybeCovered(d, later)]).toEqual([true, false])
-    const done = coverHit(d, h.id, '2026-12-22')
-    expect(done.hits[0]).toMatchObject({ status: 'archived', outcome: 'points', covered: true })
-    expect(balanceOf(done, 'a', '2026-12-22')).toMatchObject({ balance: 2, lastHit: '2026-12-04' })
-    const back = uncoverHit(done, h.id)
-    expect(back.hits[0].status).toBe('new')
-    expect(groupEffect(back, [back.hits[0]])).toMatchObject({ before: 2, after: 3, shifts: 3 })
   })
 })
