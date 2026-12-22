@@ -7,5 +7,9 @@
   // Checklists ticks + owner-edited lists (functions/api/checklist.js). Top level = Production and Preview share it.
   "kv_namespaces": [
     { "binding": "CHECKLISTS", "id": "5d2c6fbb376a491d818778d35ebe1e8f" }
+  ],
+  // Safety Downgrades records (functions/api/safety.js). HR data: only reachable with the HR PIN.
+  "d1_databases": [
+    { "binding": "SAFETY", "database_name": "brdz-safety", "database_id": "37287636-9a3c-473d-a240-8f77543976de" }
   ]
 }
