@@ -2,8 +2,14 @@
 // Run: node scripts/cortex-helper-check/run.cjs src/tools/dispatch-board/cortex-helper.js
 const { chromium } = require('playwright'); const fs=require('fs');
 (async()=>{ const b=await chromium.launch(); const p=await b.newPage(); p.on('pageerror',e=>console.log('PAGEERR',e.message));
-  await p.goto('file://'+require('path').join(__dirname,'fake.html')+'?date=2026-12-18');
-  await p.evaluate(()=>{ window.__BRDZ_PAYLOAD={app:'brdz-roster',v:1,station:'DII5',date:'2026-12-18',rows:[
+  await p.goto('file://'+require('path').join(__dirname,'fake.html')+'?date=2026-12-18'+(process.env.CASE?'&case='+process.env.CASE:''));
+  if (process.env.CASE==='dii4') await p.evaluate(()=>{ window.__BRDZ_OWN_VANS=['TITAN_0130_EDV','#9 ARROW - 0191 - EDV','lm_aaid_3838ae55','#11 KNIGHT - 0295 - EDV'];
+    window.__BRDZ_PAYLOAD={app:'brdz-roster',v:1,station:'DII4',date:'2026-12-18',rows:[
+    {driver:'Ana Alpha',kind:'EDV',nursery:false,van:'TITAN',vanNo:'41',vin4:'0130'},
+    {driver:'Ben Beta',kind:'EDV',nursery:false,van:'#0007',vanNo:'43',vin4:'0007'},
+    {driver:'Cy Gamma',kind:'EDV',nursery:false,van:'ARROW',vanNo:'9',vin4:'0191'},
+    {driver:'Eve Eps',kind:'L',nursery:false,van:'',vanNo:''}]}; });
+  else await p.evaluate(()=>{ window.__BRDZ_PAYLOAD={app:'brdz-roster',v:1,station:'DII5',date:'2026-12-18',rows:[
     {driver:'Ana Alpha',kind:'XL',nursery:true,van:'BIGRED',vanNo:'12'},
     {driver:'Ben Beta',kind:'L',nursery:false,van:'LITTLERED',vanNo:'4'},
     {driver:'Cy Gamma',kind:'EDV',nursery:false,van:'NOPE',vanNo:'99'},
