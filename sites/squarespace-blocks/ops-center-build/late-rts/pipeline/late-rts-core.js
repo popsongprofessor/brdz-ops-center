@@ -23,6 +23,16 @@
     AMZ_PRE_MIN: 15, AMZ_BREAK_MIN: 30, AMZ_RTS_MIN: 15,   // Amazon plan: 15 before + routed + 30 unpaid break + 15 RTS (allowance math, unchanged)
     // Dec 13 2026 (Clifford, t235u/t237u): clock-in = Cortex planned departure minus 40 min (25 load-out + 15 stand-up/prep). The sign-out sheet is no longer used for clock-in.
     CLOCK_IN_BEFORE_DEP_MIN: 40, STANDUP_MIN: 15, LOADOUT_MIN: 25,   // clock-in = departure - (15 stand-up + 25 loadout)
+    // Dec 21 2026 (Clifford): the 10-hour clock starts at the STAND-UP time from the Daily Dispatch Board's stand-up table, per wave.
+    // Wave = Cortex planned departure - WAVE_TO_DEP_MIN (checked Dec 21 against the DayOfOps wave sheets: DII5 every wave + 25,
+    // DII4 every wave + 30). Waves not in the table (e.g. Cycle 0) keep departure - 40 (marked estimated on the map).
+    // Same table as sites/pages/src/tools/dispatch-board/standup.ts STANDUP_DEFAULTS (wave -> stand-up, station-local).
+    STANDUP_TABLE: {
+      DII5: { '11:15': '10:50', '11:20': '10:50', '11:25': '10:50', '11:40': '11:15', '11:45': '11:15', '11:50': '11:15', '12:05': '11:40', '12:10': '11:40', '12:15': '11:40', '12:30': '12:05' },
+      DII4: { '12:00': '11:40', '12:05': '11:40', '12:10': '11:40' }
+    },
+    WAVE_TO_DEP_MIN: { DII5: 25, DII4: 30 },
+    WAVE_TOLERANCE_MIN: 2,        // a departure a minute or two off the wave + 25 still matches that wave
     SWAP_RECENT: 5,   // wrong-route correction: the last 5 completed stops must all be by the same other driver
     PACE_MIN_PLANNED: 45, PACE_MIN_RATIO: 0.6, PACE_MAX_RATIO: 1.6,   // view 4 current pace needs 45+ planned minutes of completed stops, ratio within 0.6-1.6
     RESCUE_OVERHEAD_MIN: 30,      // scorecard Settings: 20 pickup + 10 hassle per rescue
@@ -331,10 +341,19 @@
   }
   // Clock-in (Clifford, Dec 13 2026): Cortex planned departure minus 40 min (25 load-out + 15 stand-up/prep). Cortex is the only source;
   // the sign-out sheet stand-up is never read here (a bad sheet row once gave CX322 a 10:50 AM stand-up instead of 11:20 AM). The 10-hour limit = clock-in + 600.
-  function clockIn(dep) {
-    if (dep) return { at: dep - CFG.CLOCK_IN_BEFORE_DEP_MIN * 60000, src: 'cortex-departure' };
-    return { at: null, src: 'unknown' };
+  function hm(t) { var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
+  function clockIn(dep, station, tz) {
+    if (!dep) return { at: null, src: 'unknown', wave: null };
+    var tbl = (CFG.STANDUP_TABLE || {})[station];
+    if (tbl && tz) {
+      var depMin = localParts(dep, tz).min, wave = depMin - ((CFG.WAVE_TO_DEP_MIN || {})[station] || CFG.LOADOUT_MIN), best = null;
+      Object.keys(tbl).forEach(function (w) { var d = Math.abs(hm(w) - wave); if (d <= CFG.WAVE_TOLERANCE_MIN && (!best || d < best.d)) best = { d: d, w: w }; });
+      if (best) return { at: dep - (depMin - hm(tbl[best.w])) * 60000, src: 'standup-table', wave: best.w };
+    }
+    return { at: dep - CFG.CLOCK_IN_BEFORE_DEP_MIN * 60000, src: 'cortex-departure', wave: null };
   }
+  // minutes from clock-in to departure (stand-up + load-out): 40 under the old rule, longer when stand-up is earlier
+  function preDep(o) { return o && o.clockIn != null && o.dep ? (o.dep - o.clockIn) / 60000 : CFG.STANDUP_MIN + CFG.LOADOUT_MIN; }
 
   /* ---------- one route ---------- */
   /* Late RTS calculation rebuild (Clifford, Dec 13 2026, FINAL; t237u-t248u). Station-local times (DII5 ET, DII4 CT).
@@ -363,7 +382,7 @@
     return v;
   }
   function planView(o, n, R, mod, basis, plannedLastPe) {
-    var day = CFG.STANDUP_MIN + CFG.LOADOUT_MIN + R + CFG.AMZ_RTS_MIN + CFG.AMZ_BREAK_MIN + mod;
+    var day = preDep(o) + R + CFG.AMZ_RTS_MIN + CFG.AMZ_BREAK_MIN + mod;
     return mkView(o, n, day, { basis: basis, routeMin: Math.round((R + mod) * 10) / 10, cortexRouteMin: R, modifier: Math.round(mod * 10) / 10, breakMin: CFG.AMZ_BREAK_MIN,
       ratio: null, projReturn: o.dep + (R + mod) * MIN_, projLast: plannedLastPe ? plannedLastPe + mod * MIN_ : null, fallback: false });
   }
@@ -381,13 +400,13 @@
     var R = R0 == null ? null : Math.floor(R0 + 1e-9);   // whole minutes, truncated, like Cortex's route overview (CX322 31311 s = 521.85 -> 521)
     var d = raw.details && raw.details[r.routeCode];
     var dep = ms((d && d.plannedDepartureTime) || r.plannedDepartureTime);
-    var ci = clockIn(dep);
+    var ci = clockIn(dep, raw.station, tz);
     var o = {
       code: r.routeCode, routeId: r.routeId || null, driver: name, transporterIds: tids,
       swappedFrom: r.swappedFrom || undefined, swappedFromName: r.swappedFrom ? r.swappedFrom.map(function (t) { return (raw.drivers || {})[t] || ''; }).join(' + ') : undefined,   // wrong-route correction (Cortex stop data); absent otherwise
       svc: r.serviceTypeName || '',
       lat: r.lat, lng: r.lng, addon: k.addon, nurseryLevel: k.nurseryLevel, swapLocked: k.swapLocked, blockHrs: k.blockHrs, blockKnown: k.blockKnown,
-      routedMin: R, pct: null, dep: dep, clockIn: ci.at, clockInSrc: ci.src, clockInMatch: null, sheetStandup: null, wave: null,   // clockInMatch / sheetStandup / wave kept (always null) so the snapshot schema stays backward compatible
+      routedMin: R, pct: null, dep: dep, clockIn: ci.at, clockInSrc: ci.src, clockInMatch: null, sheetStandup: null, wave: ci.wave || null,   // clockInMatch / sheetStandup / wave kept (always null) so the snapshot schema stays backward compatible
       limit: ci.at ? ci.at + CFG.HARD_LIMIT_MIN * MIN_ : null, blockEnd: null, projOut: null, margin: null, marginBlock: null,
       dayTarget: null, dayMin: null, dayPct: null, lenMin: null, view: null, views: null,
       hist: hist, risk: 'none', reasons: [], live: null, amz: r.progressStatus || null, pos: null
@@ -634,7 +653,7 @@
     var remain = (projLast - ms(last.ae)) / MIN_;                    // projected remaining delivery minutes (incl. time lost)
     var brk = finished ? 0 : (actualDone + remain > 0 ? CFG.AMZ_BREAK_MIN * remain / (actualDone + remain) : CFG.AMZ_BREAK_MIN);
     var projReturn = projLast + stem * MIN_, route = (projReturn - o.dep) / MIN_;
-    var day = CFG.STANDUP_MIN + CFG.LOADOUT_MIN + route + CFG.AMZ_RTS_MIN + brk;
+    var day = preDep(o) + route + CFG.AMZ_RTS_MIN + brk;
     return mkView(o, 4, day, { basis: finished ? 'finished (actual)' : 'current pace', routeMin: Math.round(route * 10) / 10, cortexRouteMin: R, modifier: null,
       breakMin: Math.round(brk * 10) / 10, ratio: today == null ? null : Math.round(today * 100) / 100, projLast: projLast, projReturn: projReturn,
       stemMin: Math.round(stem * 10) / 10, plannedLeftMin: Math.round(plannedLeft * 10) / 10, lostMin: Math.round(lost), deliveredMin: Math.round(actualDone * 10) / 10,
@@ -671,7 +690,7 @@
   function projFor(route, driverRoute) {      // clock-out if driverRoute's driver ran route (same wave)
     var effAdj = driverRoute.hist ? driverRoute.hist.effAdj : 0;
     var ci = driverRoute.clockIn;
-    return route.clockIn + (route.routedMin + CFG.STANDUP_MIN + CFG.LOADOUT_MIN + CFG.AMZ_BREAK_MIN + CFG.AMZ_RTS_MIN + effAdj) * 60000;   // clock-in follows the route's departure
+    return route.clockIn + (route.routedMin + preDep(route) + CFG.AMZ_BREAK_MIN + CFG.AMZ_RTS_MIN + effAdj) * 60000;   // clock-in follows the route's departure
   }
   /* Driver swaps (Dec 13 2026, Clifford): any CX route with any other CX route, any wave (lr-recs.js lrSwapPairs). Nursery and
      On-Road Experience routes, 2-driver routes and AmFlex add-ons stay put; TX routes are never in the snapshot. */
@@ -810,7 +829,7 @@
         history: ctx.history ? ('scorecard ' + (ctx.history.window || '')).trim() : 'unavailable',
         positions: raw.mode === 'live' ? (raw.positions && Object.keys(raw.positions).length ? 'Cortex GPS' : 'last completed stop') : null,
         // old sheet counters stay (all 0) for backward compatibility; cortexDeparture = routes whose clock-in is Cortex departure - 40
-        clockIn: { standup: 0, amazonNoMatch: 0, amazonNoSheet: 0, amazonBadStandup: 0, standupShortName: 0, exact: 0, bestGuess: 0, other: srcCount('unknown'), cortexDeparture: srcCount('cortex-departure'), beforeDepartureMin: CFG.CLOCK_IN_BEFORE_DEP_MIN },
+        clockIn: { standup: 0, amazonNoMatch: 0, amazonNoSheet: 0, amazonBadStandup: 0, standupShortName: 0, exact: 0, bestGuess: 0, other: srcCount('unknown'), cortexDeparture: srcCount('cortex-departure'), beforeDepartureMin: CFG.CLOCK_IN_BEFORE_DEP_MIN, standupTable: srcCount('standup-table') },
         historyMatched: routes.filter(function (o) { return o.hist; }).length
       },
       summary: {
