@@ -11,6 +11,7 @@ import { OnboardingPage } from './pages/OnboardingPage'
 import { PlanningPage } from './pages/PlanningPage'
 import { ToolPage } from './tools/mount/ToolPage'
 import { DispatchBoardPage } from './tools/dispatch-board/DispatchBoardPage'
+import { SafetyPage } from './tools/safety/SafetyPage'
 import { ChecklistPage } from './tools/checklists/ChecklistPage'
 import { ChecklistsPage } from './tools/checklists/ChecklistsPage'
 
@@ -28,6 +29,7 @@ export function AppRoutes() {
           <Route path="planning" element={<PlanningPage />} />
           <Route path="planning/:tool" element={<ToolPage />} />
           <Route path="hr" element={<HrPage />} />
+          <Route path="hr/safety" element={<SafetyPage />} />
           <Route path="hr/:tool" element={<ToolPage />} />
           <Route path="onboarding" element={<OnboardingPage />} />
           <Route path="onboarding/flags" element={<Navigate to="/onboarding/board" replace />} />
