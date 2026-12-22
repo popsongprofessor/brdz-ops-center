@@ -183,4 +183,4 @@ async function run({ browser, sink, log = () => {}, dataDir, now = Date.now(), o
   log('ops-report: emailed ' + mail.subject);
   return { mail, report };
 }
-module.exports = { run, pull, pullCortex, performance, weekSafety, loveLetter, dvicWeek, standing, lastWeek, amazonWeek, weekId, checkoffs, addDays, SAFETY_TOP };
+module.exports = { run, pull, pullCortex, performance, weekSafety, loveLetter, dvicWeek, standing, lastWeek, amazonWeek, weekId, checkoffs, addDays, SAFETY_TOP, dataSet };

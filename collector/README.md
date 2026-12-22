@@ -111,3 +111,10 @@ Look at one without sending: `node src/main.js --once dispatch-report DII5` (tod
 
 `dispatch-week` (Mon 6:00 AM ET, later tries 6:20 and 7:00) emails the same addresses the week's red flags by dispatcher: tasks finished late and tasks marked
 not completed, both stations. Tasks nobody ticked are listed by station and day without a name. Look at one without sending: `node src/main.js --once dispatch-week DII5`.
+
+## Netradyne hits for Safety Downgrades
+
+`safety-feed` (6:35 AM, 2:40 PM and 9:50 PM station time) reads Cortex's Safety Dashboard events and posts them to the site's Safety Downgrades page (HR),
+where new ones wait in Undetermined. The site skips drivers who are inactive or not on the HR driver list, and never changes a hit it already has.
+The first run per station loads everything since 2026-11-26; later runs read the last 8 days. To load it all again, delete `DATA_DIR/safety-feed/<station>.json`.
+Setup: `REPORT_KEY` as above. Run it now: `node src/main.js --once safety-feed DII5` (with `DRY_RUN=1` it only logs counts).
