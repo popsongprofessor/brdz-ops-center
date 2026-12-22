@@ -4,12 +4,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import './preview.css'
 import { Shell } from '../../src/components/Shell'
 import { StationProvider } from '../../src/context/StationContext'
-import { SafetyPage } from '../../src/tools/safety/SafetyPage'
+import { SafetyDemo } from '../../src/tools/safety/SafetyPage'
 
 try { if (!localStorage.getItem('brdzStationScope')) localStorage.setItem('brdzStationScope', 'BOTH') } catch { /* blocked */ }
 
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter initialEntries={['/hr/safety']}>
-    <StationProvider><Routes><Route element={<Shell />}><Route path="*" element={<SafetyPage />} /></Route></Routes></StationProvider>
+    <StationProvider><Routes><Route element={<Shell />}><Route path="*" element={<SafetyDemo />} /></Route></Routes></StationProvider>
   </MemoryRouter>,
 )

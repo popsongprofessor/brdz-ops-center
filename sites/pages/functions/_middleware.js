@@ -66,6 +66,16 @@ async function isReportRead(request, url, env) {
   // Dispatcher daily report (Mac mini): a station's range read, or its "was today submitted?" check.
   const dispatch = q.get('list') === 'dispatcher' && /^DII[45]$/.test(q.get('station') || '') && ((q.get('from') && q.get('to')) || (q.get('date') && q.get('submitted') === '1'))
   if (!opsRange && !dispatch) return false
+  return sameKey(request, env)
+}
+
+/** The Mac mini's Netradyne feed (POST /api/safety, action 'feed'). functions/api/safety.js checks again that a key caller does nothing else. */
+async function isSafetyFeed(request, url, env) {
+  if (!env.REPORT_KEY || request.method !== 'POST' || url.pathname !== '/api/safety') return false
+  if (!(await sameKey(request, env))) return false
+  try { return (await request.clone().json())?.action === 'feed' } catch { return false }
+}
+async function sameKey(request, env) {
   const hash = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].join()
   return (await hash(request.headers.get('X-Report-Key') || '')) === (await hash(String(env.REPORT_KEY)))
 }
@@ -84,7 +94,7 @@ export async function onRequest(context) {
   // Not configured: fail closed rather than leave the site open.
   if (!env.GATE_PIN) return html('Site locked: GATE_PIN is not set.', 503)
 
-  if (await isReportRead(request, url, env)) return next()
+  if ((await isReportRead(request, url, env)) || (await isSafetyFeed(request, url, env))) return next()
 
   const expected = await token(env)
 

@@ -38,6 +38,7 @@ export const HR_TOOLS = [
   { to: '/hr/swaps', name: 'Shift Swaps', desc: 'Approve or deny matched swaps from #shift-swaps' },
   { to: '/hr/writeups', name: 'Attendance Write Ups', desc: 'Approve call-out writeups before they go out in 9mo' },
   { to: '/hr/discord-flags', name: 'HR Flags', desc: 'Messages flagged from Discord for HR review' },
+  { to: '/hr/safety', name: 'Safety Downgrades', desc: 'Check Netradyne hits, send downgrades, track point balances' },
   { to: '/hr/termination', name: 'Termination Rationale', desc: 'Evidence PDF for a for-cause termination (unemployment claims)' },
 ]
 

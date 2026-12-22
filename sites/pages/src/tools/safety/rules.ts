@@ -24,7 +24,7 @@ export type Status = 'new' | 'disputed' | 'todo' | 'assign' | 'archived'
 /** dismissed = dispute won; excused = let go without a dispute. */
 export type Outcome = 'points' | 'dismissed' | 'excused' | 'coached' | 'terminated'
 
-export interface Driver { id: string; name: string; station: StationId; firstRoute?: string }
+export interface Driver { id: string; name: string; station: StationId; firstRoute?: string; active?: boolean }
 export interface Hit {
   id: string
   station: StationId

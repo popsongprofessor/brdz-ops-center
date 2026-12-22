@@ -1,28 +1,22 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { useStation } from '../../context/StationContext'
 import { isStationId, type StationId } from '../../config/stations'
 import {
   balanceOf, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, MAX_BALANCE, pts, reviewReason, setBalance, timeText,
-  type Data, type Draft, type Driver, type Hit, type HitType, type Step,
+  type Batch, type Data, type Draft, type Driver, type Hit, type HitType, type Step,
 } from './rules'
 import { callNotes, driverMessage, trainerMessage } from './messages'
-import { sampleData } from './sample'
+import { useDemoStore, useSharedStore, WHO_KEY, type Store } from './store'
 
-/* DRAFT (Clifford, 2026-12-22): sample data, saved in this browser only. The Cortex feed, shared storage and the
-   HR PIN come once the rules and layout are settled. Not linked from the HR page yet. */
+/* Clifford, 2026-12-22. Shared storage and the HR PIN are in store.ts and functions/api/safety.js.
+   SafetyDemo is the same page on made-up drivers (preview/safety). */
 
-const KEY = 'brdzSafetyDraft:v2'
 const today = () => new Date().toLocaleDateString('en-CA')
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const field = 'w-full rounded-lg border border-[var(--br-line)] bg-white px-2.5 py-2 text-sm'
 const small = `${btn} !px-3 !py-1.5`
 const smallRed = `${btnPrimary} !px-3 !py-1.5`
-
-function load(): Data {
-  try { const v = JSON.parse(localStorage.getItem(KEY) || 'null') as Data | null; if (v?.hits && v.batches) return v } catch { /* blocked */ }
-  return sampleData(today())
-}
 
 const Label = ({ text, children }: { text: string; children: ReactNode }) => (
   <label className="block text-[13px] font-semibold text-[var(--br-muted)]">{text}<div className="mt-1 font-normal text-[var(--br-ink)]">{children}</div></label>
@@ -54,7 +48,7 @@ interface Ctx { data: Data; patch: (id: string, p: Partial<Hit>) => void; update
 function Card({ hit, ctx, plain = false, children }: { hit: Hit; ctx: Ctx; plain?: boolean; children?: ReactNode }) {
   const [editing, setEditing] = useState(false)
   const { data, patch, person } = ctx
-  const locals = data.drivers.filter((d) => d.station === hit.station)
+  const locals = data.drivers.filter((d) => d.station === hit.station && (d.active !== false || d.id === hit.driverId || d.id === hit.trainerId)).sort((a, b) => a.name.localeCompare(b.name))
   const fact = (p: Partial<Hit>) => patch(hit.id, { ...p, ...('type' in p ? { points: undefined, review: undefined } : {}) })
   return (
     <article className={plain ? 'border-t border-[var(--br-line)] pt-3' : 'rounded-[14px] border border-[var(--br-line)] bg-white p-4'} aria-label={`${person(hit.driverId)}, ${HIT_TYPES[hit.type].label}, ${dayText(hit.date)}`}>
@@ -249,11 +243,11 @@ function AddHit({ data, station, save, close }: { data: Data; station: StationId
   const [st, setSt] = useState<StationId>(station)
   const [error, setError] = useState('')
   const [type, setType] = useState<HitType>('speeding')
-  const locals = data.drivers.filter((d) => d.station === st)
+  const locals = data.drivers.filter((d) => d.station === st && d.active !== false)
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget), get = (k: string) => String(f.get(k) || '').trim()
-    const find = (name: string) => locals.find((d) => d.name.toLowerCase() === name.toLowerCase())
+    const find = (name: string) => data.drivers.filter((d) => d.station === st).find((d) => d.name.toLowerCase() === name.toLowerCase())
     const name = get('driver'), trainer = get('trainer') ? find(get('trainer')) : undefined
     if (!name) return setError('Type the driver’s name.')
     if (get('trainer') && !trainer) return setError('That trainer is not on this station’s list.')
@@ -290,7 +284,7 @@ function Balances({ data, scope, station, update }: { data: Data; scope: string;
   const [editing, setEditing] = useState(false)
   const [typed, setTyped] = useState<Record<string, { balance?: string; lastHit?: string }>>({})
   const [q, setQ] = useState('')
-  const rows = data.drivers.filter((d) => scope === 'BOTH' || d.station === scope).map((d) => ({ d, b: balanceOf(data, d.id, today()) }))
+  const rows = data.drivers.filter((d) => (scope === 'BOTH' || d.station === scope) && d.active !== false).map((d) => ({ d, b: balanceOf(data, d.id, today()) }))
     .sort((x, y) => (editing ? 0 : y.b.balance - x.b.balance) || x.d.name.localeCompare(y.d.name))
   const shown = rows.filter(({ d }) => d.name.toLowerCase().includes(q.trim().toLowerCase()))
   const type = (id: string, p: { balance?: string; lastHit?: string }) => setTyped((t) => ({ ...t, [id]: { ...t[id], ...p } }))
@@ -353,13 +347,25 @@ function Balances({ data, scope, station, update }: { data: Data; scope: string;
   )
 }
 
+const messageOf = (b?: Batch | string) => (b === undefined ? 'Loading' : typeof b === 'string' ? b : [b.text, ...b.trainerTexts.map((t) => `To the trainer:\n${t}`)].join('\n\n'))
+
 const OUTCOME = { points: 'Points given', dismissed: 'Dispute won', excused: 'Excused', coached: 'Coaching call', terminated: 'Terminated' }
 
-function Archive({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
+function Archive({ hits, ctx, batchText }: { hits: Hit[]; ctx: Ctx; batchText: Store['batch'] }) {
+  const [texts, setTexts] = useState<Record<string, Batch | string>>({})
   const [q, setQ] = useState('')
   const [open, setOpen] = useState('')
   const { data, patch, update, person } = ctx
   const shown = hits.filter((h) => `${person(h.driverId)} ${person(h.trainerId)} ${HIT_TYPES[h.type].label} ${OUTCOME[h.outcome || 'points']}`.toLowerCase().includes(q.trim().toLowerCase()))
+  // Message texts are not in the main list, so each one is fetched when it is opened.
+  async function show(h: Hit) {
+    setOpen(open === h.id ? '' : h.id)
+    const b = h.batchId
+    if (!b || typeof texts[b] === 'object') return
+    let got: Batch | string
+    try { got = (await batchText(b)) || 'This message is not on record.' } catch (e) { got = `Could not load the message: ${(e as Error).message}` }
+    setTexts((t) => ({ ...t, [b]: got }))
+  }
   // Points and calls go back one step; a won dispute goes back to the dispute, a termination to the review.
   function reopen(h: Hit) {
     if (h.outcome !== 'points') return patch(h.id, { status: h.outcome === 'dismissed' ? 'disputed' : h.outcome === 'excused' ? 'new' : 'todo', outcome: undefined, excuse: undefined, mentioned: undefined, review: undefined, closedOn: undefined })
@@ -376,11 +382,11 @@ function Archive({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
               <div>{HIT_TYPES[h.type].label}, {dayText(h.date)} <span className="text-[var(--br-muted)]">· {h.station}{h.closedOn ? ` · closed ${dayText(h.closedOn)}` : ''}</span></div></div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold">{OUTCOME[h.outcome || 'points']}{h.told ? `: +${fmt(hitPoints(h))}, balance ${fmt(h.told.before)} to ${fmt(h.told.after)}, ${h.told.shifts ? `${daysText(h.told.shifts)}${batch?.deferred ? ' (deferred)' : ''}` : 'no days off'}` : ''}{h.excuse ? `: ${h.excuse}` : ''}</span>
-              {batch ? <button type="button" className={small} aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? '' : h.id)}>{open === h.id ? 'Hide message' : 'Show message'}</button> : null}
+              {batch ? <button type="button" className={small} aria-expanded={open === h.id} onClick={() => { void show(h) }}>{open === h.id ? 'Hide message' : 'Show message'}</button> : null}
               <button type="button" className={small} onClick={() => reopen(h)}>Reopen</button>
             </div>
           </div>
-          {open === h.id && batch ? <p className="mt-2 max-w-3xl rounded-[10px] bg-[var(--br-bg)] p-3 whitespace-pre-wrap">{[batch.text, ...batch.trainerTexts.map((t) => `To the trainer:\n${t}`)].join('\n\n')}</p> : null}
+          {open === h.id && batch ? <p className="mt-2 max-w-3xl rounded-[10px] bg-[var(--br-bg)] p-3 whitespace-pre-wrap">{messageOf(texts[batch.id])}</p> : null}
         </article>
       ) })}{shown.length ? null : <p className="text-sm text-[var(--br-muted)]">Nothing here yet.</p>}</div>
     </>
@@ -397,12 +403,50 @@ const RULES = [
   'A red light, or 3 points in a day, stops at a formal review before any message can go out.',
 ]
 
+/** HR PIN, checked by the same web app as the other HR tools. */
+function SignIn({ store }: { store: Store }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [who] = useState(() => { try { return localStorage.getItem(WHO_KEY) || '' } catch { return '' } })
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    setBusy(true); setError('')
+    try { await store.signIn(String(f.get('who') || '').trim(), String(f.get('pin') || '')) } catch (x) { setError((x as Error).message); setBusy(false) }
+  }
+  return (
+    <form onSubmit={submit} className="grid max-w-sm gap-3 rounded-[14px] border border-[var(--br-line)] bg-white p-5">
+      <p className="text-sm">{store.error || 'These are HR records. Sign in with the HR PIN.'}</p>
+      <Label text="Your name"><input className={field} name="who" required defaultValue={who} autoComplete="name" /></Label>
+      <Label text="HR PIN"><input className={field} name="pin" type="password" inputMode="numeric" required autoComplete="current-password" /></Label>
+      {error ? <p className="text-sm font-semibold text-[var(--br-bad)]" role="alert">{error}</p> : null}
+      <div><button type="submit" className={btnPrimary} disabled={busy}>{busy ? 'Signing in' : 'Sign in'}</button></div>
+    </form>
+  )
+}
+
+const Title = () => (
+  <>
+    <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Human Resources', to: '/hr' }, { label: 'Safety Downgrades' }]} />
+    <h2 className="mb-3 text-[22px] font-extrabold">Safety Downgrades</h2>
+  </>
+)
+
 export function SafetyPage() {
+  const store = useSharedStore()
+  if (store.state === 'locked') return <><Title /><SignIn store={store} /></>
+  if (store.state === 'loading') return <><Title /><p className="text-sm text-[var(--br-muted)]">Loading</p></>
+  if (store.state === 'failed') return <><Title /><Note kind="warn">{store.error}</Note><button type="button" className={`${btn} mt-3`} onClick={store.reload}>Try again</button></>
+  return <SafetyTool store={store} />
+}
+
+export const SafetyDemo = () => <SafetyTool store={useDemoStore(today())} demo />
+
+function SafetyTool({ store, demo = false }: { store: Store; demo?: boolean }) {
   const { scope, concrete } = useStation()
-  const [data, setData] = useState<Data>(load)
+  const { data, update: setData } = store
   const [tab, setTab] = useState<'work' | 'balances' | 'archive'>('work')
   const [adding, setAdding] = useState(false)
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(data)) } catch { /* blocked */ } }, [data])
   const names = useMemo(() => new Map(data.drivers.map((d) => [d.id, d.name])), [data.drivers])
   const ctx: Ctx = {
     data, update: setData,
@@ -419,16 +463,16 @@ export function SafetyPage() {
   const TABS = [['work', `Work list (${fresh.length + disputed.length + todo.length + assign.length})`], ['balances', 'Point balances'], ['archive', `Archive (${archive.length})`]] as const
   return (
     <>
-      <Crumbs items={[{ label: 'Home', to: '/' }, { label: 'Human Resources', to: '/hr' }, { label: 'Safety Downgrades' }]} />
-      <h2 className="mb-3 text-[22px] font-extrabold">Safety Downgrades</h2>
-      <Note kind="warn">Draft with made-up drivers. What you do here saves only in this browser, and no one gets a message.</Note>
+      <Title />
+      {demo ? <Note kind="warn">Draft with made-up drivers. What you do here saves only in this browser, and no one gets a message.</Note> : null}
+      {store.error ? <div role="alert" className="flex flex-wrap items-center gap-3"><Note kind="warn">{store.error}</Note><button type="button" className={small} onClick={store.reload}>Try again</button></div> : null}
       <div className="my-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="View">
           {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={tab === id ? btnPrimary : btn} onClick={() => setTab(id)}>{label}</button>)}
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn} onClick={() => { setTab('work'); setAdding(true) }}>Add a hit</button>
-          <button type="button" className={btn} onClick={() => setData(sampleData(today()))}>Reset sample</button>
+          {demo ? <button type="button" className={btn} onClick={store.reload}>Reset sample</button> : <span className="self-center text-[13px] text-[var(--br-muted)]" role="status">{store.saving ? 'Saving' : `Saved. Signed in as ${store.who}`}</span>}
         </div>
       </div>
       {tab === 'work' ? (
@@ -471,9 +515,9 @@ export function SafetyPage() {
             <Column title="Assign points" hint="Confirm who gets the points. Balances change here." hits={sent.length} empty="No points waiting.">{sent.map((hs) => <AssignCard key={hs[0].batchId || hs[0].id} hits={hs} ctx={ctx} />)}</Column>
           </div>
         </>
-      ) : tab === 'balances' ? <Balances data={data} scope={scope} station={concrete} update={setData} /> : <Archive hits={archive} ctx={ctx} />}
+      ) : tab === 'balances' ? <Balances data={data} scope={scope} station={concrete} update={setData} /> : <Archive hits={archive} ctx={ctx} batchText={store.batch} />}
       <details className="mt-8 max-w-3xl text-sm">
-        <summary className="cursor-pointer font-bold">How this draft reads the policy where it is unclear</summary>
+        <summary className="cursor-pointer font-bold">How the points and days are counted</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">{RULES.map((r) => <li key={r}>{r}</li>)}</ul>
       </details>
     </>
