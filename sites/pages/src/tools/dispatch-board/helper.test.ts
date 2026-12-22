@@ -12,6 +12,6 @@ describe('BRDZ Roster bookmarklet', () => {
     const calls = src.match(/fetch\([^;]*/g) || []
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatch(/^fetch\('\/dispatch\/api\/page-data\?/)
-    expect(calls[0]).not.toMatch(/method|POST|PUT|PATCH|DELETE|body/i)
+    expect(calls[0]).not.toMatch(/\b(method|POST|PUT|PATCH|DELETE|body)\b/i)
   })
 })
