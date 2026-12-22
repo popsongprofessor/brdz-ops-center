@@ -240,7 +240,10 @@
     var first = function (o) { var pp = o.querySelector('p'); return (pp ? pp.textContent : o.textContent).trim(); };
     var tierOf = function (o) { var ps = o.querySelectorAll('p'); return ps.length > 1 ? ps[ps.length - 1].textContent.trim() : ''; };
     var num = String(w.vanNo || '').replace(/\D/g, ''); if (num) num = String(+num);
-    var find = function (os) { return (num && os.find(function (o) { return new RegExp('^#\\s*0*' + num + '\\b').test(first(o)); })) || (w.van && os.find(function (o) { return norm(first(o)).indexOf(norm(w.van)) >= 0; })) || null; };
+    /* Dec 21 2026: van numbers repeat across stations (DII4 #9 ARROW, DII5 #09 SITH) and Cortex lists the other station's vans too,
+       so with a planned name the number alone never decides: number + name, else name; number only when the plan has no name. */
+    var numRe = num ? new RegExp('^#\\s*0*' + num + '\\b') : null, nameHit = function (o) { return w.van && norm(first(o)).indexOf(norm(w.van)) >= 0; };
+    var find = function (os) { return (numRe && w.van && os.find(function (o) { return numRe.test(first(o)) && nameHit(o); })) || (w.van && os.find(nameHit)) || (numRe && !w.van && os.find(function (o) { return numRe.test(first(o)); })) || null; };
     var opt = null, tries = [num ? '#' + num : '', w.van || ''].filter(Boolean);
     for (var i = 0; i < tries.length && !opt; i++) opt = await search(row.van, tries[i], find);
     var want = (num ? '#' + num + ' ' : '') + (w.van || '');
