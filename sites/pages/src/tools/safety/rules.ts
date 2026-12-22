@@ -21,7 +21,8 @@ export const HIT_TYPES: Record<HitType, { label: string; points: number }> = {
 
 /** new = undetermined; todo = verified, message not sent; assign = message sent, points not confirmed yet. */
 export type Status = 'new' | 'disputed' | 'todo' | 'assign' | 'archived'
-export type Outcome = 'points' | 'dismissed' | 'coached' | 'terminated'
+/** dismissed = dispute won; excused = let go without a dispute. */
+export type Outcome = 'points' | 'dismissed' | 'excused' | 'coached' | 'terminated'
 
 export interface Driver { id: string; name: string; station: StationId; firstRoute?: string }
 export interface Hit {
@@ -42,19 +43,27 @@ export interface Hit {
   points?: number
   /** Result of a formal review, when one is needed. */
   review?: 'points' | 'terminated'
-  /** Which shifts are being taken, in words ("Sat, Dec 26"). */
-  shiftNote?: string
-  /** Edited message texts; missing = the generated text. */
-  message?: string
-  trainerMessage?: string
+  /** Why it was excused. */
+  excuse?: string
+  /** The message this hit went out in: hits of one driver sent together share it. */
+  batchId?: string
+  /** Dispute won and already told to the driver. */
+  mentioned?: boolean
   sentOn?: string
   closedOn?: string
   /** What the driver was told, kept as it was when points were confirmed. */
   told?: { before: number; after: number; shifts: number }
 }
-/** A balance typed in by hand (starting balances, corrections). Replaces everything before it. */
-export interface BalanceSet { id: string; driverId: string; date: string; balance: number; lastHit?: string; note?: string }
-export interface Data { drivers: Driver[]; hits: Hit[]; sets: BalanceSet[] }
+/** One sent message. It can cover several hits. */
+export interface Batch { id: string; driverId: string; sentOn: string; text: string; trainerTexts: string[]; deferred: boolean; shiftNote?: string }
+/** Days off put off until after Peak, kept until someone marks them taken. */
+export interface Owed { id: string; driverId: string; batchId: string; days: number; since: string; takenOn?: string }
+/** Unsent work on a driver's message. An edit holds only while the text it was made from is still current. */
+export interface Draft { defer?: boolean; shiftNote?: string; edits?: Record<string, { from: string; to: string }>; leaveOut?: string[] }
+/** A balance typed in by hand (starting balances, corrections). Replaces the hits already counted then (covers);
+ *  a hit confirmed later still adds to it, even if it happened before that day. */
+export interface BalanceSet { id: string; driverId: string; date: string; balance: number; lastHit?: string; note?: string; covers: string[] }
+export interface Data { drivers: Driver[]; hits: Hit[]; sets: BalanceSet[]; batches: Batch[]; owed: Owed[]; drafts: Record<string, Draft>; deferByDefault: boolean; sender: string }
 
 const DAY = 86400000
 const utc = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))
@@ -87,30 +96,35 @@ function advance(s: State, to: string) {
 }
 
 const key = (h: Hit) => `${h.date} ${h.time} ${h.id}`
-type Event = { at: string; date: string; add?: number; set?: BalanceSet }
 
-function replay(data: Data, driverId: string, asOf: string, include: (h: Hit) => boolean): State {
+function replay(data: Data, driverId: string, until: string, include: (h: Hit) => boolean): State {
   const driver = data.drivers.find((d) => d.id === driverId)
+  const set = data.sets.filter((x) => x.driverId === driverId).at(-1)
+  const asOf = set && set.date > until ? set.date : until
   // ASSUMPTION: a new driver starts at -2 (the usual free point plus the extra one); the extra point ends after 3 weeks if unused.
-  const s: State = driver?.firstRoute ? { bal: -2, graceEnds: addDays(driver.firstRoute, GRACE_DAYS) } : { bal: 0 }
-  const events: Event[] = data.sets.filter((x) => x.driverId === driverId).map((x) => ({ at: `${x.date} 00:00 ${x.id}`, date: x.date, set: x }))
+  const s: State = set ? { bal: set.balance, lastHit: set.lastHit } : driver?.firstRoute ? { bal: -2, graceEnds: addDays(driver.firstRoute, GRACE_DAYS) } : { bal: 0 }
+  const events: { at: string; date: string; add: number }[] = []
   for (const h of data.hits) {
-    if (!include(h)) continue
     const p = hitPoints(h)
-    if (p <= 0) continue
+    if (!include(h) || p <= 0 || h.date > asOf || set?.covers.includes(h.id)) continue
     if (h.driverId === driverId) events.push({ at: key(h), date: h.date, add: p })
     else if (h.trainerId === driverId) events.push({ at: key(h), date: h.date, add: p * TRAINER_RATE })
   }
   events.sort((a, b) => (a.at < b.at ? -1 : 1))
   for (const e of events) {
-    if (e.date > asOf) break
-    advance(s, e.date)
-    if (e.set) { s.bal = e.set.balance; s.lastHit = e.set.lastHit; s.graceEnds = undefined }
+    advance(s, set && set.date > e.date ? set.date : e.date)
     // ASSUMPTION: the 6 and 12 week clocks run from the day of the hit, and a trainer's share restarts the trainer's clock.
-    else { s.bal += e.add || 0; s.lastHit = e.date }
+    s.bal += e.add
+    if (!s.lastHit || e.date > s.lastHit) s.lastHit = e.date
   }
   advance(s, asOf)
   return s
+}
+
+/** Record a typed balance, leaving out nothing that is confirmed later. */
+export function setBalance(data: Data, x: Omit<BalanceSet, 'covers'>): Data {
+  const covers = data.hits.filter((h) => counted(h) && (h.driverId === x.driverId || h.trainerId === x.driverId)).map((h) => h.id)
+  return { ...data, sets: [...data.sets, { ...x, covers }] }
 }
 
 const counted = (h: Hit) => h.status === 'archived' && h.outcome === 'points'
@@ -133,6 +147,16 @@ export function effect(data: Data, hit: Hit, driverId = hit.driverId): { add: nu
   return { add, before, after: before + add, shifts: shiftsLost(before, before + add) }
 }
 
+/** What one message does: all of a driver's hits in it together. The count of days follows the final balance (Wesley's samples: 0 to 5 = three days). */
+export function groupEffect(data: Data, hits: Hit[]): { add: number; before: number; after: number; shifts: number } {
+  const ids = new Set(hits.map((h) => h.id)), id = hits[0].driverId
+  const settled = (h: Hit) => counted(h) || (h.status === 'assign' && !ids.has(h.id))
+  const asOf = data.hits.filter((h) => h.driverId === id && (ids.has(h.id) || settled(h))).reduce((d, h) => (h.date > d ? h.date : d), '')
+  const before = replay(data, id, asOf, (h) => !ids.has(h.id) && settled(h)).bal
+  const after = replay(data, id, asOf, (h) => ids.has(h.id) || settled(h)).bal
+  return { add: hits.reduce((a, h) => a + hitPoints(h), 0), before, after, shifts: shiftsLost(before, after) }
+}
+
 /** Why this hit needs a formal review, or null. */
 export function reviewReason(data: Data, hit: Hit): string | null {
   if (hit.type === 'red') return 'Red light'
@@ -145,37 +169,11 @@ export function reviewReason(data: Data, hit: Hit): string | null {
 
 export const fmt = (n: number) => String(Math.round(n * 100) / 100).replace('-', '−')
 export const pts = (n: number) => `${fmt(n)} ${Math.abs(n) === 1 ? 'point' : 'points'}`
-export const shiftsText = (n: number) => `${n} ${n === 1 ? 'shift' : 'shifts'}`
+export const daysText = (n: number) => `${n} ${n === 1 ? 'day' : 'days'} off`
 export function dayText(d: string) {
   return new Date(utc(d)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
 }
 export function timeText(t: string) {
   const [h, m] = t.split(':').map(Number)
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-}
-
-const SAID: Record<HitType, string> = {
-  speeding: 'speeding', seatbelt: 'driving without a seatbelt', rolling_stop: 'a rolling stop at a stop sign', distraction: 'distracted driving',
-  following: 'following too closely', stop_6plus: 'driving through a stop at 6 mph or more', phone: 'using a phone while driving',
-  yellow: 'a light that turned red while you were in the intersection', red: 'driving through a red light', other: 'a safety violation',
-}
-
-/** PLACEHOLDER wording until Wesley's samples arrive. */
-export function driverMessage(data: Data, hit: Hit): string {
-  const first = (data.drivers.find((d) => d.id === hit.driverId)?.name || 'there').split(' ')[0]
-  const when = `${dayText(hit.date)} at ${timeText(hit.time)}`
-  if (hit.type === 'yellow') return `Call ${first} about ${when}: the light turned red while they were in the intersection. No safety points this time. Ask them to slow down early and stop on yellow whenever it is safe to.`
-  const e = effect(data, hit)
-  const taken = hit.shiftNote?.trim()
-  const shifts = e.shifts
-    ? `Because of that, you are losing ${shiftsText(e.shifts)}${taken ? `: ${taken}` : ''}.`
-    : e.after <= 0 ? 'You are not losing a shift this time because you had a free point to use.' : 'You are not losing a shift this time.'
-  const reset = e.after > 0 ? ' If you go 6 weeks with no safety hits, your balance goes back to 0.' : ''
-  return `Hi ${first}, Netradyne recorded ${SAID[hit.type]} on ${when}. We reviewed it and it counts as ${pts(e.add)} under our Keeping It Safe policy, which puts your balance at ${fmt(e.after)}. ${shifts}${reset} Please reach out if you have questions.`
-}
-
-export function trainerMessage(data: Data, hit: Hit): string {
-  const name = (id?: string) => (data.drivers.find((d) => d.id === id)?.name || 'your trainee').split(' ')[0]
-  const e = effect(data, hit, hit.trainerId)
-  return `Hi ${name(hit.trainerId)}, ${name(hit.driverId)} had a safety hit (${HIT_TYPES[hit.type].label.toLowerCase()}) on ${dayText(hit.date)} while you were training them. Trainers carry 25% of the points, so ${fmt(e.add)} was added and your balance is ${fmt(e.after)}. ${e.shifts ? `That costs you ${shiftsText(e.shifts)}.` : 'You are not losing a shift.'}`
 }

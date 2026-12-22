@@ -3,15 +3,16 @@ import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { useStation } from '../../context/StationContext'
 import { isStationId, type StationId } from '../../config/stations'
 import {
-  balanceOf, dayText, driverMessage, effect, fmt, hitPoints, HIT_TYPES, pts, reviewReason, shiftsText, timeText, trainerMessage,
-  type Data, type Driver, type Hit, type HitType,
+  balanceOf, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, pts, reviewReason, setBalance, timeText,
+  type Data, type Draft, type Driver, type Hit, type HitType,
 } from './rules'
+import { callNotes, driverMessage, trainerMessage } from './messages'
 import { sampleData } from './sample'
 
 /* DRAFT (Clifford, 2026-12-22): sample data, saved in this browser only. The Cortex feed, shared storage and the
    HR PIN come once the rules and layout are settled. Not linked from the HR page yet. */
 
-const KEY = 'brdzSafetyDraft:v1'
+const KEY = 'brdzSafetyDraft:v2'
 const today = () => new Date().toLocaleDateString('en-CA')
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const field = 'w-full rounded-lg border border-[var(--br-line)] bg-white px-2.5 py-2 text-sm'
@@ -19,7 +20,7 @@ const small = `${btn} !px-3 !py-1.5`
 const smallRed = `${btnPrimary} !px-3 !py-1.5`
 
 function load(): Data {
-  try { const v = JSON.parse(localStorage.getItem(KEY) || 'null') as Data | null; if (v?.hits) return v } catch { /* blocked */ }
+  try { const v = JSON.parse(localStorage.getItem(KEY) || 'null') as Data | null; if (v?.hits && v.batches) return v } catch { /* blocked */ }
   return sampleData(today())
 }
 
@@ -48,19 +49,18 @@ function VideoLink({ hit }: { hit: Hit }) {
   return <a className="text-sm font-bold text-[var(--br-red)]" href={hit.link} target="_blank" rel="noreferrer">Open in Netradyne</a>
 }
 
-interface Ctx { data: Data; patch: (id: string, p: Partial<Hit>) => void; person: (id?: string) => string }
+interface Ctx { data: Data; patch: (id: string, p: Partial<Hit>) => void; update: (fn: (d: Data) => Data) => void; person: (id?: string) => string }
 
-function Card({ hit, ctx, children }: { hit: Hit; ctx: Ctx; children?: ReactNode }) {
+function Card({ hit, ctx, plain = false, children }: { hit: Hit; ctx: Ctx; plain?: boolean; children?: ReactNode }) {
   const [editing, setEditing] = useState(false)
   const { data, patch, person } = ctx
   const locals = data.drivers.filter((d) => d.station === hit.station)
-  // A change to the facts throws away an edited message, so the text never disagrees with the points.
-  const fact = (p: Partial<Hit>) => patch(hit.id, { ...p, message: undefined, trainerMessage: undefined, ...('type' in p ? { points: undefined, review: undefined } : {}) })
+  const fact = (p: Partial<Hit>) => patch(hit.id, { ...p, ...('type' in p ? { points: undefined, review: undefined } : {}) })
   return (
-    <article className="rounded-[14px] border border-[var(--br-line)] bg-white p-4" aria-label={`${person(hit.driverId)}, ${HIT_TYPES[hit.type].label}`}>
+    <article className={plain ? 'border-t border-[var(--br-line)] pt-3' : 'rounded-[14px] border border-[var(--br-line)] bg-white p-4'} aria-label={`${person(hit.driverId)}, ${HIT_TYPES[hit.type].label}, ${dayText(hit.date)}`}>
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h4 className="text-base font-extrabold">{person(hit.driverId)}</h4>
+          {plain ? null : <h4 className="text-base font-extrabold">{person(hit.driverId)}</h4>}
           <div className="text-sm font-semibold">{HIT_TYPES[hit.type].label}{hit.detail ? <span className="font-normal text-[var(--br-muted)]">, {hit.detail}</span> : null}</div>
           <div className="text-[13px] text-[var(--br-muted)]">{hit.station} · {dayText(hit.date)}, {timeText(hit.time)}{hit.manual ? ' · added by hand' : ''}</div>
           {hit.trainerId ? <div className="text-[13px] font-semibold text-[var(--br-info)]">Trainer in van: {person(hit.trainerId)}</div> : null}
@@ -84,12 +84,24 @@ function Card({ hit, ctx, children }: { hit: Hit; ctx: Ctx; children?: ReactNode
   )
 }
 
-function Effect({ data, hit, id, name }: { data: Data; hit: Hit; id: string; name: string }) {
-  const e = effect(data, hit, id)
+/** Excuse = let the hit go without disputing it. It leaves the list, gives no points and stays in the archive. */
+function Excuse({ hit, ctx }: { hit: Hit; ctx: Ctx }) {
+  const [open, setOpen] = useState(false)
+  const [why, setWhy] = useState('')
+  if (!open) return <button type="button" className={small} onClick={() => setOpen(true)}>Excuse</button>
+  return (
+    <form className="mt-1 grid w-full gap-2 rounded-[10px] bg-[var(--br-bg)] p-3" onSubmit={(e) => { e.preventDefault(); ctx.patch(hit.id, { status: 'archived', outcome: 'excused', excuse: why.trim() || undefined, closedOn: today() }) }}>
+      <Label text="Why? (optional)"><input className={field} autoFocus value={why} onChange={(e) => setWhy(e.target.value)} /></Label>
+      <div className="flex gap-2"><button type="submit" className={smallRed}>Excuse, no points</button><button type="button" className={small} onClick={() => setOpen(false)}>Cancel</button></div>
+    </form>
+  )
+}
+
+function Effect({ name, e, deferred }: { name: string; e: { add: number; before: number; after: number; shifts: number }; deferred?: boolean }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-[10px] bg-[var(--br-bg)] px-3 py-2 text-sm">
       <span className="font-semibold">{name}</span>
-      <span>+{fmt(e.add)}, balance {fmt(e.before)} → <b>{fmt(e.after)}</b>, <b className={e.shifts ? 'text-[var(--br-bad)]' : 'text-[var(--br-good)]'}>{e.shifts ? `loses ${shiftsText(e.shifts)}` : 'no shift lost'}</b></span>
+      <span>+{fmt(e.add)}, balance {fmt(e.before)} → <b>{fmt(e.after)}</b>, <b className={e.shifts ? 'text-[var(--br-bad)]' : 'text-[var(--br-good)]'}>{e.shifts ? `${daysText(e.shifts)}${deferred ? ', deferred' : ''}` : 'no days off'}</b></span>
     </div>
   )
 }
@@ -97,82 +109,125 @@ function Effect({ data, hit, id, name }: { data: Data; hit: Hit; id: string; nam
 function MessageBox({ label, text, onChange }: { label: string; text: string; onChange: (v: string) => void }) {
   return (
     <div className="mt-3">
-      <Label text={label}><textarea className={`${field} leading-snug`} rows={Math.max(5, Math.ceil(text.length / 42))} value={text} onChange={(e) => onChange(e.target.value)} /></Label>
+      <Label text={label}><textarea className={`${field} leading-snug`} rows={Math.min(22, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 46)), 1))} value={text} onChange={(e) => onChange(e.target.value)} /></Label>
       <div className="mt-1.5"><CopyButton text={text} label="Copy message" /></div>
     </div>
   )
 }
 
-function TodoCard({ hit, ctx }: { hit: Hit; ctx: Ctx }) {
-  const { data, patch, person } = ctx
-  const why = reviewReason(data, hit)
-  const back = <button type="button" className={small} onClick={() => patch(hit.id, { status: 'new', review: undefined })}>Back to undetermined</button>
-  if (hit.type === 'yellow') {
-    const text = hit.message ?? driverMessage(data, hit)
-    return (
-      <Card hit={hit} ctx={ctx}>
-        <MessageBox label="Call notes" text={text} onChange={(message) => patch(hit.id, { message })} />
-        <div className="mt-3 flex flex-wrap gap-2"><button type="button" className={smallRed} onClick={() => patch(hit.id, { status: 'archived', outcome: 'coached', message: text, sentOn: today(), closedOn: today() })}>Call made</button>{back}</div>
-      </Card>
-    )
-  }
-  if (why && !hit.review) return (
-    <Card hit={hit} ctx={ctx}>
-      <div className="mt-3 rounded-[10px] bg-[var(--br-bad-bg)] p-3 text-sm text-[var(--br-bad)]"><b>Formal review needed: {why}.</b> Record the decision before a message goes out.</div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={smallRed} onClick={() => patch(hit.id, { review: 'points' })}>Keep driver, give {pts(hitPoints(hit))}</button>
-        <button type="button" className={small} onClick={() => patch(hit.id, { review: 'terminated', status: 'archived', outcome: 'terminated', closedOn: today() })}>Terminated</button>
-        {back}
-      </div>
-    </Card>
-  )
-  const text = hit.message ?? driverMessage(data, hit)
-  const trainerText = hit.trainerId ? hit.trainerMessage ?? trainerMessage(data, hit) : undefined
-  const lost = effect(data, hit).shifts
+function CallCard({ hit, ctx }: { hit: Hit; ctx: Ctx }) {
   return (
     <Card hit={hit} ctx={ctx}>
-      <div className="mt-3 grid gap-1.5">
-        <Effect data={data} hit={hit} id={hit.driverId} name={person(hit.driverId)} />
-        {hit.trainerId ? <Effect data={data} hit={hit} id={hit.trainerId} name={`${person(hit.trainerId)} (trainer, 25%)`} /> : null}
-      </div>
-      {lost ? <div className="mt-3"><Label text={`Which ${lost === 1 ? 'shift' : 'shifts'}? Added to the message`}><input className={field} placeholder="Example: Sat, Dec 26" value={hit.shiftNote || ''} onChange={(e) => patch(hit.id, { shiftNote: e.target.value, message: undefined })} /></Label></div> : null}
-      <MessageBox label={`Message to ${person(hit.driverId)}`} text={text} onChange={(message) => patch(hit.id, { message })} />
-      {hit.trainerId && trainerText !== undefined ? <MessageBox label={`Message to ${person(hit.trainerId)} (trainer)`} text={trainerText} onChange={(v) => patch(hit.id, { trainerMessage: v })} /> : null}
+      <p className="mt-3 rounded-[10px] bg-[var(--br-bg)] p-3 text-sm">{callNotes(ctx.data, hit)}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={smallRed} disabled={hitPoints(hit) <= 0} onClick={() => patch(hit.id, { status: 'assign', sentOn: today(), message: text, trainerMessage: trainerText })}>I sent it</button>
-        {back}
+        <button type="button" className={smallRed} onClick={() => ctx.patch(hit.id, { status: 'archived', outcome: 'coached', sentOn: today(), closedOn: today() })}>Call made</button>
+        <button type="button" className={small} onClick={() => ctx.patch(hit.id, { status: 'new' })}>Back to undetermined</button>
+        <Excuse hit={hit} ctx={ctx} />
       </div>
-      {hitPoints(hit) <= 0 ? <p className="mt-2 text-[13px] text-[var(--br-bad)]">Set the points first, under Edit.</p> : null}
     </Card>
   )
 }
 
-function AssignCard({ hit, ctx }: { hit: Hit; ctx: Ctx }) {
-  const { data, patch, person } = ctx
+const WON_DAYS = 14
+
+/** All of one driver's verified hits, sent as one message. */
+function DriverCard({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
+  const { data, patch, update, person } = ctx
+  const id = hits[0].driverId, draft: Draft = data.drafts[id] || {}
+  const setDraft = (p: Partial<Draft>) => update((d) => ({ ...d, drafts: { ...d.drafts, [id]: { ...d.drafts[id], ...p } } }))
+  const needs = hits.find((h) => reviewReason(data, h) && !h.review)
+  const unset = hits.some((h) => hitPoints(h) <= 0)
+  const wins = data.hits.filter((h) => h.driverId === id && h.outcome === 'dismissed' && !h.mentioned && h.closedOn && (Date.parse(today()) - Date.parse(h.closedOn)) / 86400000 <= WON_DAYS)
+  const won = wins.filter((h) => !draft.leaveOut?.includes(h.id))
+  const e = groupEffect(data, hits), defer = draft.defer ?? data.deferByDefault
+  // An edited text is kept only while the generated one behind it is unchanged, so it can't disagree with the points.
+  const shown = (key: string, from: string) => (draft.edits?.[key]?.from === from ? draft.edits[key].to : from)
+  const edit = (key: string, from: string) => (to: string) => setDraft({ edits: { ...draft.edits, [key]: { from, to } } })
+  const made = needs || unset ? '' : driverMessage(data, hits, { won, defer, shiftNote: draft.shiftNote })
+  const trained = needs || unset ? [] : hits.filter((h) => h.trainerId).map((h) => ({ h, e: effect(data, h, h.trainerId), made: trainerMessage(data, h, defer) }))
+  const anyDays = e.shifts > 0 || trained.some((t) => t.e.shifts > 0)
+  function sent() {
+    const batchId = newId(), ids = new Set(hits.map((h) => h.id)), told = new Set(won.map((h) => h.id))
+    update((d) => {
+      const { [id]: _used, ...drafts } = d.drafts
+      return { ...d, drafts, batches: [...d.batches, { id: batchId, driverId: id, sentOn: today(), text: shown('driver', made), trainerTexts: trained.map((t) => shown(t.h.id, t.made)), deferred: defer && anyDays, shiftNote: draft.shiftNote }],
+        hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, status: 'assign' as const, batchId, sentOn: today() } : told.has(h.id) ? { ...h, mentioned: true } : h)) }
+    })
+  }
+  const terminate = () => update((d) => ({ ...d, hits: d.hits.map((h) => (hits.some((x) => x.id === h.id) ? { ...h, status: 'archived' as const, outcome: 'terminated' as const, closedOn: today() } : h)) }))
+  return (
+    <section className="rounded-[14px] border border-[var(--br-line)] bg-white p-4" aria-label={`Downgrade for ${person(id)}`}>
+      <h4 className="mb-2 text-base font-extrabold">{person(id)}</h4>
+      <div className="grid gap-3">{hits.map((h) => (
+        <Card key={h.id} hit={h} ctx={ctx} plain>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className={small} onClick={() => patch(h.id, { status: 'new', review: undefined })}>Back to undetermined</button>
+            <Excuse hit={h} ctx={ctx} />
+          </div>
+        </Card>
+      ))}</div>
+      {needs ? (
+        <>
+          <div className="mt-3 rounded-[10px] bg-[var(--br-bad-bg)] p-3 text-sm text-[var(--br-bad)]"><b>Formal review needed: {reviewReason(data, needs)}, {dayText(needs.date)}.</b> Record the decision before a message goes out.</div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={smallRed} onClick={() => patch(needs.id, { review: 'points' })}>Keep driver, give points</button>
+            <button type="button" className={small} onClick={terminate}>Terminated</button>
+          </div>
+        </>
+      ) : unset ? <p className="mt-3 text-sm font-semibold text-[var(--br-bad)]">Set the points first, under Edit.</p> : (
+        <>
+          <div className="mt-3 grid gap-1.5">
+            <Effect name={hits.length > 1 ? `All ${hits.length} hits` : person(id)} e={e} deferred={defer} />
+            {trained.map((t) => <Effect key={t.h.id} name={`${person(t.h.trainerId)} (trainer, 25%)`} e={t.e} deferred={defer} />)}
+          </div>
+          {wins.map((h) => (
+            <label key={h.id} className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={won.includes(h)} onChange={(ev) => setDraft({ leaveOut: ev.target.checked ? draft.leaveOut?.filter((x) => x !== h.id) : [...(draft.leaveOut || []), h.id] })} />Mention the dispute won: {HIT_TYPES[h.type].label.toLowerCase()}, {dayText(h.date)}</label>
+          ))}
+          {anyDays ? <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={defer} onChange={(ev) => setDraft({ defer: ev.target.checked })} />Defer days off until after the holidays</label> : null}
+          {e.shifts && !defer ? <div className="mt-3"><Label text={`Which ${e.shifts === 1 ? 'day' : 'days'}? Added to the message`}><input className={field} placeholder="Example: Sat, Jan 9" value={draft.shiftNote || ''} onChange={(ev) => setDraft({ shiftNote: ev.target.value })} /></Label></div> : null}
+          <MessageBox label={`Message to ${person(id)}`} text={shown('driver', made)} onChange={edit('driver', made)} />
+          {trained.map((t) => <MessageBox key={t.h.id} label={`Message to ${person(t.h.trainerId)} (trainer)`} text={shown(t.h.id, t.made)} onChange={edit(t.h.id, t.made)} />)}
+          <div className="mt-3"><button type="button" className={smallRed} onClick={sent}>I sent it</button></div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Points of one sent message, for the driver and any trainers. */
+function AssignCard({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
+  const { data, update, person } = ctx
+  const id = hits[0].driverId, batch = data.batches.find((b) => b.id === hits[0].batchId), ids = new Set(hits.map((h) => h.id))
+  const e = groupEffect(data, hits), trained = hits.filter((h) => h.trainerId).map((h) => ({ h, e: effect(data, h, h.trainerId) }))
   function confirm() {
-    const e = effect(data, hit)
-    patch(hit.id, { status: 'archived', outcome: 'points', closedOn: today(), told: { before: e.before, after: e.after, shifts: e.shifts } })
+    const batchId = hits[0].batchId || newId()
+    const owed = batch?.deferred ? [{ driverId: id, days: e.shifts }, ...trained.map((t) => ({ driverId: t.h.trainerId!, days: t.e.shifts }))].filter((o) => o.days > 0).map((o) => ({ ...o, id: newId(), batchId, since: today() })) : []
+    update((d) => ({ ...d, owed: [...d.owed, ...owed], hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, batchId, status: 'archived' as const, outcome: 'points' as const, closedOn: today(), told: { before: e.before, after: e.after, shifts: e.shifts } } : h)) }))
   }
+  const back = () => update((d) => ({ ...d, batches: d.batches.filter((b) => b.id !== batch?.id), hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, status: 'todo' as const, batchId: undefined, sentOn: undefined } : h)) }))
   return (
-    <Card hit={hit} ctx={ctx}>
+    <section className="rounded-[14px] border border-[var(--br-line)] bg-white p-4" aria-label={`Points for ${person(id)}`}>
+      <h4 className="mb-2 text-base font-extrabold">{person(id)}</h4>
+      <div className="grid gap-3">{hits.map((h) => <Card key={h.id} hit={h} ctx={ctx} plain />)}</div>
       <div className="mt-3 grid gap-1.5">
-        <Effect data={data} hit={hit} id={hit.driverId} name={person(hit.driverId)} />
-        {hit.trainerId ? <Effect data={data} hit={hit} id={hit.trainerId} name={`${person(hit.trainerId)} (trainer, 25%)`} /> : null}
+        <Effect name={hits.length > 1 ? `All ${hits.length} hits` : person(id)} e={e} deferred={batch?.deferred} />
+        {trained.map((t) => <Effect key={t.h.id} name={`${person(t.h.trainerId)} (trainer, 25%)`} e={t.e} deferred={batch?.deferred} />)}
       </div>
-      <p className="mt-2 text-[13px] text-[var(--br-muted)]">Message sent {hit.sentOn ? dayText(hit.sentOn) : ''}</p>
+      <p className="mt-2 text-[13px] text-[var(--br-muted)]">Message sent {hits[0].sentOn ? dayText(hits[0].sentOn) : ''}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className={smallRed} disabled={hitPoints(hit) <= 0} onClick={confirm}>Confirm points</button>
-        <button type="button" className={small} onClick={() => patch(hit.id, { status: 'todo', sentOn: undefined })}>Not sent yet</button>
+        <button type="button" className={smallRed} disabled={hits.some((h) => hitPoints(h) <= 0)} onClick={confirm}>Confirm points</button>
+        <button type="button" className={small} onClick={back}>Not sent yet</button>
       </div>
-    </Card>
+    </section>
   )
 }
 
-function Column({ title, hint, hits, empty, children }: { title: string; hint: string; hits: number; empty: string; children: ReactNode }) {
+function Column({ title, hint, hits, empty, top, children }: { title: string; hint: string; hits: number; empty: string; top?: ReactNode; children: ReactNode }) {
   return (
     <section>
       <h3 className="text-lg font-extrabold">{title} <span className="text-[var(--br-red)]">{hits}</span></h3>
       <p className="mb-3 text-[13px] text-[var(--br-muted)]">{hint}</p>
+      {top}
       <div className="grid gap-3">{hits ? children : <p className="rounded-[14px] border border-dashed border-[var(--br-line)] p-4 text-sm text-[var(--br-muted)]">{empty}</p>}</div>
     </section>
   )
@@ -219,77 +274,110 @@ function AddHit({ data, station, save, close }: { data: Data; station: StationId
   )
 }
 
-function Balances({ data, scope, update }: { data: Data; scope: string; update: (fn: (d: Data) => Data) => void }) {
-  const [open, setOpen] = useState('')
+function Balances({ data, scope, station, update }: { data: Data; scope: string; station: StationId; update: (fn: (d: Data) => Data) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [typed, setTyped] = useState<Record<string, { balance?: string; lastHit?: string }>>({})
+  const [q, setQ] = useState('')
   const rows = data.drivers.filter((d) => scope === 'BOTH' || d.station === scope).map((d) => ({ d, b: balanceOf(data, d.id, today()) }))
-    .sort((x, y) => y.b.balance - x.b.balance || x.d.name.localeCompare(y.d.name))
-  function setBalance(e: FormEvent<HTMLFormElement>, id: string) {
+    .sort((x, y) => (editing ? 0 : y.b.balance - x.b.balance) || x.d.name.localeCompare(y.d.name))
+  const shown = rows.filter(({ d }) => d.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const type = (id: string, p: { balance?: string; lastHit?: string }) => setTyped((t) => ({ ...t, [id]: { ...t[id], ...p } }))
+  // Only rows that really changed are saved.
+  const changed = rows.flatMap(({ d, b }) => {
+    const t = typed[d.id]
+    if (!t) return []
+    const balance = t.balance === undefined || t.balance.trim() === '' || !Number.isFinite(Number(t.balance)) ? b.balance : Number(t.balance), lastHit = t.lastHit === undefined ? b.lastHit : t.lastHit || undefined
+    return balance !== b.balance || lastHit !== b.lastHit ? [{ driverId: d.id, balance, lastHit }] : []
+  })
+  const stop = () => { setEditing(false); setTyped({}) }
+  function save() {
+    update((d) => changed.reduce((x, c) => setBalance(x, { ...c, id: newId(), date: today() }), d))
+    stop()
+  }
+  function addDriver(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    update((d) => ({ ...d, sets: [...d.sets, { id: newId(), driverId: id, date: today(), balance: Number(f.get('balance')), lastHit: String(f.get('lastHit') || '') || undefined, note: String(f.get('note') || '') || undefined }] }))
-    setOpen('')
+    const form = e.currentTarget, name = String(new FormData(form).get('name') || '').trim()
+    if (!name || data.drivers.some((d) => d.station === station && d.name.toLowerCase() === name.toLowerCase())) return
+    update((d) => ({ ...d, drivers: [...d.drivers, { id: newId(), name, station }] }))
+    form.reset()
   }
   const cell = 'border-t border-[var(--br-line)] px-3 py-2.5 text-left align-top'
   return (
-    <div className="overflow-x-auto rounded-[14px] border border-[var(--br-line)] bg-white">
-      <table className="w-full min-w-[620px] border-collapse text-sm">
-        <thead><tr className="text-[13px] text-[var(--br-muted)]">{['Driver', 'Balance', 'Last hit', 'Next change', ''].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
-        <tbody>{rows.map(({ d, b }) => (
-          <tr key={d.id}>
-            <td className={cell}><b>{d.name}</b><div className="text-[13px] text-[var(--br-muted)]">{d.station}{d.firstRoute ? ` · new, first route ${dayText(d.firstRoute)}` : ''}</div></td>
-            <td className={`${cell} text-lg font-extrabold ${b.balance >= 2 ? 'text-[var(--br-bad)]' : b.balance > 0 ? 'text-[var(--br-warn)]' : 'text-[var(--br-good)]'}`}>{fmt(b.balance)}</td>
-            <td className={cell}>{b.lastHit ? dayText(b.lastHit) : 'None on record'}</td>
-            <td className={cell}>{b.next ? <>{fmt(b.next.to)} on {dayText(b.next.date)}<div className="text-[13px] text-[var(--br-muted)]">{b.next.why}</div></> : 'None'}</td>
-            <td className={cell}>
-              {open === d.id ? (
-                <form className="grid w-56 gap-2" onSubmit={(e) => setBalance(e, d.id)}>
-                  <Label text="Balance"><input className={field} name="balance" type="number" step="0.25" required defaultValue={b.balance} /></Label>
-                  <Label text="Last hit"><input className={field} name="lastHit" type="date" max={today()} defaultValue={b.lastHit} /></Label>
-                  <Label text="Reason"><input className={field} name="note" required /></Label>
-                  <div className="flex gap-2"><button type="submit" className={smallRed}>Save</button><button type="button" className={small} onClick={() => setOpen('')}>Cancel</button></div>
-                </form>
-              ) : <button type="button" className={small} onClick={() => setOpen(d.id)}>Set balance</button>}
-            </td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {editing ? <><button type="button" className={btnPrimary} disabled={!changed.length} onClick={save}>{changed.length ? `Save ${changed.length} ${changed.length === 1 ? 'change' : 'changes'}` : 'No changes yet'}</button><button type="button" className={btn} onClick={stop}>Cancel</button></>
+          : <button type="button" className={btnPrimary} onClick={() => setEditing(true)}>Update balances</button>}
+        <input className={`${field} !w-56`} type="search" aria-label="Find a driver" placeholder="Find a driver" value={q} onChange={(e) => setQ(e.target.value)} />
+        {editing ? <form className="flex gap-2" onSubmit={addDriver}><input className={`${field} !w-56`} name="name" aria-label={`New ${station} driver`} placeholder={`Driver not listed? (${station})`} autoComplete="off" /><button type="submit" className={small}>Add driver</button></form> : null}
+      </div>
+      {editing ? <p className="mb-3 text-[13px] text-[var(--br-muted)]">Type each balance and the date of the last hit, then save them all at once. The date starts the 6 and 12 week clocks.</p> : null}
+      <div className="overflow-x-auto rounded-[14px] border border-[var(--br-line)] bg-white">
+        <table className={`w-full border-collapse text-sm ${editing ? '' : 'min-w-[680px]'}`}>
+          <thead><tr className="text-[13px] text-[var(--br-muted)]">{['Driver', 'Balance', 'Last hit', ...(editing ? [] : ['Next change', 'Days off owed'])].map((h) => <th key={h} className="px-3 py-2.5 text-left font-semibold">{h}</th>)}</tr></thead>
+          <tbody>{shown.map(({ d, b }) => (
+            <tr key={d.id}>
+              <td className={cell}><b>{d.name}</b><div className="text-[13px] text-[var(--br-muted)]">{d.station}{d.firstRoute ? ` · new, first route ${dayText(d.firstRoute)}` : ''}</div></td>
+              {editing ? (
+                <>
+                  <td className={cell}><input className={`${field} !w-20`} type="number" step="0.25" aria-label={`Balance for ${d.name}`} value={typed[d.id]?.balance ?? String(b.balance)} onFocus={(e) => e.target.select()} onChange={(e) => type(d.id, { balance: e.target.value })} /></td>
+                  <td className={cell}><input className={`${field} !w-36`} type="date" aria-label={`Last hit for ${d.name}`} max={today()} value={typed[d.id]?.lastHit ?? b.lastHit ?? ''} onChange={(e) => type(d.id, { lastHit: e.target.value })} />{Number(typed[d.id]?.balance ?? b.balance) > 0 && !(typed[d.id]?.lastHit ?? b.lastHit) ? <div className="mt-1 text-[13px] text-[var(--br-bad)]">Without a date it won’t reset.</div> : null}</td>
+                </>
+              ) : (
+                <>
+                  <td className={`${cell} text-lg font-extrabold ${b.balance >= 2 ? 'text-[var(--br-bad)]' : b.balance > 0 ? 'text-[var(--br-warn)]' : 'text-[var(--br-good)]'}`}>{fmt(b.balance)}</td>
+                  <td className={cell}>{b.lastHit ? dayText(b.lastHit) : 'None on record'}</td>
+                  <td className={cell}>{b.next ? <>{fmt(b.next.to)} on {dayText(b.next.date)}<div className="text-[13px] text-[var(--br-muted)]">{b.next.why}</div></> : 'None'}</td>
+                  <td className={cell}>{data.owed.filter((o) => o.driverId === d.id && !o.takenOn).map((o) => (
+                    <div key={o.id} className="mb-1 flex flex-wrap items-center gap-2"><span><b className="text-[var(--br-bad)]">{o.days}</b> <span className="text-[13px] text-[var(--br-muted)]">deferred {dayText(o.since)}</span></span>
+                      <button type="button" className={small} onClick={() => update((x) => ({ ...x, owed: x.owed.map((y) => (y.id === o.id ? { ...y, takenOn: today() } : y)) }))}>Mark taken</button></div>
+                  ))}</td>
+                </>
+              )}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
-const OUTCOME = { points: 'Points given', dismissed: 'Dispute won', coached: 'Coaching call', terminated: 'Terminated' }
+const OUTCOME = { points: 'Points given', dismissed: 'Dispute won', excused: 'Excused', coached: 'Coaching call', terminated: 'Terminated' }
 
 function Archive({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState('')
-  const { patch, person } = ctx
+  const { data, patch, update, person } = ctx
   const shown = hits.filter((h) => `${person(h.driverId)} ${person(h.trainerId)} ${HIT_TYPES[h.type].label} ${OUTCOME[h.outcome || 'points']}`.toLowerCase().includes(q.trim().toLowerCase()))
   // Points and calls go back one step; a won dispute goes back to the dispute, a termination to the review.
-  const reopen = (h: Hit) => patch(h.id, { status: h.outcome === 'points' ? 'assign' : h.outcome === 'dismissed' ? 'disputed' : 'todo', outcome: undefined, review: h.outcome === 'terminated' ? undefined : h.review, closedOn: undefined, told: undefined })
+  function reopen(h: Hit) {
+    if (h.outcome !== 'points') return patch(h.id, { status: h.outcome === 'dismissed' ? 'disputed' : h.outcome === 'excused' ? 'new' : 'todo', outcome: undefined, excuse: undefined, mentioned: undefined, review: undefined, closedOn: undefined })
+    update((d) => ({ ...d, owed: d.owed.filter((o) => !h.batchId || o.batchId !== h.batchId),
+      hits: d.hits.map((x) => (x.id === h.id || (h.batchId && x.batchId === h.batchId) ? { ...x, status: 'assign' as const, outcome: undefined, closedOn: undefined, told: undefined } : x)) }))
+  }
   return (
     <>
       <input className={`${field} mb-3 max-w-sm`} type="search" aria-label="Search the archive" placeholder="Search driver or type" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="grid gap-2">{shown.map((h) => (
+      <div className="grid gap-2">{shown.map((h) => { const batch = data.batches.find((b) => b.id === h.batchId); return (
         <article key={h.id} className="rounded-[14px] border border-[var(--br-line)] bg-white px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><b className="text-base">{person(h.driverId)}</b>{h.trainerId ? <span className="text-[var(--br-muted)]"> with trainer {person(h.trainerId)}</span> : null}
               <div>{HIT_TYPES[h.type].label}, {dayText(h.date)} <span className="text-[var(--br-muted)]">· {h.station}{h.closedOn ? ` · closed ${dayText(h.closedOn)}` : ''}</span></div></div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold">{OUTCOME[h.outcome || 'points']}{h.told ? `: +${fmt(hitPoints(h))}, balance ${fmt(h.told.after)}, ${h.told.shifts ? `lost ${shiftsText(h.told.shifts)}` : 'no shift lost'}` : ''}</span>
-              {h.message ? <button type="button" className={small} aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? '' : h.id)}>{open === h.id ? 'Hide message' : 'Show message'}</button> : null}
+              <span className="font-bold">{OUTCOME[h.outcome || 'points']}{h.told ? `: +${fmt(hitPoints(h))}, balance ${fmt(h.told.before)} to ${fmt(h.told.after)}, ${h.told.shifts ? `${daysText(h.told.shifts)}${batch?.deferred ? ' (deferred)' : ''}` : 'no days off'}` : ''}{h.excuse ? `: ${h.excuse}` : ''}</span>
+              {batch ? <button type="button" className={small} aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? '' : h.id)}>{open === h.id ? 'Hide message' : 'Show message'}</button> : null}
               <button type="button" className={small} onClick={() => reopen(h)}>Reopen</button>
             </div>
           </div>
-          {open === h.id ? <p className="mt-2 max-w-3xl rounded-[10px] bg-[var(--br-bg)] p-3 whitespace-pre-wrap">{h.message}{h.trainerMessage ? `\n\nTo the trainer: ${h.trainerMessage}` : ''}</p> : null}
+          {open === h.id && batch ? <p className="mt-2 max-w-3xl rounded-[10px] bg-[var(--br-bg)] p-3 whitespace-pre-wrap">{[batch.text, ...batch.trainerTexts.map((t) => `To the trainer:\n${t}`)].join('\n\n')}</p> : null}
         </article>
-      ))}{shown.length ? null : <p className="text-sm text-[var(--br-muted)]">Nothing here yet.</p>}</div>
+      ) })}{shown.length ? null : <p className="text-sm text-[var(--br-muted)]">Nothing here yet.</p>}</div>
     </>
   )
 }
 
 const RULES = [
-  'Shifts lost follow the balance after the hit: 1 is one shift, 2 is two, 3 or more is three. At 0 or below, none.',
-  'A trainer’s 25% share costs a shift only when it brings the trainer to a new whole number. The trainee still gets the full points.',
+  'Days off follow the balance after the message: 1 is one day, 2 is two, 3 or more is three. At 0 or below, the hit is a warning.',
+  'A trainer’s 25% share costs a day only when it brings the trainer to a new whole number. The trainee still gets the full points.',
   'New drivers start at −2. If the extra free point is unused after 3 weeks, they move to −1.',
   'The 6 and 12 week clocks run from the day of the hit, not the day the message went out.',
   'Yellow lights lead to a coaching call and do not restart the clock.',
@@ -304,13 +392,15 @@ export function SafetyPage() {
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(data)) } catch { /* blocked */ } }, [data])
   const names = useMemo(() => new Map(data.drivers.map((d) => [d.id, d.name])), [data.drivers])
   const ctx: Ctx = {
-    data,
+    data, update: setData,
     patch: (id, p) => setData((d) => ({ ...d, hits: d.hits.map((h) => (h.id === id ? { ...h, ...p } : h)) })),
     person: (id) => (id && names.get(id)) || '',
   }
   const here = data.hits.filter((h) => scope === 'BOTH' || h.station === scope).sort((a, b) => (`${a.date}${a.time}` < `${b.date}${b.time}` ? -1 : 1))
   const by = (s: Hit['status']) => here.filter((h) => h.status === s)
   const fresh = by('new'), disputed = by('disputed'), todo = by('todo'), assign = by('assign')
+  const group = (hs: Hit[], key: (h: Hit) => string) => [...hs.reduce((m, h) => m.set(key(h), [...(m.get(key(h)) || []), h]), new Map<string, Hit[]>()).values()]
+  const calls = todo.filter((h) => h.type === 'yellow'), messages = group(todo.filter((h) => h.type !== 'yellow'), (h) => h.driverId), sent = group(assign, (h) => h.batchId || h.id)
   const archive = by('archived').sort((a, b) => ((a.closedOn || a.date) < (b.closedOn || b.date) ? 1 : -1))
   const legit = (h: Hit) => ctx.patch(h.id, { status: 'todo' })
   const TABS = [['work', `Work list (${fresh.length + disputed.length + todo.length + assign.length})`], ['balances', 'Point balances'], ['archive', `Archive (${archive.length})`]] as const
@@ -339,6 +429,7 @@ export function SafetyPage() {
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button type="button" className={smallRed} onClick={() => legit(h)}>Legitimate</button>
                       <button type="button" className={small} onClick={() => ctx.patch(h.id, { status: 'disputed' })}>Dispute</button>
+                      <Excuse hit={h} ctx={ctx} />
                     </div>
                   </Card>
                 ))}
@@ -350,16 +441,24 @@ export function SafetyPage() {
                       <button type="button" className={smallRed} onClick={() => ctx.patch(h.id, { status: 'archived', outcome: 'dismissed', closedOn: today() })}>Dispute won</button>
                       <button type="button" className={small} onClick={() => legit(h)}>Dispute lost</button>
                       <button type="button" className={small} onClick={() => ctx.patch(h.id, { status: 'new' })}>Back to undetermined</button>
+                      <Excuse hit={h} ctx={ctx} />
                     </div>
                   </Card>
                 ))}
               </Column>
             </div>
-            <Column title="Downgrades" hint="Copy the message, send it yourself, then mark it sent." hits={todo.length} empty="No downgrades waiting.">{todo.map((h) => <TodoCard key={h.id} hit={h} ctx={ctx} />)}</Column>
-            <Column title="Assign points" hint="Confirm who gets the points. Balances change here." hits={assign.length} empty="No points waiting.">{assign.map((h) => <AssignCard key={h.id} hit={h} ctx={ctx} />)}</Column>
+            <Column title="Downgrades" hint="One message per driver. Copy it, send it yourself, then mark it sent." hits={messages.length + calls.length} empty="No downgrades waiting."
+              top={<div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={data.deferByDefault} onChange={(e) => setData((d) => ({ ...d, deferByDefault: e.target.checked }))} />Peak: defer days off</label>
+                <label className="flex items-center gap-2">Signed by<input className={`${field} !w-28`} value={data.sender} onChange={(e) => setData((d) => ({ ...d, sender: e.target.value }))} /></label>
+              </div>}>
+              {messages.map((hs) => <DriverCard key={hs[0].driverId} hits={hs} ctx={ctx} />)}
+              {calls.map((h) => <CallCard key={h.id} hit={h} ctx={ctx} />)}
+            </Column>
+            <Column title="Assign points" hint="Confirm who gets the points. Balances change here." hits={sent.length} empty="No points waiting.">{sent.map((hs) => <AssignCard key={hs[0].batchId || hs[0].id} hits={hs} ctx={ctx} />)}</Column>
           </div>
         </>
-      ) : tab === 'balances' ? <Balances data={data} scope={scope} update={setData} /> : <Archive hits={archive} ctx={ctx} />}
+      ) : tab === 'balances' ? <Balances data={data} scope={scope} station={concrete} update={setData} /> : <Archive hits={archive} ctx={ctx} />}
       <details className="mt-8 max-w-3xl text-sm">
         <summary className="cursor-pointer font-bold">How this draft reads the policy where it is unclear</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">{RULES.map((r) => <li key={r}>{r}</li>)}</ul>
