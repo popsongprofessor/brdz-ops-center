@@ -44,8 +44,42 @@
   if (payload && payload.app === 'brdz-shifts' && Array.isArray(payload.rows)) { await shiftMode(payload); return; }
   if (!payload || (payload.app !== 'brdz-roster' && !swapMode) || !Array.isArray(payload.rows)) {
     var only = await showCrossVans(null);
-    finish((only === null ? '' : only ? only + ' van' + (only === 1 ? '' : 's') + ' at the wrong station (list below). ' : 'Van check: every van here belongs to this station. ') + 'No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.');
+    var readMsg = await copyCortexRead();
+    finish((only === null ? '' : only ? only + ' van' + (only === 1 ? '' : 's') + ' at the wrong station (list below). ' : 'Van check: every van here belongs to this station. ') + (readMsg || 'No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.'));
     return;
+  }
+
+  /* ---------- Step 4 failsafe: copy today's drivers and vans for the board (Clifford, Dec 22 2026) ----------
+     Pressed with no roster copied, on Cortex Dispatch: read this page's data (GET, read only; nothing is clicked or saved) and copy
+     { app:'brdz-cortex-read', station, date, rows:[{ code, drivers, van }] } so Step 4 on the board can "Refresh from Cortex". */
+  async function copyCortexRead() {
+    var IDS = { DII4: '010acaed-66b1-44e8-983f-2165ee4604e3', DII5: 'ee398185-5f7b-4242-b63b-7defc3651b01' }, NAME = {};
+    Object.keys(IDS).forEach(function (k) { NAME[IDS[k]] = k; });
+    var q = new URLSearchParams(location.search), sa = q.get('serviceAreaId'), d = q.get('date');
+    if (!sa || !NAME[sa] || !d) return '';
+    var p = null;
+    try { var r = await fetch('/dispatch/api/page-data?date=' + encodeURIComponent(d) + '&serviceAreaId=' + encodeURIComponent(sa), { credentials: 'include' }); p = r.ok ? await r.json() : null; } catch (e) { p = null; }
+    if (!p) return '';
+    var veh = {}, who = {}, by = {}, order = [];
+    (p.vehicleList || []).forEach(function (v) { veh[v.assetId] = v.displayName; });
+    (p.associateList || []).forEach(function (a) { who[a.transporterId] = a.fullName; });
+    (p.cycles || []).forEach(function (c) { (c.waves || []).forEach(function (w) { (w.rows || []).forEach(function (r) {
+      if (!r.routeCode) return;
+      var k = String(r.routeCode).toUpperCase(), x = by[k]; if (!x) { x = by[k] = { code: k, drivers: [], van: '' }; order.push(k); }
+      var n = r.transporterId && (who[r.transporterId] || r.transporterId); if (n && x.drivers.indexOf(n) < 0) x.drivers.push(n);
+      if (!x.van && r.vehicleId && veh[r.vehicleId]) x.van = veh[r.vehicleId];
+    }); }); });
+    if (!order.length) return 'This page has no route codes yet (Cortex adds them in the morning), so there is nothing to copy for Step 4.';
+    var txt = JSON.stringify({ app: 'brdz-cortex-read', station: NAME[sa], date: d, at: Date.now(), rows: order.map(function (k) { return by[k]; }) });
+    var withVan = order.filter(function (k) { return by[k].van; }).length;
+    var said = order.length + ' routes (' + withVan + ' with a van) for ' + NAME[sa] + ' ' + d;
+    try { await navigator.clipboard.writeText(txt); return 'Copied ' + said + '. On the board, Step 4a, press "Refresh from Cortex". Nothing was changed in Cortex.'; }
+    catch (e) {
+      var b = document.createElement('button'); b.textContent = 'Copy ' + said + ' for the board'; b.style.cssText = 'margin:6px 0;padding:6px 10px;font-weight:700';
+      b.onclick = function () { navigator.clipboard.writeText(txt).then(function () { b.textContent = 'Copied. On the board, Step 4a, press "Refresh from Cortex".'; }, function () { b.textContent = 'Could not copy. Try again.'; }); };
+      $('brdz-log').parentNode.insertBefore(b, $('brdz-log'));
+      return 'Press the button below to copy today\'s drivers and vans for the board. Nothing was changed in Cortex.';
+    }
   }
   var urlDate = new URLSearchParams(location.search).get('date');
   if (urlDate && payload.date && urlDate !== payload.date && !confirm('This Cortex page is for ' + urlDate + ' but the roster is for ' + payload.date + ' (' + payload.station + '). Fill it anyway?')) { finish('Stopped: wrong date.'); return; }
