@@ -42,9 +42,50 @@
   }
   var swapMode = !!payload && payload.app === 'brdz-swaps';
   if (payload && payload.app === 'brdz-shifts' && Array.isArray(payload.rows)) { await shiftMode(payload); return; }
-  if (!payload || (payload.app !== 'brdz-roster' && !swapMode) || !Array.isArray(payload.rows)) { finish('No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.'); return; }
+  if (!payload || (payload.app !== 'brdz-roster' && !swapMode) || !Array.isArray(payload.rows)) {
+    var only = await showCrossVans(null);
+    finish((only === null ? '' : only ? only + ' van' + (only === 1 ? '' : 's') + ' at the wrong station (list below). ' : 'Van check: every van here belongs to this station. ') + 'No roster found. On the board press "Approve & copy for Cortex", then press this bookmark again.');
+    return;
+  }
   var urlDate = new URLSearchParams(location.search).get('date');
   if (urlDate && payload.date && urlDate !== payload.date && !confirm('This Cortex page is for ' + urlDate + ' but the roster is for ' + payload.date + ' (' + payload.station + '). Fill it anyway?')) { finish('Stopped: wrong date.'); return; }
+  await showCrossVans(payload);
+
+  /* ---------- van check across stations (Clifford, Dec 21 2026) ----------
+     "Only vans allocated to a station are assigned to routes at that station." Cortex lets dispatch pick the other station's vans
+     by hand (DII5 put DII4's #9 ARROW, later #10 BULLSEYE, on DII5 blocks). Reads both stations' page data (GET, read only) and lists
+     every row holding the other station's van, on either side. Changes nothing. */
+  async function crossVanCheck(pl) {
+    var IDS = { DII4: '010acaed-66b1-44e8-983f-2165ee4604e3', DII5: 'ee398185-5f7b-4242-b63b-7defc3651b01' }, NAME = {};
+    Object.keys(IDS).forEach(function (k) { NAME[IDS[k]] = k; });
+    var q = new URLSearchParams(location.search), sa = q.get('serviceAreaId') || (pl && IDS[String(pl.station || '').toUpperCase()]), d = q.get('date') || (pl && pl.date);
+    if (!sa || !NAME[sa] || !d) return null;
+    var here = NAME[sa], other = here === 'DII4' ? 'DII5' : 'DII4';
+    var get = async function (id) { var r = await fetch('/dispatch/api/page-data?date=' + encodeURIComponent(d) + '&serviceAreaId=' + encodeURIComponent(id), { credentials: 'include' }); return r.ok ? await r.json() : null; };
+    var pages = [await get(IDS[here]), await get(IDS[other])];
+    if (!pages[0] || !pages[1]) return null;
+    var veh = {}, who = {};
+    pages.forEach(function (p) { (p.vehicleList || []).forEach(function (v) { veh[v.assetId] = v; }); (p.associateList || []).forEach(function (a) { who[a.transporterId] = a.fullName; }); });
+    var out = [];
+    pages.forEach(function (p, side) {
+      var tz = p.timeZone || 'US/Eastern';
+      (p.cycles || []).forEach(function (c) { (c.waves || []).forEach(function (w) { (w.rows || []).forEach(function (r) {
+        var v = r.vehicleId && veh[r.vehicleId]; if (!v || !NAME[v.serviceAreaId]) return;
+        var owner = NAME[v.serviceAreaId], rowSt = side === 0 ? here : other; if (owner === rowSt) return;
+        var t = r.startTime ? new Date(r.startTime).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }) : '';
+        var block = rowSt + ' ' + (r.routeCode ? r.routeCode + ' ' : '') + t + ' ' + (r.serviceTypeName || '') + (r.transporterId ? ' (' + (who[r.transporterId] || r.transporterId) + ')' : '');
+        out.push(owner + "'s van " + v.displayName + ' is on a ' + block + ' block. ' + (rowSt === here ? 'Give that row one of ' + here + "'s own vans." : 'Ask ' + other + ' dispatch to give it back.'));
+      }); }); });
+    });
+    return out;
+  }
+  async function showCrossVans(pl) {
+    var lines = null;
+    try { lines = await crossVanCheck(pl); } catch (e) { lines = null; }
+    if (lines === null) return null;
+    lines.forEach(function (l) { log('⚠ ' + l, '#b91c1c'); });
+    return lines.length;
+  }
 
   /* ---------- page checks ---------- */
   var skip = Array.from(document.querySelectorAll('[role=dialog] button')).find(function (b) { return /skip for now/i.test(b.textContent); });
