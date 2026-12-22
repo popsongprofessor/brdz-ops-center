@@ -8,10 +8,12 @@ describe('BRDZ Roster bookmarklet', () => {
     expect(() => new Function(src)).not.toThrow()
     expect(src).not.toMatch(/save changes['"]?\s*\)?\s*\.(click|test)/i)
     expect(src).not.toMatch(/XMLHttpRequest/)
-    // Only one network call: a read-only GET of Cortex's own page data (this station's vans). Never a write.
+    // Network calls are only read-only GETs of Cortex's own page data (station vans, cross-station van check). Never a write.
     const calls = src.match(/fetch\([^;]*/g) || []
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatch(/^fetch\('\/dispatch\/api\/page-data\?/)
-    expect(calls[0]).not.toMatch(/\b(method|POST|PUT|PATCH|DELETE|body)\b/i)
+    expect(calls.length).toBeGreaterThan(0)
+    for (const c of calls) {
+      expect(c).toMatch(/^fetch\('\/dispatch\/api\/page-data\?/)
+      expect(c).not.toMatch(/\b(method|POST|PUT|PATCH|DELETE|body)\b/i)
+    }
   })
 })
