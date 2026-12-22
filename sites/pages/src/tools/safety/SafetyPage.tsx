@@ -3,8 +3,8 @@ import { btn, btnPrimary, Crumbs, Note } from '../../components/ui'
 import { useStation } from '../../context/StationContext'
 import { isStationId, type StationId } from '../../config/stations'
 import {
-  balanceOf, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, pts, reviewReason, setBalance, timeText,
-  type Data, type Draft, type Driver, type Hit, type HitType,
+  balanceOf, dayText, daysText, effect, fmt, groupEffect, hitPoints, HIT_TYPES, MAX_BALANCE, pts, reviewReason, setBalance, timeText,
+  type Data, type Draft, type Driver, type Hit, type HitType, type Step,
 } from './rules'
 import { callNotes, driverMessage, trainerMessage } from './messages'
 import { sampleData } from './sample'
@@ -97,6 +97,16 @@ function Excuse({ hit, ctx }: { hit: Hit; ctx: Ctx }) {
   )
 }
 
+/** Each hit's own downgrade, in the order they count. */
+function Steps({ hits, steps }: { hits: Hit[]; steps: Step[] }) {
+  if (steps.length < 2) return null
+  return (
+    <ol className="grid gap-1 text-sm">{steps.map((s) => { const h = hits.find((x) => x.id === s.id)!; return (
+      <li key={s.id} className="flex flex-wrap justify-between gap-x-3 px-3"><span>{HIT_TYPES[h.type].label}, {dayText(h.date)}</span><span>+{fmt(s.add)}, balance {fmt(s.before)} → {fmt(s.after)}, {s.shifts ? daysText(s.shifts) : 'no days off'}</span></li>
+    ) })}</ol>
+  )
+}
+
 function Effect({ name, e, deferred }: { name: string; e: { add: number; before: number; after: number; shifts: number }; deferred?: boolean }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-[10px] bg-[var(--br-bg)] px-3 py-2 text-sm">
@@ -177,6 +187,7 @@ function DriverCard({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
       ) : unset ? <p className="mt-3 text-sm font-semibold text-[var(--br-bad)]">Set the points first, under Edit.</p> : (
         <>
           <div className="mt-3 grid gap-1.5">
+            <Steps hits={hits} steps={e.steps} />
             <Effect name={hits.length > 1 ? `All ${hits.length} hits` : person(id)} e={e} deferred={defer} />
             {trained.map((t) => <Effect key={t.h.id} name={`${person(t.h.trainerId)} (trainer, 25%)`} e={t.e} deferred={defer} />)}
           </div>
@@ -200,9 +211,9 @@ function AssignCard({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
   const id = hits[0].driverId, batch = data.batches.find((b) => b.id === hits[0].batchId), ids = new Set(hits.map((h) => h.id))
   const e = groupEffect(data, hits), trained = hits.filter((h) => h.trainerId).map((h) => ({ h, e: effect(data, h, h.trainerId) }))
   function confirm() {
-    const batchId = hits[0].batchId || newId()
+    const batchId = hits[0].batchId || newId(), told = new Map(e.steps.map((s) => [s.id, { before: s.before, after: s.after, shifts: s.shifts }]))
     const owed = batch?.deferred ? [{ driverId: id, days: e.shifts }, ...trained.map((t) => ({ driverId: t.h.trainerId!, days: t.e.shifts }))].filter((o) => o.days > 0).map((o) => ({ ...o, id: newId(), batchId, since: today() })) : []
-    update((d) => ({ ...d, owed: [...d.owed, ...owed], hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, batchId, status: 'archived' as const, outcome: 'points' as const, closedOn: today(), told: { before: e.before, after: e.after, shifts: e.shifts } } : h)) }))
+    update((d) => ({ ...d, owed: [...d.owed, ...owed], hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, batchId, status: 'archived' as const, outcome: 'points' as const, closedOn: today(), told: told.get(h.id) } : h)) }))
   }
   const back = () => update((d) => ({ ...d, batches: d.batches.filter((b) => b.id !== batch?.id), hits: d.hits.map((h) => (ids.has(h.id) ? { ...h, status: 'todo' as const, batchId: undefined, sentOn: undefined } : h)) }))
   return (
@@ -210,6 +221,7 @@ function AssignCard({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
       <h4 className="mb-2 text-base font-extrabold">{person(id)}</h4>
       <div className="grid gap-3">{hits.map((h) => <Card key={h.id} hit={h} ctx={ctx} plain />)}</div>
       <div className="mt-3 grid gap-1.5">
+        <Steps hits={hits} steps={e.steps} />
         <Effect name={hits.length > 1 ? `All ${hits.length} hits` : person(id)} e={e} deferred={batch?.deferred} />
         {trained.map((t) => <Effect key={t.h.id} name={`${person(t.h.trainerId)} (trainer, 25%)`} e={t.e} deferred={batch?.deferred} />)}
       </div>
@@ -286,7 +298,7 @@ function Balances({ data, scope, station, update }: { data: Data; scope: string;
   const changed = rows.flatMap(({ d, b }) => {
     const t = typed[d.id]
     if (!t) return []
-    const balance = t.balance === undefined || t.balance.trim() === '' || !Number.isFinite(Number(t.balance)) ? b.balance : Number(t.balance), lastHit = t.lastHit === undefined ? b.lastHit : t.lastHit || undefined
+    const balance = t.balance === undefined || t.balance.trim() === '' || !Number.isFinite(Number(t.balance)) ? b.balance : Math.min(MAX_BALANCE, Number(t.balance)), lastHit = t.lastHit === undefined ? b.lastHit : t.lastHit || undefined
     return balance !== b.balance || lastHit !== b.lastHit ? [{ driverId: d.id, balance, lastHit }] : []
   })
   const stop = () => { setEditing(false); setTyped({}) }
@@ -319,7 +331,7 @@ function Balances({ data, scope, station, update }: { data: Data; scope: string;
               <td className={cell}><b>{d.name}</b><div className="text-[13px] text-[var(--br-muted)]">{d.station}{d.firstRoute ? ` · new, first route ${dayText(d.firstRoute)}` : ''}</div></td>
               {editing ? (
                 <>
-                  <td className={cell}><input className={`${field} !w-20`} type="number" step="0.25" aria-label={`Balance for ${d.name}`} value={typed[d.id]?.balance ?? String(b.balance)} onFocus={(e) => e.target.select()} onChange={(e) => type(d.id, { balance: e.target.value })} /></td>
+                  <td className={cell}><input className={`${field} !w-20`} type="number" step="0.25" max="3" aria-label={`Balance for ${d.name}`} value={typed[d.id]?.balance ?? String(b.balance)} onFocus={(e) => e.target.select()} onChange={(e) => type(d.id, { balance: e.target.value })} /></td>
                   <td className={cell}><input className={`${field} !w-36`} type="date" aria-label={`Last hit for ${d.name}`} max={today()} value={typed[d.id]?.lastHit ?? b.lastHit ?? ''} onChange={(e) => type(d.id, { lastHit: e.target.value })} />{Number(typed[d.id]?.balance ?? b.balance) > 0 && !(typed[d.id]?.lastHit ?? b.lastHit) ? <div className="mt-1 text-[13px] text-[var(--br-bad)]">Without a date it won’t reset.</div> : null}</td>
                 </>
               ) : (
@@ -376,7 +388,8 @@ function Archive({ hits, ctx }: { hits: Hit[]; ctx: Ctx }) {
 }
 
 const RULES = [
-  'Days off follow the balance after the message: 1 is one day, 2 is two, 3 or more is three. At 0 or below, the hit is a warning.',
+  'A balance never goes above 3. Every hit is its own downgrade at the balance it leads to: 1 is one day off, 2 is two, 3 is three. At 0 or below, it is a warning.',
+  'With several hits in one message, the smallest counts first and the days add up. Example: balance 1, then speeding and two phone hits, is 2 + 3 + 3 = 8 days off.',
   'A trainer’s 25% share costs a day only when it brings the trainer to a new whole number. The trainee still gets the full points.',
   'New drivers start at −2. If the extra free point is unused after 3 weeks, they move to −1.',
   'The 6 and 12 week clocks run from the day of the hit, not the day the message went out.',

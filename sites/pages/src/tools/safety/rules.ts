@@ -72,17 +72,18 @@ export const daysBetween = (a: string, b: string) => Math.round((utc(b) - utc(a)
 
 export const TRAINER_RATE = 0.25
 export const MAX_SHIFTS = 3
+/** A balance never goes above this (Clifford, 2026-12-22). */
+export const MAX_BALANCE = 3
+const capped = (n: number) => Math.min(MAX_BALANCE, n)
 const GRACE_DAYS = 21, ZERO_DAYS = 42, MINUS_DAYS = 84
 
 export const hitPoints = (h: Hit) => h.points ?? HIT_TYPES[h.type].points
 
-/**
- * ASSUMPTION: shifts follow the balance after the hit (1 = one, 2 = two, 3 or more = three); at 0 or below none are lost.
- * ASSUMPTION: a trainer's quarter point costs a shift only when it takes the balance to a new whole number.
- */
-export function shiftsLost(before: number, after: number): number {
-  const was = Math.max(0, Math.floor(before)), now = Math.floor(after)
-  return now > was ? Math.min(MAX_SHIFTS, now) : 0
+/** Days one hit costs. Every hit costs its driver the balance it leads to: 1, 2, or 3 at most, and nothing at 0 or below (Clifford, 2026-12-22).
+ *  ASSUMPTION: a trainer's quarter point costs a day only when it takes the balance to a new whole number. */
+export function shiftsLost(before: number, after: number, share = false): number {
+  const now = Math.max(0, Math.floor(after))
+  return share && now <= Math.max(0, Math.floor(before)) ? 0 : Math.min(MAX_SHIFTS, now)
 }
 
 export interface Balance { balance: number; lastHit?: string; next?: { date: string; to: number; why: string } }
@@ -97,34 +98,54 @@ function advance(s: State, to: string) {
 
 const key = (h: Hit) => `${h.date} ${h.time} ${h.id}`
 
-function replay(data: Data, driverId: string, until: string, include: (h: Hit) => boolean): State {
+/** One hit's own effect inside a message. */
+export interface Step { id: string; add: number; before: number; after: number; shifts: number }
+
+/**
+ * Runs a driver's hits in date order. Hits in `group` (one message) go after the others and smallest first, because each one
+ * is its own downgrade at the balance it leads to. Only a 6 or 12 week reset, or the end of the new driver point, splits a group.
+ */
+function replay(data: Data, driverId: string, until: string, include: (h: Hit) => boolean, group?: Set<string>): State & { steps: Step[] } {
   const driver = data.drivers.find((d) => d.id === driverId)
   const set = data.sets.filter((x) => x.driverId === driverId).at(-1)
   const asOf = set && set.date > until ? set.date : until
-  // ASSUMPTION: a new driver starts at -2 (the usual free point plus the extra one); the extra point ends after 3 weeks if unused.
-  const s: State = set ? { bal: set.balance, lastHit: set.lastHit } : driver?.firstRoute ? { bal: -2, graceEnds: addDays(driver.firstRoute, GRACE_DAYS) } : { bal: 0 }
-  const events: { at: string; date: string; add: number }[] = []
+  // A new driver starts at -2: the usual free point plus the extra one (Clifford, 2026-12-22). ASSUMPTION: the extra one ends after 3 weeks if unused.
+  const s: State = set ? { bal: capped(set.balance), lastHit: set.lastHit } : driver?.firstRoute ? { bal: -2, graceEnds: addDays(driver.firstRoute, GRACE_DAYS) } : { bal: 0 }
+  const events: { id: string; at: string; date: string; add: number; share: boolean }[] = []
   for (const h of data.hits) {
     const p = hitPoints(h)
     if (!include(h) || p <= 0 || h.date > asOf || set?.covers.includes(h.id)) continue
-    if (h.driverId === driverId) events.push({ at: key(h), date: h.date, add: p })
-    else if (h.trainerId === driverId) events.push({ at: key(h), date: h.date, add: p * TRAINER_RATE })
+    if (h.driverId === driverId) events.push({ id: h.id, at: key(h), date: h.date, add: p, share: false })
+    else if (h.trainerId === driverId) events.push({ id: h.id, at: key(h), date: h.date, add: p * TRAINER_RATE, share: true })
   }
   events.sort((a, b) => (a.at < b.at ? -1 : 1))
-  for (const e of events) {
-    advance(s, set && set.date > e.date ? set.date : e.date)
-    // ASSUMPTION: the 6 and 12 week clocks run from the day of the hit, and a trainer's share restarts the trainer's clock.
-    s.bal += e.add
-    if (!s.lastHit || e.date > s.lastHit) s.lastHit = e.date
+  // The 6 and 12 week clocks run from the day of the hit (Clifford, 2026-12-22). ASSUMPTION: a trainer's share restarts the trainer's clock.
+  const when = (e: { date: string }) => (set && set.date > e.date ? set.date : e.date)
+  const steps: Step[] = []
+  for (let i = 0; i < events.length;) {
+    advance(s, when(events[i]))
+    const run = [events[i++]]
+    let last = s.lastHit && s.lastHit > run[0].date ? s.lastHit : run[0].date
+    while (i < events.length && daysBetween(last, when(events[i])) < ZERO_DAYS && !(s.graceEnds && when(events[i]) >= s.graceEnds)) {
+      if (events[i].date > last) last = events[i].date
+      run.push(events[i++])
+    }
+    if (group) run.sort((a, b) => Number(group.has(a.id)) - Number(group.has(b.id)) || (group.has(a.id) ? a.add - b.add : 0) || (a.at < b.at ? -1 : 1))
+    for (const e of run) {
+      const before = s.bal
+      s.bal = capped(before + e.add)
+      if (group?.has(e.id)) steps.push({ id: e.id, add: e.add, before, after: s.bal, shifts: shiftsLost(before, s.bal, e.share) })
+    }
+    s.lastHit = last
   }
   advance(s, asOf)
-  return s
+  return { ...s, steps }
 }
 
 /** Record a typed balance, leaving out nothing that is confirmed later. */
 export function setBalance(data: Data, x: Omit<BalanceSet, 'covers'>): Data {
   const covers = data.hits.filter((h) => counted(h) && (h.driverId === x.driverId || h.trainerId === x.driverId)).map((h) => h.id)
-  return { ...data, sets: [...data.sets, { ...x, covers }] }
+  return { ...data, sets: [...data.sets, { ...x, balance: capped(x.balance), covers }] }
 }
 
 const counted = (h: Hit) => h.status === 'archived' && h.outcome === 'points'
@@ -144,17 +165,17 @@ export function effect(data: Data, hit: Hit, driverId = hit.driverId): { add: nu
   const mine = key(hit)
   const before = replay(data, driverId, hit.date, (h) => h.id !== hit.id && key(h) < mine && (counted(h) || h.status === 'todo' || h.status === 'assign')).bal
   const add = hitPoints(hit) * (driverId === hit.driverId ? 1 : TRAINER_RATE)
-  return { add, before, after: before + add, shifts: shiftsLost(before, before + add) }
+  const after = capped(before + add)
+  return { add, before, after, shifts: shiftsLost(before, after, driverId !== hit.driverId) }
 }
 
-/** What one message does: all of a driver's hits in it together. The count of days follows the final balance (Wesley's samples: 0 to 5 = three days). */
-export function groupEffect(data: Data, hits: Hit[]): { add: number; before: number; after: number; shifts: number } {
+/** What one message does: each of its hits is its own downgrade, and the days add up (1 + speeding + two phone hits = 2 + 3 + 3). */
+export function groupEffect(data: Data, hits: Hit[]): { add: number; before: number; after: number; shifts: number; steps: Step[] } {
   const ids = new Set(hits.map((h) => h.id)), id = hits[0].driverId
-  const settled = (h: Hit) => counted(h) || (h.status === 'assign' && !ids.has(h.id))
-  const asOf = data.hits.filter((h) => h.driverId === id && (ids.has(h.id) || settled(h))).reduce((d, h) => (h.date > d ? h.date : d), '')
-  const before = replay(data, id, asOf, (h) => !ids.has(h.id) && settled(h)).bal
-  const after = replay(data, id, asOf, (h) => ids.has(h.id) || settled(h)).bal
-  return { add: hits.reduce((a, h) => a + hitPoints(h), 0), before, after, shifts: shiftsLost(before, after) }
+  const inPlay = (h: Hit) => ids.has(h.id) || counted(h) || h.status === 'assign'
+  const asOf = data.hits.filter((h) => h.driverId === id && inPlay(h)).reduce((d, h) => (h.date > d ? h.date : d), '')
+  const { steps, bal } = replay(data, id, asOf, inPlay, ids)
+  return { add: hits.reduce((a, h) => a + hitPoints(h), 0), before: steps[0]?.before ?? bal, after: steps.at(-1)?.after ?? bal, shifts: steps.reduce((a, x) => a + x.shifts, 0), steps }
 }
 
 /** Why this hit needs a formal review, or null. */

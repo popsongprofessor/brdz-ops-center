@@ -1,5 +1,5 @@
 /** Message texts, built from the samples Wesley sends (Clifford, 2026-12-22). Pure functions. */
-import { daysText, effect, fmt, groupEffect, HIT_TYPES, hitPoints, pts, timeText, type Data, type Hit, type HitType } from './rules'
+import { daysText, effect, fmt, groupEffect, HIT_TYPES, hitPoints, MAX_BALANCE, pts, timeText, type Data, type Hit, type HitType, type Step } from './rules'
 
 const NOUN: Record<HitType, [string, string]> = {
   speeding: ['speeding hit', 'speeding hits'], seatbelt: ['seatbelt hit', 'seatbelt hits'], rolling_stop: ['rolling stop', 'rolling stops'],
@@ -52,6 +52,8 @@ function describe(hits: Hit[], weekday: boolean): string {
 const first = (data: Data, id?: string) => (data.drivers.find((d) => d.id === id)?.name || 'there').split(' ')[0]
 const sign = (data: Data) => `Thanks!${data.sender.trim() ? ` - ${data.sender.trim()}` : ''}`
 
+const stepText = (h: Hit, s: Step) => `-${cap(NOUN[h.type][0])}, ${longDay(h.date)}: balance ${s.before === s.after ? 'stays at' : `${fmt(s.before)} to`} ${fmt(s.after)}, ${s.shifts ? daysText(s.shifts) : s.after <= 0 ? 'covered by a free point' : 'no days off'}`
+
 /** One message for all of a driver's verified hits. won = disputes won that the driver has not heard about. */
 export function driverMessage(data: Data, hits: Hit[], o: { won?: Hit[]; defer?: boolean; shiftNote?: string } = {}): string {
   const won = o.won || [], n = hits.length, one = n === 1, weekday = n + won.length < 3
@@ -71,11 +73,14 @@ export function driverMessage(data: Data, hits: Hit[], o: { won?: Hit[]; defer?:
   const worth = policy ? `Under our Keeping It Safe Policy, ${list(types.map(([t, hs]) => (hs.length > 1 ? `${NOUN[t][1]} are worth ${pts(HIT_TYPES[t].points)} each` : `a ${NOUN[t][0]} is worth ${pts(HIT_TYPES[t].points)}`)))}.` : 'This falls under our Keeping It Safe Policy.'
   if (e.after <= 0) out.push(`${worth} Since you had a free point saved up, we will let ${one ? 'it' : 'these'} slide as a warning this time. Your balance is now ${fmt(e.after)}.`)
   else {
-    const moved = e.before + e.add === e.after ? `bringing you from ${fmt(e.before)} to ${fmt(e.after)}` : `and your balance is now ${fmt(e.after)}`
+    const top = e.after === MAX_BALANCE ? ', which is the maximum' : ''
+    const moved = one ? `This ${e.before === e.after ? `keeps your balance at ${fmt(e.after)}` : `takes your balance from ${fmt(e.before)} to ${fmt(e.after)}`}${top}.`
+      : `Each incident counts on its own, starting with the smallest:\n${e.steps.map((s) => stepText(hits.find((h) => h.id === s.id)!, s)).join('\n')}\n\nYour balance is now ${fmt(e.after)}${top}.`
+    const total = `${daysText(e.shifts)}${one ? '' : ' in total'}`
     let days = ' You are not losing any days this time.'
-    if (e.shifts && o.defer) days = ` This would normally result in ${daysText(e.shifts)}. Because we are all hands on deck for Peak, we will be deferring ${e.shifts === 1 ? 'this day' : 'these days'} off until after the holidays.`
-    else if (e.shifts) days = ` This results in ${daysText(e.shifts)}${o.shiftNote?.trim() ? `: ${o.shiftNote.trim()}` : ''}.`
-    out.push(`${worth} ${one ? 'This' : `With these ${word(n)} incidents, that`} adds ${pts(e.add)} to your balance, ${moved}.${days}`)
+    if (e.shifts && o.defer) days = ` This would normally result in ${total}. Because we are all hands on deck for Peak, we will be deferring ${e.shifts === 1 ? 'this day' : 'these days'} off until after the holidays.`
+    else if (e.shifts) days = ` This results in ${total}${o.shiftNote?.trim() ? `: ${o.shiftNote.trim()}` : ''}.`
+    out.push(`${worth} ${moved}${days}`)
   }
   out.push('Our expectation with Netradyne is zero hits, and I know you can get back to that goal!')
   const tips = [...new Set(types.flatMap(([t]) => TIPS[t] || []))]

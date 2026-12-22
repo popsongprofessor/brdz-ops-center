@@ -46,7 +46,7 @@ describe('Keeping It Safe points', () => {
   })
   it('loses 1, 2, then 3 shifts, never more', () => {
     expect([[-1, 0], [0, 1], [1, 2], [2, 3], [3, 4], [0, 2], [0, 3], [2, 5]].map(([a, b]) => shiftsLost(a, b))).toEqual([0, 1, 2, 3, 3, 2, 3, 3])
-    expect([[0, 0.25], [0.75, 1], [1, 1.25], [0.5, 1.5]].map(([a, b]) => shiftsLost(a, b))).toEqual([0, 1, 0, 1])
+    expect([[0, 0.25], [0.75, 1], [1, 1.25], [0.5, 1.5]].map(([a, b]) => shiftsLost(a, b, true))).toEqual([0, 1, 0, 1])
   })
   it('a set balance replaces what came before', () => {
     const d = setBalance(data([hit({})]), { id: 's', driverId: 'a', date: '2026-10-05', balance: 2, lastHit: '2026-09-20' })
@@ -56,7 +56,7 @@ describe('Keeping It Safe points', () => {
   it('an older hit confirmed after the balance was typed still adds to it', () => {
     const old = hit({ status: 'todo', outcome: undefined, date: '2026-10-03' })
     const d = setBalance(data([hit({}), old]), { id: 's', driverId: 'a', date: '2026-10-05', balance: 2, lastHit: '2026-10-01' })
-    expect(groupEffect(d, [old])).toEqual({ add: 1, before: 2, after: 3, shifts: 3 })
+    expect(groupEffect(d, [old])).toMatchObject({ add: 1, before: 2, after: 3, shifts: 3 })
     expect(bal({ ...d, hits: [d.hits[0], { ...old, status: 'archived', outcome: 'points' }] }, '2026-10-06')).toBe(3)
   })
   it('projects on top of earlier verified hits still waiting', () => {
@@ -72,12 +72,13 @@ describe('Keeping It Safe points', () => {
   })
   const open = (o: Partial<Hit>) => hit({ status: 'todo', outcome: undefined, ...o })
   it('counts excused hits as nothing', () => expect(bal(data([hit({ outcome: 'excused' })]), '2026-10-02')).toBe(0))
-  it('one message for several hits: Wesley sample, 0 to 5 is three days, deferred', () => {
+  it('one message for several hits, each its own downgrade, deferred', () => {
     const hs = [open({ type: 'phone', date: '2026-11-30' }), open({ type: 'phone', date: '2026-12-04' }), open({ type: 'rolling_stop', date: '2026-12-15' })], d = data(hs)
-    expect(groupEffect(d, hs)).toEqual({ add: 5, before: 0, after: 5, shifts: 3 })
+    expect(groupEffect(d, hs)).toMatchObject({ add: 5, before: 0, after: 3, shifts: 7 })
     const m = driverMessage(d, hs, { defer: true })
     expect(m).toContain('Hey Al, I double-checked your two phone distraction hits from November 30th and December 4th, along with your rolling stop from December 15th, and unfortunately, all three are legitimate.')
-    expect(m).toContain('adds 5 points to your balance, bringing you from 0 to 5. This would normally result in 3 days off. Because we are all hands on deck for Peak')
+    expect(m).toContain('-Rolling stop, December 15th: balance 0 to 1, 1 day off\n-Phone distraction hit, November 30th: balance 1 to 3, 3 days off\n-Phone distraction hit, December 4th: balance stays at 3, 3 days off')
+    expect(m).toContain('Your balance is now 3, which is the maximum. This would normally result in 7 days off in total. Because we are all hands on deck for Peak')
     expect(m).toContain('-Never touch the phone anytime the van is moving.\n-Watch out for and stop at every single stop sign.')
     expect(hs.every((h) => reviewReason(d, h) === null)).toBe(true)
   })
@@ -86,7 +87,7 @@ describe('Keeping It Safe points', () => {
     const m = driverMessage(data([h, won]), [h], { won: [won], shiftNote: 'Sat, Nov 28' })
     expect(m).toContain('your two speeding hits from Wednesday, November 18th and Monday, November 23rd.')
     expect(m).toContain('your speeding hit from November 23rd was successfully disputed')
-    expect(m).toContain('bringing you from 0 to 1. This results in 1 day off: Sat, Nov 28.')
+    expect(m).toContain('takes your balance from 0 to 1. This results in 1 day off: Sat, Nov 28.')
   })
   it('a hit covered by a free point is a warning', () => {
     const h = open({ date: '2026-10-05' }), d = data([h], { sets: [{ id: 's', driverId: 'a', date: '2026-10-01', balance: -1, covers: [] }] })
@@ -94,6 +95,30 @@ describe('Keeping It Safe points', () => {
   })
   it('counts a message still waiting for its points, once', () => {
     const sent = hit({ status: 'assign', outcome: undefined }), h = open({ date: '2026-10-03' })
-    expect(groupEffect(data([sent, h]), [h])).toEqual({ add: 1, before: 1, after: 2, shifts: 2 })
+    expect(groupEffect(data([sent, h]), [h])).toMatchObject({ add: 1, before: 1, after: 2, shifts: 2 })
+  })
+  it('Clifford: balance 1, then speeding and two phone hits = 2 + 3 + 3 days, balance 3', () => {
+    const hs = [open({ type: 'phone', date: '2026-12-16' }), open({ type: 'phone', date: '2026-12-17' }), open({ date: '2026-12-20' })]
+    const d = data([hit({ type: 'seatbelt', date: '2026-12-06' }), ...hs]), e = groupEffect(d, hs)
+    expect(e).toMatchObject({ before: 1, after: 3, shifts: 8 })
+    expect(e.steps.map((x) => [x.id, x.after, x.shifts])).toEqual([[hs[2].id, 2, 2], [hs[0].id, 3, 3], [hs[1].id, 3, 3]])
+    expect(bal({ ...d, hits: d.hits.map((h) => ({ ...h, status: 'archived', outcome: 'points' })) }, '2026-12-22')).toBe(3)
+  })
+  it('a hit at the maximum still costs 3 days; a trainer share there does not', () => {
+    const sets = [{ id: 's', driverId: 'a', date: '2026-10-01', balance: 3, covers: [] }, { id: 's2', driverId: 't', date: '2026-10-01', balance: 3, covers: [] }]
+    const h = open({ date: '2026-10-05', trainerId: 't' }), d = data([h], { sets })
+    expect(groupEffect(d, [h])).toMatchObject({ before: 3, after: 3, shifts: 3 })
+    expect(driverMessage(d, [h])).toContain('This keeps your balance at 3, which is the maximum. This results in 3 days off.')
+    expect(effect(d, h, 't')).toMatchObject({ before: 3, after: 3, shifts: 0 })
+  })
+  it('free points are used by the smallest hit first', () => {
+    const hs = [open({ type: 'phone', date: '2026-10-05' }), open({ date: '2026-10-06' })]
+    const d = data(hs, { sets: [{ id: 's', driverId: 'a', date: '2026-10-01', balance: -1, covers: [] }] })
+    expect(groupEffect(d, hs)).toMatchObject({ before: -1, after: 2, shifts: 2 })
+    expect(driverMessage(d, hs)).toContain('balance −1 to 0, covered by a free point')
+  })
+  it('a 6 week reset between two hits in one message still counts', () => {
+    const hs = [open({ date: '2026-10-01' }), open({ date: '2026-11-20' })]
+    expect(groupEffect(data(hs), hs).steps.map((x) => x.shifts)).toEqual([1, 1])
   })
 })
