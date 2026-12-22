@@ -28,18 +28,18 @@ function hitType(type, subtype) {
 }
 const num = v => { const x = parseFloat(v); return isFinite(x) && x > 0 ? Math.round(x) : null; };
 function detail(r, type) {
-  const v = num(r.vehicle_speed), limit = num(r.speed_limit), s = String(r.subtype || '').trim();
+  const v = num(r.vehicle_speed), limit = num(r.speed_limit), s = String(r.dashboard_metric_subtype || r.subtype || '').trim();
   if (type === 'speeding') return v && limit ? `${v} mph in a ${limit}` : v ? `${v} mph` : '';
   if (type === 'red') return `red or yellow? Check the video${v ? `, ${v} mph` : ''}`;
   if (type === 'stop_6plus' || type === 'rolling_stop') return `${s}${v ? `, ${v} mph` : ''}`;
-  return type === 'other' ? [r.type, s].filter(Boolean).join(', ') : s;
+  return type === 'other' ? [r.dashboard_metric_type || r.type, s].filter(Boolean).join(', ') : s;
 }
 // One Cortex row -> { hit } or { skip: reason }.
 function toHit(r, st) {
   const id = String(r.event_id || ''), driverId = String(r.transporter_id || '').trim(), m = String(r.event_start_time_local || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
   if (!driverId) return { skip: 'no driver' };
   if (!/^[\w-]{1,80}$/.test(id) || !/^[\w-]{1,80}$/.test(driverId) || !m) return { skip: 'unreadable' };
-  const type = hitType(r.type, r.subtype), text = detail(r, type).slice(0, 200), raw = String(r.video_url || '').trim(), link = raw && !/^https?:/i.test(raw) ? 'https://' + raw : raw.replace(/^http:/i, 'https:');
+  const type = hitType(r.dashboard_metric_type || r.type, r.dashboard_metric_subtype || r.subtype), text = detail(r, type).slice(0, 200), raw = String(r.video_url || '').trim(), link = raw && !/^https?:/i.test(raw) ? 'https://' + raw : raw.replace(/^http:/i, 'https:');
   return { hit: { id, station: st, driverId, type, date: m[1], time: m[2], ...(text ? { detail: text } : {}), ...(/^https:\/\/([\w-]+\.)*netradyne\.com\//i.test(link) && link.length <= 2000 ? { link } : {}) } };
 }
 function chunks(from, to) { const out = []; for (let a = from; a <= to; a = addDays(a, CHUNK)) { const b = addDays(a, CHUNK - 1); out.push([a, b < to ? b : to]); } return out; }

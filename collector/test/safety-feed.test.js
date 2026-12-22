@@ -40,3 +40,9 @@ test('practice mode sends nothing', async () => {
   assert.equal(r.dry, 1);
 });
 test('is on the timetable for both stations', () => assert.deepEqual(TIMETABLE.find(t => t.job === 'safety-feed').stations, ['DII5', 'DII4']));
+test('reads the dashboard labels, not the raw type fields', () => {
+  const h = F.toHit(row({ type: 'SIGN_VIOLATIONS', subtype: 'STOP_SIGN_VIOLATION', dashboard_metric_type: 'Sign Signal', dashboard_metric_subtype: 'Stop Sign Severe', vehicle_speed: '9' }), 'DII5').hit;
+  assert.equal(h.type, 'stop_6plus'); assert.equal(h.detail, 'Stop Sign Severe, 9 mph');
+  assert.equal(F.toHit(row({ type: 'TRAFFIC', subtype: 'LIGHT', dashboard_metric_type: 'Sign Signal', dashboard_metric_subtype: 'Traffic Light Severe' }), 'DII5').hit.type, 'red');
+  assert.equal(F.toHit(row({ type: 'X', subtype: 'Y', dashboard_metric_type: 'Sign Signal', dashboard_metric_subtype: 'Stop Sign Moderate' }), 'DII5').hit.type, 'rolling_stop');
+});
