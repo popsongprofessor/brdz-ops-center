@@ -51,6 +51,8 @@ export interface Hit {
   mentioned?: boolean
   sentOn?: string
   closedOn?: string
+  /** Its points were already in a balance typed by hand, so confirming it adds nothing. */
+  covered?: boolean
   /** What the driver was told, kept as it was when points were confirmed. */
   told?: { before: number; after: number; shifts: number }
 }
@@ -147,6 +149,23 @@ export function setBalance(data: Data, x: Omit<BalanceSet, 'covers'>): Data {
   const covers = data.hits.filter((h) => counted(h) && (h.driverId === x.driverId || h.trainerId === x.driverId)).map((h) => h.id)
   return { ...data, sets: [...data.sets, { ...x, balance: capped(x.balance), covers }] }
 }
+
+/** The balance typed for a hit's driver, if any. */
+export const typedBalance = (data: Data, driverId: string) => data.sets.filter((x) => x.driverId === driverId).at(-1)
+/** Worth asking whether a typed balance already includes this hit: it happened by the day the balance was typed. */
+export const maybeCovered = (data: Data, h: Hit) => { const s = typedBalance(data, h.driverId); return !!s && h.date <= s.date && !s.covers.includes(h.id) }
+
+/** Archive a hit whose points are already in the typed balance (Clifford, 2026-12-22: balances were typed before old hits were loaded). */
+export function coverHit(data: Data, id: string, today: string): Data {
+  const h = data.hits.find((x) => x.id === id), last = h && typedBalance(data, h.driverId)
+  if (!h || !last) return data
+  return { ...data, hits: data.hits.map((x) => (x.id === id ? { ...x, status: 'archived', outcome: 'points', covered: true, closedOn: today } : x)),
+    sets: data.sets.map((s) => (s === last ? { ...s, covers: [...s.covers, id], lastHit: !s.lastHit || h.date > s.lastHit ? h.date : s.lastHit } : s)) }
+}
+/** Undo of coverHit: back to undetermined. The last hit date stays. */
+export const uncoverHit = (data: Data, id: string): Data => ({ ...data,
+  hits: data.hits.map((x) => (x.id === id ? { ...x, status: 'new', outcome: undefined, covered: undefined, closedOn: undefined } : x)),
+  sets: data.sets.map((s) => (s.covers.includes(id) ? { ...s, covers: s.covers.filter((c) => c !== id) } : s)) })
 
 const counted = (h: Hit) => h.status === 'archived' && h.outcome === 'points'
 
