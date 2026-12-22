@@ -71,7 +71,7 @@ describe('safety storage', () => {
   })
   it('lets the Mac mini add hits, once, and nothing else', async () => {
     const feed = { action: 'feed', hits: [hit], drivers: [{ id: 'A1', name: 'Al Pine', station: 'DII5' }] }
-    expect((await call('POST', feed, K, false)).body).toEqual({ ok: true, added: 1, seen: 1 })
+    expect((await call('POST', feed, K, false)).body).toEqual({ ok: true, added: 1, seen: 1, inactive: 0, unknown: 0 })
     await call('POST', { action: 'save', changes: [{ kind: 'hit', id: 'e1', rev: 1, rec: { ...hit, status: 'todo' } }] }, T)
     expect((await call('POST', feed, K, false)).body.added).toBe(0)
     expect((await call('GET', undefined, T)).body.records.find((r: { id: string }) => r.id === 'e1').rec.status).toBe('todo')
@@ -80,6 +80,12 @@ describe('safety storage', () => {
     expect((await call('POST', feed)).status).toBe(403)
     expect((await call('POST', { action: 'save', changes: [] }, K, false)).status).toBe(401)
     expect((await call('GET', undefined, K, false)).status).toBe(401)
+  })
+  it('leaves out drivers who are inactive or not on the list', async () => {
+    const drivers = [{ id: 'A1', name: 'Al Pine', station: 'DII5', active: true }, { id: 'Z9', name: 'Gone Now', station: 'DII5', active: false }]
+    const hits = [hit, { ...hit, id: 'e2', driverId: 'Z9' }, { ...hit, id: 'e3', driverId: 'Q7' }]
+    expect((await call('POST', { action: 'feed', hits, drivers }, K, false)).body).toEqual({ ok: true, added: 1, seen: 3, inactive: 1, unknown: 1 })
+    expect((await call('GET', undefined, T)).body.records.filter((r: { kind: string }) => r.kind === 'hit').map((r: { id: string }) => r.id)).toEqual(['e1'])
   })
   it('says so when the database is not connected', async () => { env.SAFETY = undefined; expect((await call('GET', undefined, T)).status).toBe(503) })
 })

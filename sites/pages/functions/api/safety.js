@@ -8,7 +8,8 @@
  * POST { action: 'save', changes: [{ kind, id, rev, rec }] } with X-Hr-Token
  *      rev = the revision the change was made from, 0 for a new record. All or nothing; 409 when someone else got there first.
  * POST { action: 'feed', hits: [], drivers: [] } with X-Report-Key (Pages secret REPORT_KEY)
- *      New hits are added as 'new'. A hit that is already here is never changed.
+ *      New hits are added as 'new'. A hit that is already here is never changed. Hits of drivers who are inactive or not on
+ *      the HR driver list are left out and only counted (Clifford, 2026-12-22) -> { added, seen, inactive, unknown }
  *
  * Storage: a D1 database bound as SAFETY. Tables are made on first use. safety_log keeps every version of every record.
  */
@@ -125,9 +126,12 @@ export async function onRequestPost({ request, env, waitUntil }) {
     for (const h of hits) { const bad = hitProblem(h); if (bad) return json({ error: `hit refused: ${bad}` }, 400) }
     for (const x of drivers) if (!okId(x?.id) || !cleanName(x.name) || !/^DII[45]$/.test(x.station)) return json({ error: 'driver refused' }, 400)
     const who = 'BRDZ Robot', add = d.prepare('INSERT OR IGNORE INTO safety_rec (kind, id, rev, json, created, at, who) VALUES (?, ?, 1, ?, ?, ?, ?)')
-    const first = await driverWork(d, drivers, who), work = [...first, ...hits.map((h) => add.bind('hit', h.id, JSON.stringify({ ...h, status: 'new' }), now, now, who))]
+    const list = new Map((await d.prepare("SELECT id, json FROM safety_rec WHERE kind = 'driver'").all()).results.map((r) => [r.id, JSON.parse(r.json)]))
+    for (const x of drivers) list.set(x.id, x)
+    const unknown = hits.filter((h) => !list.get(h.driverId)).length, keep = hits.filter((h) => list.get(h.driverId) && list.get(h.driverId).active !== false)
+    const first = await driverWork(d, drivers, who), work = [...first, ...keep.map((h) => add.bind('hit', h.id, JSON.stringify({ ...h, status: 'new' }), now, now, who))]
     const done = work.length ? await d.batch(work) : []
-    return json({ ok: true, added: done.slice(first.length).filter((r) => r.meta.changes > 0).length, seen: hits.length })
+    return json({ ok: true, added: done.slice(first.length).filter((r) => r.meta.changes > 0).length, seen: hits.length, inactive: hits.length - keep.length - unknown, unknown })
   }
 
   const who = await person(request, env, d)
