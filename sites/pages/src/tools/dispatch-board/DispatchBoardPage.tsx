@@ -13,6 +13,7 @@ import { loadOcr } from './ocr'
 import { NightRoster } from './NightRoster'
 import { SwapsStep } from './SwapsStep'
 import { loadDayOps, type DayOps } from './dayops'
+import { parseCortexRead, planRefresh } from './cortex-refresh'
 import { ToolFrame } from '../mount/ToolFrame'
 import { buildStandup, normTime, STANDUP_DEFAULTS, standupFor, standupLines, standupPng, standupText, type StandupTable } from './standup'
 
@@ -124,6 +125,46 @@ export function DispatchBoardPage() {
     setResult({ ...out.result, rows: out.result.rows.slice() })
   }
 
+  /* Step 4 failsafe (Clifford, Dec 22 2026): if last night's roster wasn't saved in Cortex, take today's drivers and vans from Edit
+     Route Assignments (copied by the BRDZ Roster bookmark). A route with no van in Cortex keeps the van already on the board. */
+  async function refreshFromCortex() {
+    if (!result) { setStatus('Load today\'s list first, then refresh from Cortex.'); setStatusBad(true); return }
+    let text = ''
+    try { text = await navigator.clipboard.readText() } catch { /* no clipboard permission: ask */ }
+    let read = parseCortexRead(text)
+    if (!read) read = parseCortexRead(window.prompt('Paste what the BRDZ Roster bookmark copied from Cortex (press it on Cortex Dispatch for today with no roster copied):') || '')
+    if (!read) { setStatus('Nothing from Cortex to use. On Cortex Dispatch for today, press the BRDZ Roster bookmark with no roster copied, then press Refresh from Cortex again.'); setStatusBad(true); return }
+    if ((read.station && read.station !== station) || (read.date && read.date !== today)) {
+      if (!window.confirm(`The Cortex copy is for ${read.station} ${read.date}, but this board is ${station} ${today}. Use it anyway?`)) return
+    }
+    const plan = planRefresh(read, result.rows, Object.values(result.byVin))
+    const nextDrivers = { ...drivers }
+    for (const r of result.rows) { const n = plan.drivers[r.code]; if (n === undefined) continue; if (n === r.driver) delete nextDrivers[r.code]; else nextDrivers[r.code] = n }
+    setDrivers(nextDrivers); writeJson(driverKey(station, today), nextDrivers)
+    let cur = result
+    const errors: string[] = [], blanked = new Set<string>()
+    let vansSet = 0
+    for (const [code, vin4] of Object.entries(plan.vans)) {
+      const row = cur.rows.find((r) => r.code === code)
+      if (row && row.vin4 === vin4) { blanked.delete(code); continue }
+      const out = applyOverride(cur, code, vin4)
+      if (out.error) { errors.push(`${code}: ${out.error}`); continue }
+      setOverride(station, today, code, vin4); vansSet++; blanked.delete(code)
+      if (out.blanked) { dropOverride(station, today, out.blanked.code); blanked.add(out.blanked.code) }
+      cur = out.result
+    }
+    setResult({ ...cur, rows: cur.rows.slice() })
+    const bits = [`Refreshed from Cortex (${read.station} ${read.date}): ${Object.keys(plan.drivers).length} drivers, ${vansSet} vans changed`]
+    if (plan.keptVan.length) bits.push(`${plan.keptVan.length} route${plan.keptVan.length === 1 ? '' : 's'} with no van in Cortex kept the board's van`)
+    if (plan.unknownVan.length) bits.push(`not in ${station}'s van list, board van kept: ${plan.unknownVan.map((x) => `${x.code} (${x.van})`).join(', ')}`)
+    if (blanked.size) bits.push(`now without a van (Cortex gave theirs to another route): ${[...blanked].join(', ')}`)
+    if (errors.length) bits.push(`not changed: ${errors.join('; ')}`)
+    if (plan.noDriver.length) bits.push(`no driver in Cortex yet: ${plan.noDriver.join(', ')}`)
+    if (plan.notOnBoard.length) bits.push(`in Cortex but not on this list (press Reload): ${plan.notOnBoard.join(', ')}`)
+    setStatus(bits.join('. ') + '. Stamp the sheets again to print the changes.')
+    setStatusBad(!!(blanked.size || errors.length || plan.unknownVan.length))
+  }
+
   function setDriver(code: string, name: string) {
     const next = { ...drivers }
     if (name.trim()) next[code] = name; else delete next[code]
@@ -230,12 +271,16 @@ export function DispatchBoardPage() {
     </div>
   )
 
-  const listSection = (title: string) => (
+  const listSection = (title: string, refresh = false) => (
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-extrabold">{title}</h3>
-          <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : result ? '↻ Reload' : '▶ Load today'}</button>
+          <span className="flex flex-wrap gap-2">
+            {refresh && result ? <button type="button" className={btn} disabled={busy} onClick={() => { void refreshFromCortex() }} title="Failsafe when last night's roster wasn't saved: takes drivers and vans from Cortex Edit Route Assignments">⇣ Refresh from Cortex</button> : null}
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => { void load() }}>{busy ? 'Reading…' : result ? '↻ Reload' : '▶ Load today'}</button>
+          </span>
         </div>
+        {refresh && result ? <p className="mb-2 text-[13px] text-[var(--br-muted)]">Drivers or vans wrong because last night's roster wasn't saved? On Cortex Dispatch for today, press the BRDZ Roster bookmark with no roster copied (it only reads Cortex), then press Refresh from Cortex. Routes with no van in Cortex keep the van shown here.</p> : null}
         <p className="mb-2 text-[13px] text-[var(--br-muted)]">Routes and drivers come from Cortex. Each driver gets their most-driven van of the route's type. Change a driver or van here and it goes on the stamped sheets and the stand-up list. Changes are kept in this browser for today.</p>
         <div className={`mb-2 min-h-[18px] text-[13px] ${statusBad ? 'font-bold text-[var(--br-bad)]' : 'text-[var(--br-muted)]'}`} role="status">{status}</div>
         {message ? <EmptyState title={message.title} detail={message.detail} bad={message.bad} /> : null}
@@ -315,7 +360,7 @@ export function DispatchBoardPage() {
         {nextStep(4)}
       </>) : null}
       {step === 4 ? (<>
-      {listSection("Step 4a · Today's list")}
+      {listSection("Step 4a · Today's list", true)}
 
       <section className="mb-5 rounded-[14px] border border-[var(--br-line)] bg-white p-4">
         <h3 className="mb-1 text-lg font-extrabold">Step 4b · Stamp the route sheets</h3>
