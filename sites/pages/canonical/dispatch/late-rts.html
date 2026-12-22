@@ -1196,7 +1196,14 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
       c.inData = !!r;
       c.station = station; c.tz = tz; c.zone = STATIONS[station].zone; c.date = pace.data ? pace.data.date : dayIn(Date.now(), tz);
       c.pcOver = r && isFinite(r.over) ? r.over : null;
+      /* Dec 21 2026 (Clifford, CX180): the row and text use the map's count, which leaves rescued/swept stops out (driver's own share),
+         but Pace Check's stop series counts the whole route. The graph stays in whole-route numbers (gDone/gTotal) and notes the helpers;
+         its last stop is moved so it ends where the map's projected finish says (same gap from last stop to clock-out as Pace Check). */
+      c.gDone = r && isFinite(r.done) ? r.done : null; c.gTotal = r && isFinite(r.total) ? r.total : null;
+      var pcGap = r && isFinite(r.projOut) && isFinite(r.projLast) ? r.projOut - r.projLast : null;
+      c.helpers = r && Array.isArray(r.drivers) ? r.drivers.filter(function (d) { return d && d.role && d.role !== 'Primary' && d.stops > 0; }).map(function (d) { return { name: d.name, stops: d.stops }; }) : [];
       c.over = -Math.round(o.margin); c.projOut = minsIn(o.projOut, tz); c.limit = minsIn(o.limit, tz);
+      if (pcGap != null && isFinite(c.projOut)) c.projLast = c.projOut - pcGap;
       if (o.live) { c.done = o.live.done; c.total = o.live.total; }
       var vn = o.shownView || o.view;
       c.basis = vn === 4 ? 'today' : 'history';
@@ -1243,7 +1250,8 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
     function svgN(tag, attrs, text) { var n = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); }); if (text !== undefined) n.textContent = text; return n; }
     function paceGraph(r) {
       if (!r.plan || !r.act || !r.plan.length || !r.act.length || r.projLast == null || r.shiftStart == null || !r.limit) return mk('p', 'lr-muted', 'This update has no stop series for a graph.');
-      var fm = PC.fmtMin, W = 760, H = 330, L = 40, R = 14, T = 58, B = 28, total = r.total;
+      var fm = PC.fmtMin, W = 760, H = 330, L = 40, R = 14, T = 58, B = 28, total = r.gTotal || r.total, gDone = r.gDone != null ? r.gDone : r.done;
+      total = Math.max(total, r.plan[r.plan.length - 1][1] || 0, r.act[r.act.length - 1][1] || 0);
       var deadline = r.limit - ((r.driveBack || 0) + 15 + (r.brkAdd || 0));
       var xs = [r.plan[0][0], r.act[0][0], r.projOut, r.limit, r.projLast, r.shiftStart], x0 = Math.floor((Math.min.apply(null, xs) - 10) / 60) * 60, x1 = Math.max.apply(null, xs) + 15;
       var nowM = r.act[r.act.length - 1][0];
@@ -1252,12 +1260,12 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
       var s = svgN('svg', { 'class': 'lr-pcg', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Pace graph for ' + r.code });
       [0, 0.25, 0.5, 0.75, 1].forEach(function (f) { s.appendChild(svgN('line', { x1: L, x2: W - R, y1: Y(f * total), y2: Y(f * total), stroke: '#E5E7EB' })); s.appendChild(tx({ x: L - 5, y: Y(f * total) + 4, 'text-anchor': 'end' }, Math.round(f * total))); });
       var step = x1 - x0 > 600 ? 120 : 60; for (var m = x0; m <= x1; m += step) s.appendChild(tx({ x: X(m), y: H - 10, 'text-anchor': 'middle' }, fm(m).replace(':00', '')));
-      function vline(mm, color, dash, text, row) { s.appendChild(svgN('line', { x1: X(mm), x2: X(mm), y1: T - 4, y2: H - B, stroke: color, 'stroke-width': 1.25, 'stroke-dasharray': dash })); s.appendChild(tx({ x: X(mm) + 3, y: 12 + row * 12 }, text)); }
+      function vline(mm, color, dash, text, row) { var rt = X(mm) > W * 0.7; s.appendChild(svgN('line', { x1: X(mm), x2: X(mm), y1: T - 4, y2: H - B, stroke: color, 'stroke-width': 1.25, 'stroke-dasharray': dash })); s.appendChild(tx({ x: X(mm) + (rt ? -3 : 3), y: 12 + row * 12, 'text-anchor': rt ? 'end' : 'start' }, text)); }
       vline(nowM, '#9CA3AF', '0', 'Last stop ' + fm(nowM), 0); vline(deadline, '#6B7280', '2 4', 'Last-stop deadline ' + fm(deadline), 1); vline(r.limit, '#1A1A1A', '6 4', '10-hr mark ' + fm(r.limit), 2);
       function path(pts) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' '); }
       s.appendChild(svgN('path', { d: path(r.plan), fill: 'none', stroke: '#6B7280', 'stroke-width': 2, 'stroke-dasharray': '6 5' }));
       s.appendChild(svgN('path', { d: path(r.act), fill: 'none', stroke: '#C8102E', 'stroke-width': 3 }));
-      s.appendChild(svgN('path', { d: 'M' + X(nowM) + ' ' + Y(r.done) + ' L' + X(r.projLast) + ' ' + Y(total), fill: 'none', stroke: '#C8102E', 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
+      s.appendChild(svgN('path', { d: 'M' + X(nowM) + ' ' + Y(gDone) + ' L' + X(r.projLast) + ' ' + Y(total), fill: 'none', stroke: '#C8102E', 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
       s.appendChild(svgN('circle', { cx: X(r.projLast), cy: Y(total), r: 4, fill: '#C8102E' }));
       s.appendChild(tx({ x: X(r.projLast) - 6, y: Y(total) + 15, 'text-anchor': 'end', fill: '#C8102E' }, 'Last stop ~' + fm(r.projLast)));
       // Clifford 12-18: show when the driver is projected to finish for the day (clock-out at this pace)
@@ -1278,7 +1286,8 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
           var cv = document.createElement('canvas'); cv.width = W * sc; cv.height = (H + top) * sc;
           var g = cv.getContext('2d'); g.scale(sc, sc); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H + top);
           g.fillStyle = '#1A1A1A'; g.font = '700 15px Helvetica, Arial, sans-serif';
-          g.fillText(pr.code + ' · ' + (PC.displayName(pr) || 'driver') + ' · ' + pr.done + ' of ' + pr.total + ' stops' + (pace && pace.data && pace.data.asOfTxt ? ' · as of ' + pace.data.asOfTxt + ' ' + pr.zone : ''), 12, 22);
+          var hs = pr.helpers && pr.helpers.length ? pr.helpers.reduce(function (n, h) { return n + h.stops; }, 0) : 0;
+          g.fillText(pr.code + ' · ' + (PC.displayName(pr) || 'driver') + ' · ' + (hs ? 'whole route ' + pr.gDone + ' of ' + pr.gTotal + ' stops, incl. ' + hs + ' by ' + pr.helpers.map(function (h) { return h.name; }).join(' & ') : pr.done + ' of ' + pr.total + ' stops') + (pace && pace.data && pace.data.asOfTxt ? ' · as of ' + pace.data.asOfTxt + ' ' + pr.zone : ''), 12, 22);
           g.drawImage(img, 0, top, W, H);
           cv.toBlob(function (b) { b ? resolve(b) : reject(new Error('no image')); }, 'image/png');
         };
@@ -1308,6 +1317,7 @@ function lrApplySwaps(routes, pairs) {     // the routes as if every pair were s
         gcopy.addEventListener('click', function () { copyGraphImage(graph, pr, gmsg); });
       }
       left.appendChild(mk('div', 'lr-muted', 'Solid red = stops done. Dashed grey = Amazon\'s plan. Dotted red = the rest of the route at the current pace.'));
+      if (pr.basis !== 'history' && pr.helpers && pr.helpers.length) left.appendChild(mk('div', 'lr-muted', 'Graph = the whole route (' + pr.gDone + ' of ' + pr.gTotal + ' stops), including ' + pr.helpers.map(function (h) { return h.stops + ' stop' + (h.stops === 1 ? '' : 's') + ' by ' + h.name; }).join(' and ') + ' (rescue or sweep). The row and the text count ' + (PC.first(PC.displayName(pr)) || 'the driver') + '\'s own stops: ' + pr.done + ' of ' + pr.total + '.'));
       var ul = mk('ul'); pr.reasons.forEach(function (x) { var li = mk('li'); li.appendChild(mk('b', '', x.label + ': ')); li.appendChild(document.createTextNode(x.detail)); ul.appendChild(li); }); right.appendChild(ul);
       var fm = PC.fmtMin;
       right.appendChild(mk('p', '', 'Stops: ' + pr.done + ' of ' + pr.total + (isFinite(pr.pace) ? ' · pace ' + pr.pace + '% of plan' + (pr.sph != null ? ' (' + pr.sph + '/hr vs plan ' + (pr.planSph == null ? '—' : pr.planSph) + '/hr)' : '') : '')));
