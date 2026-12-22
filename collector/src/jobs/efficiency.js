@@ -55,7 +55,7 @@ async function morning({ browser, sink, station: st, log = () => {}, dataDir, or
   let rp = null;
   if (!done(s.routePlan)) {
     const r = await capture(browser, st, { mode: 'pre', budgetMs: 9 * 60000, log, origin });
-    const b = r.ok ? LR.buildPre(st, r.capture, await LR.context(sink, st), { now: Date.now() }) : { refuse: LR.REASONS[r.reason] || r.reason };
+    const b = r.ok ? LR.buildPre(st, r.capture, await LR.context(sink, st), { now }) : { refuse: LR.REASONS[r.reason] || r.reason };
     if (!b.snap) { log(`efficiency ${st}: no route plan: ${b.refuse}`); s.failures.push('route plan: ' + b.refuse); saveState(dataDir, s); return { error: b.refuse, signIn: r.reason === 'SIGNIN' }; }
     fs.writeFileSync(path.join(dir(dataDir), `routes-${st}-${day}.json`), JSON.stringify((b.snap.routes || []).map(o => ({ code: o.code, driver: o.driver, transporterIds: o.transporterIds || [], addon: !!o.addon }))), { mode: 0o600 });
     rp = E.routePlanPost({ station: st, dayMs: now, snap: b.snap, lastStops: E.lastStopsFromDetails(r.capture.details || {}) });
