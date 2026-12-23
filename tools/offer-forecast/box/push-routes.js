@@ -19,7 +19,7 @@ const DRY = !!opt('dry-run'), RID = opt('request-id', '') === true ? '' : opt('r
 const DIR = opt('dir', path.join(__dirname, '..', 'out'));
 const STATIONS = ['DII4', 'DII5'], MAX_ROUTES = 3000, JUMP = 2, MAX_AHEAD_DAYS = 31 * 7;   // rolling window: up to ~30 weeks ahead
 
-function env() { const f = path.join(__dirname, '..', '.env'), o = {}; if (fs.existsSync(f)) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => { const m = l.match(/^([A-Z_]+)=(.*)$/); if (m) o[m[1]] = m[2].trim(); }); return o; }
+function env() { const f = path.join(__dirname, '..', '.env'), o = {}; if (fs.existsSync(f)) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => { const m = l.match(/^([A-Z_]+)=(.*)$/); if (m) o[m[1]] = m[2].trim(); }); ['OPS_URL', 'OPS_KEY', 'ROBOT_URL', 'ROBOT_KEY'].forEach((k) => { if (process.env['OFFER_' + k]) o[k] = process.env['OFFER_' + k]; }); return o; }   // collector: OFFER_* from its own environment
 const E = env();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /* Apps Script answers errors (quota, timeout, a throw inside doGet/doPost, a bad /exec URL, a sign-in wall) with an HTML page and

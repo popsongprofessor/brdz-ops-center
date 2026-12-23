@@ -52,12 +52,17 @@ function cortexPullRequest_(body) {
     if (s.state === 'done' && s.finishedAt && Date.now() - new Date(s.finishedAt).getTime() < CP_FRESH_MIN * 60000) return rsJson_(Object.assign({ ok: true, deduped: 'fresh' }, cpPublic_(s)));
     var props = PropertiesService.getScriptProperties();
     var url = props.getProperty('CORTEX_WEBHOOK_URL'), secret = props.getProperty('CORTEX_WEBHOOK_SECRET');
-    if (!url || !secret) return rsJson_({ ok: false, error: 'On-demand Cortex pull is not set up yet.' });
+    if (!url || (!secret && String(url).trim().toLowerCase() !== 'poll')) return rsJson_({ ok: false, error: 'On-demand Cortex pull is not set up yet.' });
     var id = Utilities.getUuid().replace(/-/g, '').slice(0, 8);
     var hdr = props.getProperty('CORTEX_WEBHOOK_HEADER') || 'Authorization', scheme = props.getProperty('CORTEX_WEBHOOK_SCHEME');
     if (scheme === null || scheme === '') scheme = 'Bearer';
     var headers = {}; headers[hdr] = (String(scheme).toLowerCase() === 'none' ? '' : scheme + ' ') + secret;
     var res;
+    if (String(url).trim().toLowerCase() === 'poll') {   // Mac mini collector: it reads this state once a minute and runs the pull itself (no webhook)
+      s = Object.assign(s, { state: 'requested', requestId: id, trigger: 'refresh', requestedAt: new Date().toISOString(), startedAt: '', finishedAt: '', error: '' });
+      cpSave_(s); cpLog_('requested', id + ' (poll)');
+      return rsJson_(Object.assign({ ok: true }, cpPublic_(s)));
+    }
     try {
       res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers, muteHttpExceptions: true,
         payload: JSON.stringify({ event: 'cortex-route-pull', requestId: id, trigger: 'refresh', stations: ['DII4', 'DII5'], by: String(body.by || 'Operations Center').slice(0, 60) }) });

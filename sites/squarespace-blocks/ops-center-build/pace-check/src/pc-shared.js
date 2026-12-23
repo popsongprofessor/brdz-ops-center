@@ -142,6 +142,7 @@
     var row = ctx.data && (ctx.data.rows || []).filter(function (r) { return r.code === code; })[0];
     if (!row) return { status: 'failed', why: code + ' is not in today\'s pace data for ' + req.station };
     var r = {}; for (var k in row) r[k] = row[k]; r.station = req.station;
+    if (row.finished || row.status === 'done') return { status: 'failed', why: code + ' is finished in Cortex; no pace text needed' };
     var key = driverKey(r);
     if (req.driver_key && req.driver_key !== key) return { status: 'failed', why: 'driver on ' + code + ' changed since the page was loaded; press Submit and review again' };
     var cd = cooldown(ctx.log, key, now, cfg);

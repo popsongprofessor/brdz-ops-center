@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('fs'), path = require('path');
-const L = require('/workspace/ops-center-build/late-rts/pipeline/onroad-lib.js');
+const L = require(path.join(__dirname, '..', '..', 'late-rts', 'pipeline', 'onroad-lib.js'));
 const C = require(path.join(__dirname, '..', 'checker', 'dvic-check.js'));   // relative, so a copy of this folder (tests, deploy) uses its own checker
 const ROOT = path.resolve(__dirname, '..');
 const RUNS = process.env.DVIC_RUNS ? path.resolve(process.env.DVIC_RUNS) : path.join(ROOT, 'runs');
