@@ -86,7 +86,7 @@ const DISPATCHER: ChecklistItem[] = [
 
   { id: 'd-netradyne', section: 'On the Road (1:00 to 6:00)', due: '14:00', text: 'Check Netradynes are active and make a list for later repairs' },
   { id: 'd-desk', section: 'On the Road (1:00 to 6:00)', due: '17:30', text: 'Organize the desk and prep the cart to go outside' },
-  { id: 'd-roster', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs', link: '/dispatch/board' },
+  { id: 'd-roster', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'When routes drop: roster tomorrow, do the sign-out sheet and notify ride-alongs; put new drivers in last wave', link: '/dispatch/board' },
   { id: 'd-pre-vto', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Decide whether PRE VTO is needed' },
   { id: 'd-pace', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Monitor safety and send pace updates', link: '/dispatch/late-rts' },
   { id: 'd-rts-coaching-plan', section: 'On the Road (1:00 to 6:00)', due: '18:00', text: 'Plan RTS in-person coaching: who, and on what (Netradyne events, quality, DVIC, pace)' },
